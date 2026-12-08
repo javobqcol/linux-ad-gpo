@@ -1,0 +1,318 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit tests for the AD-neutral GPO precedence engine."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+from server.api.ad_directory import ADPrincipal
+from server.api.gpo_engine import evaluate_from_sysvol, evaluate_gpo
+
+
+class TestGpoEngine(unittest.TestCase):
+    def test_nested_ou_and_machine_to_user_precedence(self) -> None:
+        policies = {
+            "m-root-ou": {
+                "name": "Machine Root OU",
+                "scope": "machine",
+                "rules": {
+                    "disable_sleep": True,
+                    "screen_off_minutes": 15,
+                    "kwin_low_effects": True,
+                    "shared_flag": "m-root",
+                },
+            },
+            "m-child-ou": {
+                "name": "Machine Child OU",
+                "scope": "machine",
+                "rules": {
+                    "screen_off_minutes": 30,
+                    "shared_flag": "m-child",
+                },
+            },
+            "m-group": {
+                "name": "Machine Group",
+                "scope": "machine",
+                "rules": {"shared_flag": "m-group"},
+            },
+            "m-host": {
+                "name": "Machine Direct",
+                "scope": "machine",
+                "rules": {"shared_flag": "m-host"},
+            },
+            "u-root-ou": {
+                "name": "User Root OU",
+                "scope": "user",
+                "rules": {
+                    "block_incognito": True,
+                    "kiosk_menuedit": True,
+                    "shared_flag": "u-root",
+                },
+            },
+            "u-leaf-ou": {
+                "name": "User Leaf OU",
+                "scope": "user",
+                "rules": {
+                    "kiosk_menuedit": False,
+                    "shared_flag": "u-leaf",
+                },
+            },
+            "u-group": {
+                "name": "User Group",
+                "scope": "user",
+                "rules": {
+                    "block_incognito": False,
+                    "shared_flag": "u-group",
+                },
+            },
+            "u-direct": {
+                "name": "User Direct",
+                "scope": "user",
+                "rules": {"shared_flag": "u-direct"},
+            },
+        }
+
+        # Intentionally scrambled link order to verify deterministic sorting
+        links = [
+            {"gpo_id": "u-direct", "target_type": "user", "target_id": "alice", "enabled": True},
+            {"gpo_id": "u-leaf-ou", "target_type": "ou", "target_id": "ou=dev,ou=engineering", "enabled": True},
+            {"gpo_id": "m-host", "target_type": "computer", "target_id": "wkst-01", "enabled": True},
+            {"gpo_id": "u-root-ou", "target_type": "ou", "target_id": "ou=engineering", "enabled": True},
+            {"gpo_id": "m-child-ou", "target_type": "ou", "target_id": "ou=floor2,ou=workstations", "enabled": True},
+            {"gpo_id": "m-group", "target_type": "group", "target_id": "gpu-hosts", "enabled": True},
+            {"gpo_id": "m-root-ou", "target_type": "ou", "target_id": "ou=workstations", "enabled": True},
+            {"gpo_id": "u-group", "target_type": "group", "target_id": "admins", "enabled": True},
+        ]
+
+        comp = ADPrincipal(
+            name="wkst-01",
+            dn="CN=WKST-01,OU=Floor2,OU=Workstations,DC=ad,DC=example,DC=internal",
+            ancestor_ous=["ou=workstations", "ou=floor2,ou=workstations"],
+            groups={"gpu-hosts"},
+        )
+        user = ADPrincipal(
+            name="alice",
+            dn="CN=Alice,OU=Dev,OU=Engineering,DC=ad,DC=example,DC=internal",
+            ancestor_ous=["ou=engineering", "ou=dev,ou=engineering"],
+            groups={"admins"},
+        )
+
+        res = evaluate_gpo(
+            host="WKST-01",
+            user="alice",
+            computer=comp,
+            user_principal=user,
+            policies=policies,
+            links=links,
+        )
+
+        self.assertTrue(res["ok"])
+        self.assertEqual(
+            res["policy_ids"],
+            ["m-root-ou", "m-child-ou", "m-group", "m-host", "u-root-ou", "u-leaf-ou", "u-group", "u-direct"],
+        )
+        self.assertEqual(res["rules"]["screen_off_minutes"], 30)
+        self.assertFalse(res["rules"]["kiosk_menuedit"])
+        self.assertFalse(res["rules"]["block_incognito"])
+        self.assertEqual(res["rules"]["shared_flag"], "u-direct")
+        self.assertTrue(res["rules_hash"].startswith("sha256:"))
+
+    def test_disabled_links_and_short_ou_name_matching(self) -> None:
+        policies = {
+            "p1": {"name": "Base", "scope": "machine", "rules": {"disable_baloo": True}},
+            "p2": {"name": "Disabled", "scope": "machine", "rules": {"disable_baloo": False}},
+        }
+        links = [
+            {"gpo_id": "p1", "target_type": "ou", "target_id": "workstations", "enabled": True},
+            {"gpo_id": "p2", "target_type": "ou", "target_id": "ou=workstations", "enabled": False},
+        ]
+        comp = ADPrincipal(name="pc-01", ancestor_ous=["ou=workstations"])
+        res = evaluate_gpo(
+            host="PC-01",
+            user="",
+            computer=comp,
+            user_principal=ADPrincipal(name=""),
+            policies=policies,
+            links=links,
+        )
+        self.assertEqual(res["policy_ids"], ["p1"])
+        self.assertTrue(res["rules"]["disable_baloo"])
+
+    def test_dependent_guards_ignore_uncontrolled_fields(self) -> None:
+        policies = {
+            "p1": {
+                "name": "Guarded",
+                "scope": "user",
+                "rules": {
+                    "desktop_wallpaper": False,
+                    "desktop_wallpaper_path": "should-not-apply.jpg",
+                    "screen_lock_autolock": False,
+                    "screen_lock_timeout_minutes": 99,
+                    "flatpak_enabled": False,
+                    "flatpak_remote_url": "https://ignored.example/repo",
+                },
+            }
+        }
+        links = [{"gpo_id": "p1", "target_type": "user", "target_id": "bob", "enabled": True}]
+        res = evaluate_gpo(
+            host="PC-01",
+            user="bob",
+            computer=ADPrincipal(name="pc-01"),
+            user_principal=ADPrincipal(name="bob"),
+            policies=policies,
+            links=links,
+        )
+        self.assertNotIn("desktop_wallpaper_path", res["rules"])
+        self.assertNotIn("screen_lock_timeout_minutes", res["rules"])
+        self.assertNotIn("flatpak_remote_url", res["rules"])
+
+    def test_shared_resources_and_logon_scripts_merge_and_override(self) -> None:
+        policies = {
+            "parent": {
+                "name": "Parent",
+                "scope": "user",
+                "rules": {
+                    "shared_resources": [
+                        {"protocol": "smb", "name": "Public", "source": "//dc01/public", "mode": "ro"},
+                        {"protocol": "nfs", "name": "Datasets", "source": "dc01:/srv/datasets", "mode": "ro"},
+                    ],
+                    "logon_scripts_enabled": True,
+                    "logon_scripts": [
+                        {"name": "mount-extra", "code": "echo hi", "state": "enabled"},
+                        {"name": "cleanup", "code": "echo clean", "state": "enabled"},
+                    ],
+                },
+            },
+            "child": {
+                "name": "Child",
+                "scope": "user",
+                "rules": {
+                    "shared_resources": [
+                        {"protocol": "smb", "name": "Public", "source": "//dc01/public", "mode": "rw"},
+                        {"protocol": "nfs", "name": "Datasets", "source": "dc01:/srv/datasets", "enabled": False},
+                    ],
+                    "logon_scripts": [
+                        {"name": "mount-extra", "code": "", "state": "unset"},
+                        {"name": "cleanup", "code": "", "state": "disabled"},
+                    ],
+                },
+            },
+        }
+        links = [
+            {"gpo_id": "parent", "target_type": "ou", "target_id": "ou=staff", "enabled": True},
+            {"gpo_id": "child", "target_type": "group", "target_id": "leads", "enabled": True},
+        ]
+        user = ADPrincipal(name="sara", ancestor_ous=["ou=staff"], groups={"leads"})
+        res = evaluate_gpo(
+            host="PC-01",
+            user="sara",
+            computer=ADPrincipal(name="pc-01"),
+            user_principal=user,
+            policies=policies,
+            links=links,
+        )
+        shares = res["rules"]["shared_resources"]
+        self.assertEqual(len(shares), 1)
+        self.assertEqual(shares[0]["source"], "//dc01/public")
+        self.assertEqual(shares[0]["mode"], "rw")
+
+        scripts = res["rules"]["logon_scripts"]
+        self.assertEqual(len(scripts), 1)
+        self.assertEqual(scripts[0]["name"], "mount-extra")
+
+        # Now verify master switch clears inherited scripts
+        policies["override"] = {
+            "name": "NoScripts",
+            "scope": "user",
+            "rules": {"logon_scripts_enabled": False},
+        }
+        links.append({"gpo_id": "override", "target_type": "user", "target_id": "sara", "enabled": True})
+        res2 = evaluate_gpo(
+            host="PC-01",
+            user="sara",
+            computer=ADPrincipal(name="pc-01"),
+            user_principal=user,
+            policies=policies,
+            links=links,
+        )
+        self.assertNotIn("logon_scripts", res2["rules"])
+        self.assertFalse(res2["rules"]["logon_scripts_enabled"])
+
+    def test_flatpak_apps_merge_states_and_validation(self) -> None:
+        policies = {
+            "base": {
+                "name": "Base Software",
+                "scope": "machine",
+                "rules": {
+                    "flatpak_enabled": True,
+                    "flatpak_remote_name": "flathub",
+                    "flatpak_apps": [
+                        "org.libreoffice.LibreOffice",
+                        {"id": "org.gimp.GIMP", "state": "install"},
+                        {"id": "bad id; rm -rf /", "state": "install"},
+                    ],
+                },
+            },
+            "floor2": {
+                "name": "Floor 2 Override",
+                "scope": "machine",
+                "rules": {
+                    "flatpak_apps": [
+                        {"id": "org.gimp.GIMP", "state": "absent"},
+                        {"id": "org.libreoffice.LibreOffice", "state": "unset"},
+                        {"id": "org.inkscape.Inkscape", "state": "install"},
+                    ],
+                },
+            },
+        }
+        links = [
+            {"gpo_id": "base", "target_type": "ou", "target_id": "ou=workstations", "enabled": True},
+            {"gpo_id": "floor2", "target_type": "ou", "target_id": "ou=floor2,ou=workstations", "enabled": True},
+        ]
+        comp = ADPrincipal(name="pc-02", ancestor_ous=["ou=workstations", "ou=floor2,ou=workstations"])
+        res = evaluate_gpo(
+            host="PC-02",
+            user="",
+            computer=comp,
+            user_principal=ADPrincipal(name=""),
+            policies=policies,
+            links=links,
+        )
+        apps = {a["id"]: a["state"] for a in res["rules"]["flatpak_apps"]}
+        self.assertEqual(
+            apps,
+            {
+                "org.libreoffice.LibreOffice": "install",
+                "org.gimp.GIMP": "absent",
+                "org.inkscape.Inkscape": "install",
+            },
+        )
+
+    def test_evaluate_from_sysvol_directory(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td)
+            (base / "policies").mkdir()
+            (base / "policies" / "base.json").write_text(
+                json.dumps({"name": "Base", "scope": "machine", "rules": {"disable_tty": True}}),
+                encoding="utf-8",
+            )
+            (base / "links.json").write_text(
+                json.dumps([{"gpo_id": "base", "target_type": "ou", "target_id": "ou=workstations", "enabled": True}]),
+                encoding="utf-8",
+            )
+            res = evaluate_from_sysvol(
+                sysvol_gpo_dir=base,
+                host="PC-10",
+                user="",
+                computer=ADPrincipal(name="pc-10", ancestor_ous=["ou=workstations"]),
+                user_principal=ADPrincipal(name=""),
+            )
+            self.assertEqual(res["policy"], "Base")
+            self.assertTrue(res["rules"]["disable_tty"])
+
+
+if __name__ == "__main__":
+    unittest.main()
