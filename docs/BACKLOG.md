@@ -2,6 +2,7 @@
 
 > Parking lot for useful ideas raised during testing so core milestones stay focused. Items here are evaluated and prioritized for v2.1 / Milestone 6+.
 
+- **User Profile Photos (`thumbnailPhoto` in AD):** Upload/crop user avatar photos in Cockpit `ad-directory` (stored in standard AD `thumbnailPhoto` attribute) and sync automatically to `~/.face.icon` / AccountsService so they appear in KDE Plasma 6, SDDM login, and extension portals.
 - **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
 - **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g., `0`/hidden for labs/kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig` regeneration).
 - **SDDM Theme Preset GPO:** Expose `sddm_theme_style` (`dark` | `light` | `split`) directly in Cockpit `plasma-gpo` to switch the SDDM greeter layout fleet-wide.
