@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-08
-- **Active milestone:** Hito 3 — Multi-distro Workstation Client **completed & verified live across all 4 KDE Plasma 6 distros** (`WKST-DEBIAN` Debian 13, `WKST-ARCH` Arch Linux, `WKST-FEDORA` Fedora 45 SELinux, `WKST-OPENSUSE` openSUSE Tumbleweed) against `v2-dc01` (`10.10.0.10`)
-- **Next agreed milestone:** Add real SSSD offline-cache/session quarantine on disabled AD hosts, then start Hito 4 in `../labwatch` (unified HTTPS `:8443` server + Multi-Room engine + AD Teacher Portal)
+- **Active milestone:** Hito 6 — Optional extras (started). Hitos 0–5 done & verified live (core Hito 3 on all 4 KDE Plasma 6 distros against `v2-dc01` `10.10.0.10`; AD host quarantine with session kick + SSSD offline-cache wipe in `fdab605`; `labwatch` Hitos 4–5 live).
+- **Next agreed step:** Hito 6.1 — **SDDM Theme Preset GPO** (`sddm_theme_style` = `dark` | `light` | `split`): GPO engine rule + Cockpit `plasma-gpo` selector (EN/ES) + client agent apply + tests. Remaining Hito 6 items in priority order: AD `thumbnailPhoto` avatars → GRUB GPO → `dc02` Multi-DC HA → GNOME `dconf` backend → network modules (see [BACKLOG.md](BACKLOG.md)).
 
 ---
 
@@ -19,7 +19,7 @@
 | **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified live 4/4 distros + 26/26 tests) |
 | **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | **Done** (live on `v2-dc01`) |
 | **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | **Done** (verified live 4/4 distros) |
-| **Hito 6** | Optional extras: `dc02` Secondary DC HA & Multi-DC failover (`DC_SERVERS` + SYSVOL sync), GRUB timeout/branding GPO, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache, optional GNOME `dconf` backend | Pending |
+| **Hito 6** | Optional extras: `dc02` Secondary DC HA & Multi-DC failover (`DC_SERVERS` + SYSVOL sync), GRUB timeout/branding GPO, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache, optional GNOME `dconf` backend, SDDM theme preset GPO, AD `thumbnailPhoto` avatars | **In progress** (next: 6.1 SDDM theme preset GPO) |
 
 ---
 
