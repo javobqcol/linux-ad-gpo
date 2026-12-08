@@ -72,6 +72,23 @@ class TestADDirectory(unittest.TestCase):
         self.assertEqual(user.ancestor_ous, ["ou=staff", "ou=dev,ou=staff"])
         self.assertEqual(user.groups, {"teama", "engineering"})
 
+    def test_resolve_computer_enabled_and_disabled_flags(self) -> None:
+        base = "DC=ad,DC=example,DC=internal"
+
+        def fake_ldb(args: list[str]) -> str:
+            joined = " ".join(args).lower()
+            if "defaultnamingcontext" in joined:
+                return f"dn:\ndefaultNamingContext: {base}\n\n"
+            if "wkst-ok$" in joined:
+                return f"dn: CN=WKST-OK,OU=Workstations,{base}\ncn: WKST-OK\nuserAccountControl: 4096\n\n"
+            if "wkst-bad$" in joined:
+                return f"dn: CN=WKST-BAD,OU=Workstations,{base}\ncn: WKST-BAD\nuserAccountControl: 4098\n\n"
+            return ""
+
+        ad = ADDirectory(domain="ad.example.internal", runner=fake_ldb)
+        self.assertTrue(ad.resolve_computer("WKST-OK").enabled)
+        self.assertFalse(ad.resolve_computer("WKST-BAD").enabled)
+
 
 if __name__ == "__main__":
     unittest.main()

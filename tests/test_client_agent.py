@@ -26,7 +26,7 @@ from agent.inventory_report import (  # noqa: E402
     collect_extension_snippets,
 )
 from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
-from agent.sync import run_check_usb  # noqa: E402
+from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
 
 
 class TestClientAgentHooks(unittest.TestCase):
@@ -200,6 +200,33 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertTrue(data.get("from_cache"))
         self.assertTrue(data["rules"]["block_incognito"])
         self.assertIn("offline_cache", err)
+
+    def test_host_quarantine_kicks_domain_users_and_wipes_sssd_cache(self) -> None:
+        """Quarantine kicks UID>=10000 sessions, wipes SSSD cache_*.ldb, and preserves local admins."""
+        sss_dir = self.base / "sss_db"
+        sss_dir.mkdir(parents=True, exist_ok=True)
+        cache_ldb = sss_dir / "cache_ad.example.internal.ldb"
+        cache_ldb.write_bytes(b"fake-sssd-cache")
+        gpo_cache = Path(self.cfg.cache_dir) / "gpo-alice.json"
+        gpo_cache.parent.mkdir(parents=True, exist_ok=True)
+        gpo_cache.write_text('{"ok": true}\n', encoding="utf-8")
+
+        with mock.patch("agent.sync.list_domain_session_uids", return_value=[464201105]), \
+             mock.patch("agent.sync.subprocess.run") as m_run:
+            res1 = enforce_host_quarantine(self.cfg, sss_db_dir=sss_dir)
+            self.assertEqual(res1["kicked_uids"], [464201105])
+            self.assertEqual(res1["wiped_sss_cache"], ["cache_ad.example.internal.ldb"])
+            self.assertTrue(res1["first_enforcement"])
+            self.assertFalse(cache_ldb.exists())
+            self.assertFalse(gpo_cache.exists())
+            # Second call is idempotent (does not restart SSSD again)
+            m_run.reset_mock()
+            res2 = enforce_host_quarantine(self.cfg, sss_db_dir=sss_dir)
+            self.assertFalse(res2["first_enforcement"])
+            self.assertEqual(res2["wiped_sss_cache"], [])
+            # Only terminate-user was called on second pass, not systemctl stop/start sssd
+            called_cmds = [c.args[0] for c in m_run.call_args_list]
+            self.assertEqual(called_cmds, [["loginctl", "terminate-user", "464201105"]])
 
 
 if __name__ == "__main__":

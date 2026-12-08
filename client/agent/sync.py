@@ -96,6 +96,76 @@ def run_pam_mode(config: AgentConfig) -> int:
     return 0
 
 
+def list_domain_session_uids() -> list[int]:
+    """Return UIDs >= 10000 (AD domain users) with active logind sessions."""
+    uids: list[int] = []
+    try:
+        out = subprocess.check_output(
+            ["loginctl", "list-sessions", "--no-legend"],
+            text=True, stderr=subprocess.DEVNULL, timeout=3,
+        )
+    except Exception:
+        return uids
+    for line in out.splitlines():
+        parts = line.split()
+        if not parts or not parts[0].isdigit():
+            continue
+        try:
+            uid = int(
+                subprocess.check_output(
+                    ["loginctl", "show-session", parts[0], "-p", "User", "--value"],
+                    text=True, stderr=subprocess.DEVNULL, timeout=2,
+                ).strip()
+            )
+        except Exception:
+            continue
+        if uid >= 10000 and uid not in uids:
+            uids.append(uid)
+    return uids
+
+
+def enforce_host_quarantine(config: AgentConfig, *, sss_db_dir: str | Path = "/var/lib/sss/db") -> dict[str, object]:
+    """Enforce real quarantine when AD computer account is disabled.
+
+    1. Terminates active AD domain user sessions (UID >= 10000; preserves local admin < 10000).
+    2. Wipes SSSD offline credential cache (cache_*.ldb) so offline logins cannot succeed.
+    3. Clears cached GPO files so stale policies do not linger.
+    """
+    marker = Path(config.run_dir) / "quarantined"
+    already = marker.is_file()
+
+    kicked: list[int] = []
+    for uid in list_domain_session_uids():
+        subprocess.run(
+            ["loginctl", "terminate-user", str(uid)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+        )
+        kicked.append(uid)
+
+    wiped_files: list[str] = []
+    if not already:
+        subprocess.run(["systemctl", "stop", "sssd.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+        db_path = Path(sss_db_dir)
+        if db_path.is_dir():
+            for cf in db_path.glob("cache_*.ldb"):
+                try:
+                    cf.unlink()
+                    wiped_files.append(cf.name)
+                except OSError:
+                    pass
+        subprocess.run(["systemctl", "start", "sssd.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
+
+        cache_path = Path(config.cache_dir)
+        if cache_path.is_dir():
+            for gf in cache_path.glob("gpo-*.json"):
+                gf.unlink(missing_ok=True)
+
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text("quarantined\n", encoding="utf-8")
+
+    return {"kicked_uids": kicked, "wiped_sss_cache": wiped_files, "first_enforcement": not already}
+
+
 def run_check_usb(config: AgentConfig, username: str) -> int:
     """Exit 1 if resolved GPO state blocks USB storage for username, else 0."""
     if not username or username == "root":
@@ -133,6 +203,22 @@ def run_full_sync(config: AgentConfig) -> int:
         policies: list[str] = []
         rules_hash = ""
         ok = False
+
+        if gpo and gpo.get("host_quarantined") is True:
+            enforce_host_quarantine(config)
+            inv_payload = build_inventory_payload(
+                config,
+                active_user="",
+                policies=["QUARANTINED (AD Disabled)"],
+                rules_hash=str(gpo.get("rules_hash") or ""),
+                ok=True,
+                error="host_quarantined",
+            )
+            client.post_inventory(inv_payload)
+            return 0
+
+        if gpo and not gpo.get("from_cache"):
+            (Path(config.run_dir) / "quarantined").unlink(missing_ok=True)
 
         if gpo and isinstance(gpo.get("rules"), dict):
             ok = not bool(gpo.get("from_cache"))

@@ -215,6 +215,7 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                 computer=comp,
                 user_principal=u_prin,
             )
+            result["host_quarantined"] = bool(comp.dn and not comp.enabled)
             self._send_json(result)
             return
 

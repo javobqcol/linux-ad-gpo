@@ -174,6 +174,7 @@ class ADPrincipal:
     dn: str = ""
     ancestor_ous: list[str] = field(default_factory=list)
     groups: set[str] = field(default_factory=set)
+    enabled: bool = True
 
 
 class ADDirectory:
@@ -293,16 +294,21 @@ class ADDirectory:
             cn_esc = ldap_escape(clean_host)
             recs = self._search(
                 f"(&(objectClass=computer)(|(sAMAccountName={sam_esc})(cn={cn_esc})))",
-                ["dn", "cn", "sAMAccountName", "memberOf"],
+                ["dn", "cn", "sAMAccountName", "memberOf", "userAccountControl"],
                 base_dn=base_dn or None,
             )
             if not recs:
                 return ADPrincipal(name=clean_host)
             rec = recs[0]
             dn = (rec.get("dn") or [""])[0]
+            try:
+                uac = int((rec.get("useraccountcontrol") or ["0"])[0])
+            except ValueError:
+                uac = 0
+            is_enabled = not bool(uac & 0x0002)
             ous = extract_ancestor_ous(dn, base_dn)
             groups = self._resolve_recursive_groups(rec.get("memberof", []), base_dn)
-            return ADPrincipal(name=clean_host, dn=dn, ancestor_ous=ous, groups=groups)
+            return ADPrincipal(name=clean_host, dn=dn, ancestor_ous=ous, groups=groups, enabled=is_enabled)
 
         return self._get_cached(f"computer:{clean_host}", _load)  # type: ignore[return-value]
 
