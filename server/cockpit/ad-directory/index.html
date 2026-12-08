@@ -15,10 +15,11 @@
       <span id="samba_badge" class="badge">Samba AD</span>
     </div>
     <div class="topbar-right">
-      <div class="lang-switch" aria-label="Language">
-        <button id="lang_en" type="button" data-lang="en">EN</button>
-        <button id="lang_es" type="button" data-lang="es">ES</button>
-      </div>
+      <select id="lang_select" class="lang-select" aria-label="Language">
+        <option value="auto">Auto (Cockpit)</option>
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
       <button id="btn_policy" class="btn sm" type="button" data-i18n="btn_policy">Password Policy</button>
       <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
     </div>

@@ -15,16 +15,22 @@
       <div class="sub" data-i18n="subtitle">Create reusable Machine &amp; User GPOs and link them to OUs, Groups, Computers, or Users</div>
     </div>
     <div class="topbar-right">
-      <div class="lang-switch" aria-label="Language">
-        <button id="lang_en" type="button" data-lang="en">EN</button>
-        <button id="lang_es" type="button" data-lang="es">ES</button>
-      </div>
+      <select id="lang_select" class="lang-select" aria-label="Language">
+        <option value="auto">Auto (Cockpit)</option>
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
       <button id="btn_seed_starter" class="btn sm" type="button" data-i18n="btn_seed_starter">Load Starter GPOs</button>
       <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
     </div>
   </header>
 
-  <div class="grid">
+  <section id="admin_banner" class="admin-notice is-hidden">
+    <p><strong data-i18n="admin_required_title">Administrative access required:</strong> <span data-i18n="admin_required_body">Click "Limited access" in the top Cockpit bar.</span></p>
+    <button id="btn_retry_admin" class="btn primary sm" type="button" data-i18n="btn_retry">Retry</button>
+  </section>
+
+  <div id="main_grid" class="grid">
     <div class="card">
       <h2>
         <span data-i18n="gpo_list_title">GPO Objects</span>

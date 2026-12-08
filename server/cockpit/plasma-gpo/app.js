@@ -3,13 +3,21 @@
   "use strict";
 
   const BACKEND = "/usr/share/cockpit/plasma-gpo/backend.py";
+  const SUPPORTED_LANGS = ["en", "es"];
   let STATE = null;
   let CURRENT_GPO_ID = null;
   let CURRENT_RULES = {};
   let I18N = {};
-  let LANG = localStorage.getItem("linux_ad_gpo_lang") || "en";
+  let LANG_PREF = localStorage.getItem("linux_ad_gpo_lang") || "auto";
+  let LANG = "en";
 
   const $ = (id) => document.getElementById(id);
+
+  function detectCockpitLang() {
+    const raw = (typeof cockpit !== "undefined" && cockpit.language) || navigator.language || "en";
+    const short = String(raw).toLowerCase().split(/[-_]/)[0];
+    return SUPPORTED_LANGS.includes(short) ? short : "en";
+  }
 
   function t(key) {
     return I18N[key] || key;
@@ -54,9 +62,10 @@
     });
   }
 
-  async function loadLang(lang) {
-    LANG = lang === "es" ? "es" : "en";
-    localStorage.setItem("linux_ad_gpo_lang", LANG);
+  async function loadLang(pref) {
+    LANG_PREF = (pref === "auto" || SUPPORTED_LANGS.includes(pref)) ? pref : "auto";
+    localStorage.setItem("linux_ad_gpo_lang", LANG_PREF);
+    LANG = LANG_PREF === "auto" ? detectCockpitLang() : LANG_PREF;
     document.documentElement.lang = LANG;
     try {
       const resp = await fetch(`i18n/${LANG}.json`, { cache: "no-cache" });
@@ -70,8 +79,7 @@
     document.querySelectorAll("[data-i18n-ph]").forEach((node) => {
       node.placeholder = t(node.dataset.i18nPh);
     });
-    $("lang_en").classList.toggle("active", LANG === "en");
-    $("lang_es").classList.toggle("active", LANG === "es");
+    if ($("lang_select")) $("lang_select").value = LANG_PREF;
     if (STATE) renderAll();
   }
 
@@ -381,7 +389,7 @@
     wrap.innerHTML = "";
     const gpos = STATE?.gpos || [];
     if (!gpos.length) {
-      wrap.appendChild(el("p", { class: "hint", text: "-" }));
+      wrap.appendChild(el("p", { class: "hint", text: t("gpo_empty_hint") }));
       return;
     }
     gpos.forEach((g) => {
@@ -492,16 +500,20 @@
   async function refreshState() {
     try {
       STATE = await runBackend(["state"]);
+      $("admin_banner").classList.add("is-hidden");
+      $("main_grid").classList.remove("is-hidden");
       renderAll();
     } catch (err) {
+      $("admin_banner").classList.remove("is-hidden");
+      $("main_grid").classList.add("is-hidden");
       showToast(err.message, true);
     }
   }
 
   document.addEventListener("DOMContentLoaded", async () => {
-    $("lang_en").addEventListener("click", () => loadLang("en"));
-    $("lang_es").addEventListener("click", () => loadLang("es"));
+    $("lang_select").addEventListener("change", (ev) => loadLang(ev.target.value));
     $("btn_refresh").addEventListener("click", refreshState);
+    $("btn_retry_admin").addEventListener("click", refreshState);
     $("gpo_scope").addEventListener("change", renderEditor);
     $("link_type").addEventListener("change", populateLinkTargets);
     $("btn_new_gpo").addEventListener("click", () => selectGpo(null));
@@ -552,7 +564,13 @@
       } catch (err) { showToast(err.message, true); }
     });
 
-    await loadLang(LANG);
+    await loadLang(LANG_PREF);
+    if (typeof cockpit !== "undefined" && cockpit.permission) {
+      const perm = cockpit.permission({ admin: true });
+      perm.addEventListener("changed", () => {
+        if (perm.allowed) refreshState();
+      });
+    }
     await refreshState();
   });
 })();

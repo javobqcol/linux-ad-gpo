@@ -20,9 +20,10 @@
 5. [Open Extension Platform (`Contract v1`)](#open-extension-platform-contract-v1)
 6. [Technical Reference (Ports, Paths & Systemd)](#technical-reference-ports-paths--systemd)
 7. [Multi-Distro Client Support](#multi-distro-client-support)
-8. [Testing in Virtual Machines (KVM · VirtualBox · VMware)](#testing-in-virtual-machines-kvm--virtualbox--vmware)
-9. [Roadmap, Tests & Status](#roadmap-tests--status)
-10. [License](#license)
+8. [Quick Start: Creating Your First GPO in Cockpit](#quick-start-creating-your-first-gpo-in-cockpit)
+9. [Testing in Virtual Machines (KVM · VirtualBox · VMware)](#testing-in-virtual-machines-kvm--virtualbox--vmware)
+10. [Roadmap, Tests & Status](#roadmap-tests--status)
+11. [License](#license)
 
 ---
 
@@ -151,6 +152,30 @@ Single modular orchestrator (`client/deploy.sh`) + unit-tested Python agent (`cl
 - **Fedora KDE** (`dnf` + SELinux `restorecon` + `authselect`)
 - **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update`)
 - **openSUSE Leap 16.1 / Tumbleweed KDE** (`zypper` + `pam-config` + stateless `/usr/lib/pam.d/sddm`)
+
+---
+
+## Quick Start: Creating Your First GPO in Cockpit
+
+A clean installation starts with an empty policy store (unless you opt in to demo data via `./server/scripts/load-demo-data.sh`). Creating and enforcing your first policy takes under 2 minutes:
+
+1. **Sign in to Cockpit** at `https://<SERVER-IP>:9090` and click **Limited access → Turn on administrative access** in the top bar (both `AD Directory` and `Linux GPO Policies` follow Cockpit's language automatically and refresh as soon as admin access is enabled).
+2. **Organize your directory in `AD Directory`:**
+   - Under **OUs**, create your organizational structure (e.g. `OU=Floor1` inside `OU=Workstations`, or `OU=Operations` inside `OU=Users`).
+   - Under **Groups** / **Users** (or **Bulk Import** via CSV/Excel), create accounts and assign groups or allowed workstations.
+   - Under **Computers**, move domain-joined workstations into their target OU.
+3. **Create a policy in `Linux GPO Policies`:**
+   - Click **`+ New GPO`** (or **`Load Starter GPOs`** to import neutral baseline policies).
+   - Enter a name (e.g. `Workstation Power & Flatpak`) and pick the **Policy Scope**:
+     - **Machine Configuration:** power/sleep rules, `faillock`, SDDM wallpaper, daily poweroff, and declarative **Flatpak apps** (`install` / `absent` / `unset`).
+     - **User Configuration:** KDE Plasma 6 Kiosk & KCM restrictions, Chrome/Chromium/Firefox policies, desktop wallpaper, SMB/NFS shares, USB Polkit lock, and 3-state logon scripts.
+   - Set only the rules you want to enforce (`Enabled` / `Disabled`); leave everything else `Unset` so lower-precedence GPOs remain untouched.
+   - Click **`Save GPO`**.
+4. **Link the GPO in `Active GPO Links`:**
+   - Choose **Target Type** (`OU`, `AD Group`, `Specific Computer`, or `Specific User`), pick the AD target, select your GPO, and click **`Link`**.
+   - **Precedence tip:** Machine GPOs apply first (`Root OU → Leaf OU → Group → Computer`), followed by User GPOs (`Root OU → Leaf OU → Group → User`). For example, link a locked desktop GPO to `OU=Users` and an unrestricted override GPO to `IT-Admins`!
+
+> *Screenshots (`docs/images/cockpit-ad-directory.png`, `docs/images/cockpit-plasma-gpo.png`) can be added directly under `docs/images/` once captured from your deployment.*
 
 ---
 

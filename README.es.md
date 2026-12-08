@@ -20,9 +20,10 @@
 5. [Plataforma abierta de extensiones (`Contract v1`)](#plataforma-abierta-de-extensiones-contract-v1)
 6. [Referencia técnica (puertos, rutas y systemd)](#referencia-técnica-puertos-rutas-y-systemd)
 7. [Soporte de clientes multi-distro](#soporte-de-clientes-multi-distro)
-8. [Pruebas en máquinas virtuales (KVM · VirtualBox · VMware)](#pruebas-en-máquinas-virtuales-kvm--virtualbox--vmware)
-9. [Hoja de ruta, pruebas y estado](#hoja-de-ruta-pruebas-y-estado)
-10. [Licencia](#licencia)
+8. [Guía rápida: crear tu primera GPO en Cockpit](#guía-rápida-crear-tu-primera-gpo-en-cockpit)
+9. [Pruebas en máquinas virtuales (KVM · VirtualBox · VMware)](#pruebas-en-máquinas-virtuales-kvm--virtualbox--vmware)
+10. [Hoja de ruta, pruebas y estado](#hoja-de-ruta-pruebas-y-estado)
+11. [Licencia](#licencia)
 
 ---
 
@@ -151,6 +152,30 @@ Orquestador modular único (`client/deploy.sh`) + agente Python con pruebas unit
 - **Fedora KDE** (`dnf` + SELinux `restorecon` + `authselect`)
 - **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update`)
 - **openSUSE Leap 16.1 / Tumbleweed KDE** (`zypper` + `pam-config` + `/usr/lib/pam.d/sddm` stateless)
+
+---
+
+## Guía rápida: crear tu primera GPO en Cockpit
+
+Una instalación limpia arranca sin políticas precargadas (salvo que decidas cargar datos de ejemplo con `./server/scripts/load-demo-data.sh`). Crear y enlazar tu primera GPO toma menos de 2 minutos:
+
+1. **Entra a Cockpit** en `https://<IP-SERVIDOR>:9090` y haz clic en **Acceso limitado → Activar acceso administrativo** arriba a la derecha (tanto `AD Directory` como `Linux GPO Policies` heredan el idioma de Cockpit automáticamente y se recargan solos al activar permisos administrativos).
+2. **Organiza tu directorio en `AD Directory`:**
+   - En **OUs**, crea tu estructura organizativa (ej. `OU=Piso1` dentro de `OU=Workstations`, o `OU=Operaciones` dentro de `OU=Users`).
+   - En **Grupos** / **Usuarios** (o **Importar en lote** desde CSV/Excel), crea tus cuentas y asigna grupos o estaciones permitidas.
+   - En **Equipos**, mueve las estaciones unidas al dominio a su OU correspondiente.
+3. **Crea una directiva en `Linux GPO Policies`:**
+   - Haz clic en **`+ Nuevo GPO`** (o en **`Cargar GPOs base`** si deseas plantillas neutras iniciales).
+   - Escribe un nombre (ej. `Energía y Flatpak Estaciones`) y elige el **Ámbito de Directiva**:
+     - **Configuración de Equipo:** energía/suspensión, `faillock`, fondo de SDDM, apagado programado y despliegue declarativo de **apps Flatpak** (`install` / `absent` / `unset`).
+     - **Configuración de Usuario:** Kiosk/KCM de KDE Plasma 6, políticas de Chrome/Chromium/Firefox, fondo de escritorio, carpetas SMB/NFS, bloqueo USB por Polkit y scripts de inicio en 3 estados.
+   - Marca solo las reglas que quieras aplicar (`Enabled` / `Disabled`); deja el resto en `Unset` para respetar la herencia de GPOs superiores.
+   - Haz clic en **`Guardar GPO`**.
+4. **Enlaza la GPO en `Vínculos Activos`:**
+   - Elige el **Nivel** (`OU`, `Grupo de AD`, `Equipo específico` o `Usuario específico`), selecciona el destino, escoge tu GPO y pulsa **`Vincular`**.
+   - **Consejo de precedencia:** Primero se aplican las GPO de Equipo (`OU Raíz → OU Hoja → Grupo → Equipo`) y luego las de Usuario (`OU Raíz → OU Hoja → Grupo → Usuario`). Por ejemplo, enlaza una GPO restrictiva a `OU=Users` y una GPO sin restricciones al grupo `IT-Admins`.
+
+> *Las capturas reales (`docs/images/cockpit-ad-directory.png`, `docs/images/cockpit-plasma-gpo.png`) se pueden añadir directamente en `docs/images/`.*
 
 ---
 

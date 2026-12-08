@@ -77,9 +77,7 @@ textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monosp
 .btn.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
 .btn.success { background: var(--success); border-color: var(--success); color: #fff; }
 .btn.danger { background: rgba(248,81,73,.16); border-color: rgba(248,81,73,.5); color: #ff7b72; }
-.lang-switch { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
-.lang-switch button { background: transparent; border: none; color: var(--muted); padding: 4px 8px; cursor: pointer; font-size: 12px; font-weight: 700; }
-.lang-switch button.active { background: var(--primary); color: #fff; }
+.lang-select { width: auto; padding: 4px 8px; font-size: 12px; font-weight: 600; }
 .batch-bar {
   display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
   background: rgba(47,129,247,.12); border: 1px solid rgba(47,129,247,.4);
