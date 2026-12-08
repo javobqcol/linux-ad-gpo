@@ -1,0 +1,9 @@
+# Future Ideas & Evaluation Backlog — `linux-ad-gpo`
+
+> Parking lot for useful ideas raised during testing so core milestones stay focused. Items here are evaluated and prioritized for v2.1 / Milestone 6+.
+
+- **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
+- **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g., `0`/hidden for labs/kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig` regeneration).
+- **SDDM Theme Preset GPO:** Expose `sddm_theme_style` (`dark` | `light` | `split`) directly in Cockpit `plasma-gpo` to switch the SDDM greeter layout fleet-wide.
+- **GNOME Desktop Backend (`v2.1`):** Optional `client/agent/gnome_dconf.py` translating the existing desktop-agnostic GPO rules into per-user reversible `dconf` profiles + locks.
+- **Optional Network Infrastructure Modules:** `BIND9_DLZ` DNS backend option, Kea DHCPv4 + DDNS, FreeRADIUS 802.1X, and local Pacman/Flatpak cache mirrors.

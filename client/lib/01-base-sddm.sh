@@ -16,6 +16,7 @@ KEYMAP_CONSOLE="${KEYMAP_CONSOLE:-us}"
 KEYMAP_X11="${KEYMAP_X11:-us}"
 PACMAN_CACHE_URL="${PACMAN_CACHE_URL:-}"
 GPO_HEALTH_URL="${health_url}"
+SDDM_THEME_STYLE="${SDDM_THEME_STYLE:-dark}"
 EOF_BASE_VARS
 
     cat << 'EOF_BASE_BODY'
@@ -154,9 +155,98 @@ for fdir in /etc/chromium /etc/opt/chrome; do
 done
 printf '%s\n' '--password-store=basic' > /etc/chromium-flags.conf
 
-# 9. Neutral SDDM Qt6 QML greeter theme (linux-ad-gpo)
+# 9. Neutral SDDM Qt6 QML greeter theme (linux-ad-gpo — 3 presets: dark | light | split + SVG status icons)
 THEME_DIR="/usr/share/sddm/themes/linux-ad-gpo"
-mkdir -p "$THEME_DIR" /usr/local/share/backgrounds /etc/sddm.conf.d /var/lib/sddm
+ICONS_DIR="${THEME_DIR}/icons"
+mkdir -p "$THEME_DIR" "$ICONS_DIR" /usr/local/share/backgrounds /etc/sddm.conf.d /var/lib/sddm
+
+cat > "$ICONS_DIR/server-ok.svg" << 'EOF_IC1'
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="#22c55e" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="1.5" y="3" width="8" height="13" rx="1.5"/>
+  <line x1="4" y1="6.5" x2="7" y2="6.5"/>
+  <line x1="4" y1="9.5" x2="7" y2="9.5"/>
+  <circle cx="5.5" cy="13" r="0.8" fill="#22c55e"/>
+  <path d="M9.5 10 H17"/>
+  <rect x="17" y="4.5" width="9.5" height="7.5" rx="1.2"/>
+  <line x1="20" y1="15" x2="23.5" y2="15"/>
+  <line x1="21.75" y1="12" x2="21.75" y2="15"/>
+</svg>
+EOF_IC1
+
+cat > "$ICONS_DIR/server-cut.svg" << 'EOF_IC2'
+<svg xmlns="http://www.w3.org/2000/svg" width="28" height="20" viewBox="0 0 28 20" fill="none" stroke="#f59e0b" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="1.5" y="3" width="8" height="13" rx="1.5"/>
+  <line x1="4" y1="6.5" x2="7" y2="6.5"/>
+  <line x1="4" y1="9.5" x2="7" y2="9.5"/>
+  <path d="M9.5 10 H11.5"/>
+  <path d="M15 10 H17"/>
+  <path d="M12 7.5 L14.5 12.5 M14.5 7.5 L12 12.5" stroke="#ef4444" stroke-width="2"/>
+  <rect x="17" y="4.5" width="9.5" height="7.5" rx="1.2"/>
+  <line x1="20" y1="15" x2="23.5" y2="15"/>
+  <line x1="21.75" y1="12" x2="21.75" y2="15"/>
+</svg>
+EOF_IC2
+
+cat > "$ICONS_DIR/net-eth.svg" << 'EOF_IC3'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+  <rect x="4" y="3" width="16" height="12" rx="2"/>
+  <path d="M8 7v3M12 7v3M16 7v3"/>
+  <path d="M12 15v6M8 21h8"/>
+</svg>
+EOF_IC3
+
+cat > "$ICONS_DIR/net-wifi.svg" << 'EOF_IC4'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M2.5 9.5a14 14 0 0 1 19 0"/>
+  <path d="M6 13a9 9 0 0 1 12 0"/>
+  <path d="M9.5 16.5a4.5 4.5 0 0 1 5 0"/>
+  <circle cx="12" cy="19.5" r="1.2" fill="#38bdf8"/>
+</svg>
+EOF_IC4
+
+cat > "$ICONS_DIR/net-offline.svg" << 'EOF_IC5'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="12" r="9"/>
+  <path d="M3.6 9h16.8M3.6 15h16.8"/>
+  <ellipse cx="12" cy="12" rx="4" ry="9"/>
+  <line x1="3" y1="3" x2="21" y2="21" stroke="#f87171" stroke-width="2.2"/>
+</svg>
+EOF_IC5
+
+cat > "$ICONS_DIR/avatar-dark.svg" << 'EOF_IC6'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#93c5fd" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="8" r="4"/>
+  <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/>
+</svg>
+EOF_IC6
+
+cat > "$ICONS_DIR/avatar-light.svg" << 'EOF_IC7'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+  <circle cx="12" cy="8" r="4"/>
+  <path d="M4 20c0-3.5 3.6-6 8-6s8 2.5 8 6"/>
+</svg>
+EOF_IC7
+
+cat > "$ICONS_DIR/reboot-dark.svg" << 'EOF_IC8'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#e2e8f0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+  <polyline points="21 3 21 9 15 9"/>
+</svg>
+EOF_IC8
+
+cat > "$ICONS_DIR/reboot-light.svg" << 'EOF_IC9'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#1e293b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+  <polyline points="21 3 21 9 15 9"/>
+</svg>
+EOF_IC9
+
+cat > "$ICONS_DIR/power.svg" << 'EOF_IC10'
+<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M12 2v10"/>
+  <path d="M18.36 6.64a9 9 0 1 1-12.73 0"/>
+</svg>
+EOF_IC10
 
 cat > "$THEME_DIR/metadata.desktop" << 'EOF_META'
 [SddmGreeterTheme]
@@ -165,7 +255,7 @@ Description=Clean enterprise Active Directory login theme for KDE Plasma 6
 Author=linux-ad-gpo
 License=GPL-3.0-or-later
 Type=sddm-theme
-Version=2.0
+Version=2.1
 MainScript=Main.qml
 ConfigFile=theme.conf
 QtVersion=6
@@ -176,6 +266,7 @@ cat > "$THEME_DIR/theme.conf" << EOF_TCONF
 orgName=${ORG_NAME}
 domainName=${DOMAIN}
 healthUrl=${GPO_HEALTH_URL}
+themeStyle=${SDDM_THEME_STYLE}
 background=/usr/local/share/backgrounds/sddm-login.jpg
 EOF_TCONF
 
@@ -188,14 +279,34 @@ Rectangle {
     id: root
     width: 1280
     height: 720
-    color: "#0f172a"
+    color: isLight ? "#f1f5f9" : "#0f172a"
 
     property string orgName: config.orgName || "Enterprise Linux"
     property string domainName: config.domainName || ""
     property string healthUrl: config.healthUrl || ""
+    property string themeStyle: (config.themeStyle || "dark").toLowerCase()
+    property bool isLight: themeStyle === "light"
+    property bool isSplit: themeStyle === "split"
+
     property bool serverOnline: false
+    property string netType: "ethernet"
+    property bool hasBattery: false
+    property int batteryPct: 100
+    property bool batteryCharging: false
     property string statusMsg: ""
     property int currentSessionIndex: sessionModel ? Math.max(0, sessionModel.lastIndex) : 0
+
+    property color pillBg: isLight ? "#d9ffffff" : "#b80f172a"
+    property color pillBorder: isLight ? "#260f172a" : "#4094a3b8"
+    property color pillFg: isLight ? "#0f172a" : "#f1f5f9"
+    property color pillMuted: isLight ? "#475569" : "#94a3b8"
+    property color cardBg: isLight ? "#e0ffffff" : (isSplit ? "#e60f172a" : "#d90f172a")
+    property color cardBorder: isLight ? "#260f172a" : "#4094a3b8"
+    property color cardFg: isLight ? "#0f172a" : "#f8fafc"
+    property color inputBg: isLight ? "#f8fafc" : "#1e293b"
+    property color inputBorder: isLight ? "#cbd5e1" : "#334155"
+    property color inputFg: isLight ? "#0f172a" : "#f8fafc"
+    property color placeholderFg: isLight ? "#64748b" : "#94a3b8"
 
     Image {
         id: bgImage
@@ -207,14 +318,15 @@ Rectangle {
 
     Rectangle {
         anchors.fill: parent
+        visible: !bgImage.visible
         gradient: Gradient {
-            GradientStop { position: 0.0; color: bgImage.visible ? "#660f172a" : "#0f172a" }
-            GradientStop { position: 1.0; color: bgImage.visible ? "#bb020617" : "#1e293b" }
+            GradientStop { position: 0.0; color: isLight ? "#ffffff" : "#0f172a" }
+            GradientStop { position: 1.0; color: isLight ? "#dbeafe" : "#1e293b" }
         }
     }
 
     Timer {
-        interval: 15000
+        interval: 12000
         running: healthUrl.length > 0
         repeat: true
         triggeredOnStart: true
@@ -231,6 +343,29 @@ Rectangle {
     }
 
     Timer {
+        interval: 10000
+        running: true
+        repeat: true
+        triggeredOnStart: true
+        onTriggered: {
+            var xhr = new XMLHttpRequest();
+            xhr.onreadystatechange = function() {
+                if (xhr.readyState === XMLHttpRequest.DONE && xhr.responseText) {
+                    try {
+                        var hw = JSON.parse(xhr.responseText);
+                        if (hw.net_type) root.netType = hw.net_type;
+                        root.hasBattery = Boolean(hw.has_battery);
+                        if (hw.battery_pct !== undefined) root.batteryPct = Number(hw.battery_pct);
+                        root.batteryCharging = Boolean(hw.battery_charging);
+                    } catch (e) {}
+                }
+            };
+            xhr.open("GET", "file:///run/linux-ad-gpo/sddm-hw.json", true);
+            xhr.send();
+        }
+    }
+
+    Timer {
         interval: 1000
         running: true
         repeat: true
@@ -238,63 +373,201 @@ Rectangle {
         onTriggered: clockText.text = Qt.formatDateTime(new Date(), "HH:mm  •  ddd dd MMM")
     }
 
-    RowLayout {
+    // Top-left status pill (Domain server-cable + Network + Laptop Battery)
+    Rectangle {
+        id: leftPill
         anchors.top: parent.top
         anchors.left: parent.left
-        anchors.right: parent.right
-        anchors.margins: 24
+        anchors.margins: 22
+        z: 10
+        radius: 18
+        height: 36
+        width: leftRow.implicitWidth + 24
+        color: root.pillBg
+        border.color: root.pillBorder
+        border.width: 1
 
         RowLayout {
-            spacing: 8
-            Rectangle {
-                width: 10
-                height: 10
-                radius: 5
-                color: root.serverOnline ? "#22c55e" : "#f59e0b"
-            }
-            Label {
-                text: root.domainName + (root.serverOnline ? " • Online" : " • Cached")
-                color: "#cbd5e1"
-                font.pixelSize: 13
-            }
-        }
+            id: leftRow
+            anchors.centerIn: parent
+            spacing: 10
 
-        Item { Layout.fillWidth: true }
+            // Domain AD server-cable connectivity icon
+            Item {
+                width: 26
+                height: 20
+                Image {
+                    anchors.centerIn: parent
+                    source: root.serverOnline ? "icons/server-ok.svg" : "icons/server-cut.svg"
+                    sourceSize.width: 26
+                    sourceSize.height: 19
+                    smooth: true
+                }
+                HoverHandler { id: hDomain }
+                ToolTip.visible: hDomain.hovered
+                ToolTip.delay: 150
+                ToolTip.text: root.domainName + (root.serverOnline ? " · Connected" : " · Offline (cached mode)")
+            }
 
-        Label {
-            id: clockText
-            color: "#e2e8f0"
-            font.pixelSize: 14
-            font.weight: Font.Medium
+            Rectangle { width: 1; height: 14; color: root.pillBorder }
+
+            // Local network icon (Ethernet / Wi-Fi / Offline Globe)
+            Item {
+                width: 20
+                height: 20
+                Image {
+                    anchors.centerIn: parent
+                    source: root.netType === "offline"
+                            ? "icons/net-offline.svg"
+                            : (root.netType === "wifi" ? "icons/net-wifi.svg" : "icons/net-eth.svg")
+                    sourceSize.width: 18
+                    sourceSize.height: 18
+                    smooth: true
+                }
+                HoverHandler { id: hNet }
+                ToolTip.visible: hNet.hovered
+                ToolTip.delay: 150
+                ToolTip.text: root.netType === "offline"
+                              ? "No network connection"
+                              : (root.netType === "wifi" ? "Wi-Fi connected" : "Wired network (Ethernet)")
+            }
+
+            // Battery indicator (laptops only)
+            Rectangle { visible: root.hasBattery; width: 1; height: 14; color: root.pillBorder }
+
+            Item {
+                visible: root.hasBattery
+                width: batRow.implicitWidth
+                height: 20
+
+                RowLayout {
+                    id: batRow
+                    anchors.centerIn: parent
+                    spacing: 5
+
+                    Item {
+                        width: 24
+                        height: 14
+                        Rectangle {
+                            x: 0; y: 1; width: 20; height: 12; radius: 2.5
+                            color: "transparent"
+                            border.color: root.pillFg
+                            border.width: 1.4
+                            Rectangle {
+                                x: 2; y: 2; height: 8; radius: 1.2
+                                width: Math.max(2, Math.round((Math.max(0, Math.min(100, root.batteryPct)) / 100.0) * 16))
+                                color: root.batteryCharging ? "#38bdf8" : (root.batteryPct > 25 ? "#22c55e" : "#ef4444")
+                            }
+                        }
+                        Rectangle {
+                            x: 21; y: 4; width: 2.5; height: 6; radius: 1
+                            color: root.pillFg
+                        }
+                    }
+
+                    Label {
+                        text: root.batteryPct + "%" + (root.batteryCharging ? " ⚡" : "")
+                        color: root.pillFg
+                        font.pixelSize: 12
+                        font.weight: Font.Medium
+                    }
+                }
+                HoverHandler { id: hBat }
+                ToolTip.visible: hBat.hovered
+                ToolTip.delay: 150
+                ToolTip.text: "Battery: " + root.batteryPct + "%" + (root.batteryCharging ? " · Charging" : " · On battery")
+            }
         }
     }
 
+    // Top-right pill: Clock + Workstation Hostname stacked in the same clean subtle font
     Rectangle {
+        id: rightPill
+        anchors.top: parent.top
+        anchors.right: parent.right
+        anchors.margins: 22
+        z: 10
+        radius: 12
+        width: rightCol.implicitWidth + 24
+        height: rightCol.implicitHeight + 14
+        color: root.pillBg
+        border.color: root.pillBorder
+        border.width: 1
+
+        ColumnLayout {
+            id: rightCol
+            anchors.centerIn: parent
+            spacing: 2
+
+            Label {
+                id: clockText
+                color: root.pillFg
+                font.pixelSize: 13
+                font.weight: Font.Medium
+                Layout.alignment: Qt.AlignRight
+            }
+
+            Label {
+                id: hostText
+                text: (sddm.hostName || "").toUpperCase()
+                color: root.pillMuted
+                font.pixelSize: 13
+                font.weight: Font.Normal
+                Layout.alignment: Qt.AlignRight
+            }
+        }
+    }
+
+    // Main login container (centered card for dark/light, full-height left sidebar for split)
+    Rectangle {
+        id: loginCard
         width: 390
-        height: cardCol.implicitHeight + 56
-        anchors.centerIn: parent
-        radius: 14
-        color: "#e6111827"
-        border.color: "#334155"
+        height: root.isSplit ? parent.height : (cardCol.implicitHeight + 56)
+        anchors.verticalCenter: parent.verticalCenter
+        anchors.horizontalCenter: root.isSplit ? undefined : parent.horizontalCenter
+        anchors.left: root.isSplit ? parent.left : undefined
+        radius: root.isSplit ? 0 : 16
+        color: root.cardBg
+        border.color: root.cardBorder
         border.width: 1
 
         ColumnLayout {
             id: cardCol
-            anchors.fill: parent
-            anchors.margins: 28
-            spacing: 14
+            anchors.verticalCenter: parent.verticalCenter
+            anchors.left: parent.left
+            anchors.right: parent.right
+            anchors.margins: 30
+            spacing: 13
+
+            Rectangle {
+                width: 52
+                height: 52
+                radius: 26
+                Layout.alignment: Qt.AlignHCenter
+                color: root.isLight ? "#1f2563eb" : "#293b82f6"
+                border.color: root.isLight ? "#592563eb" : "#6660a5fa"
+                border.width: 1
+
+                Image {
+                    anchors.centerIn: parent
+                    source: root.isLight ? "icons/avatar-light.svg" : "icons/avatar-dark.svg"
+                    sourceSize.width: 26
+                    sourceSize.height: 26
+                    smooth: true
+                }
+            }
 
             Label {
                 text: root.orgName
-                color: "#f8fafc"
+                color: root.cardFg
                 font.pixelSize: 22
                 font.weight: Font.DemiBold
                 Layout.alignment: Qt.AlignHCenter
             }
 
             Label {
-                text: sddm.hostName || ""
-                color: "#94a3b8"
+                text: root.domainName
+                color: root.pillMuted
                 font.pixelSize: 13
                 Layout.alignment: Qt.AlignHCenter
             }
@@ -302,14 +575,21 @@ Rectangle {
             TextField {
                 id: userInput
                 Layout.fillWidth: true
+                Layout.topMargin: 6
                 placeholderText: "Username"
+                placeholderTextColor: root.placeholderFg
                 focus: true
-                color: "#f8fafc"
+                color: root.inputFg
                 font.pixelSize: 14
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 10
+                bottomPadding: 10
                 background: Rectangle {
                     radius: 8
-                    color: "#1e293b"
-                    border.color: userInput.activeFocus ? "#3b82f6" : "#334155"
+                    color: root.inputBg
+                    border.color: userInput.activeFocus ? "#3b82f6" : root.inputBorder
+                    border.width: userInput.activeFocus ? 1.5 : 1
                 }
                 onAccepted: passInput.forceActiveFocus()
             }
@@ -318,24 +598,32 @@ Rectangle {
                 id: passInput
                 Layout.fillWidth: true
                 placeholderText: "Password"
+                placeholderTextColor: root.placeholderFg
                 echoMode: TextInput.Password
-                color: "#f8fafc"
+                color: root.inputFg
                 font.pixelSize: 14
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 10
+                bottomPadding: 10
                 background: Rectangle {
                     radius: 8
-                    color: "#1e293b"
-                    border.color: passInput.activeFocus ? "#3b82f6" : "#334155"
+                    color: root.inputBg
+                    border.color: passInput.activeFocus ? "#3b82f6" : root.inputBorder
+                    border.width: passInput.activeFocus ? 1.5 : 1
                 }
                 onAccepted: doLogin()
             }
 
             Button {
                 Layout.fillWidth: true
+                Layout.topMargin: 4
+                height: 40
                 text: "Sign In"
                 onClicked: doLogin()
                 background: Rectangle {
                     radius: 8
-                    color: parent.down ? "#1d4ed8" : "#2563eb"
+                    color: parent.down ? "#1d4ed8" : (parent.hovered ? "#3b82f6" : "#2563eb")
                 }
                 contentItem: Label {
                     text: parent.text
@@ -350,7 +638,7 @@ Rectangle {
             Label {
                 visible: root.statusMsg.length > 0
                 text: root.statusMsg
-                color: "#fca5a5"
+                color: root.isLight ? "#dc2626" : "#fca5a5"
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -359,21 +647,74 @@ Rectangle {
         }
     }
 
-    RowLayout {
+    // Bottom-right circular icon-only power controls with tooltips
+    Row {
         anchors.bottom: parent.bottom
         anchors.right: parent.right
-        anchors.margins: 24
-        spacing: 10
+        anchors.margins: 22
+        spacing: 12
+        z: 10
 
         Button {
-            text: "Reboot"
+            id: btnReboot
             visible: sddm.canReboot
+            implicitWidth: 42
+            implicitHeight: 42
+            width: 42
+            height: 42
+            padding: 0
             onClicked: sddm.reboot()
+            ToolTip.visible: hovered
+            ToolTip.delay: 150
+            ToolTip.text: "Reboot"
+            background: Rectangle {
+                radius: 21
+                color: btnReboot.hovered ? "#403b82f6" : root.pillBg
+                border.color: root.pillBorder
+                border.width: 1
+            }
+            contentItem: Item {
+                implicitWidth: 42
+                implicitHeight: 42
+                Image {
+                    anchors.centerIn: parent
+                    source: root.isLight ? "icons/reboot-light.svg" : "icons/reboot-dark.svg"
+                    sourceSize.width: 18
+                    sourceSize.height: 18
+                    smooth: true
+                }
+            }
         }
+
         Button {
-            text: "Power Off"
+            id: btnPower
             visible: sddm.canPowerOff
+            implicitWidth: 42
+            implicitHeight: 42
+            width: 42
+            height: 42
+            padding: 0
             onClicked: sddm.powerOff()
+            ToolTip.visible: hovered
+            ToolTip.delay: 150
+            ToolTip.text: "Power Off"
+            background: Rectangle {
+                radius: 21
+                color: btnPower.hovered ? "#40ef4444" : root.pillBg
+                border.color: root.pillBorder
+                border.width: 1
+            }
+            contentItem: Item {
+                implicitWidth: 42
+                implicitHeight: 42
+                Image {
+                    anchors.centerIn: parent
+                    source: "icons/power.svg"
+                    sourceSize.width: 18
+                    sourceSize.height: 18
+                    smooth: true
+                }
+            }
         }
     }
 

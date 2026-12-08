@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any
@@ -32,6 +33,80 @@ def detect_primary_mac(sys_net_dir: str | Path = "/sys/class/net") -> str:
             except OSError:
                 continue
     return ""
+
+
+def detect_sddm_hw_state(
+    sys_net_dir: str | Path = "/sys/class/net",
+    sys_power_dir: str | Path = "/sys/class/power_supply",
+) -> dict[str, Any]:
+    """Detect network type (ethernet/wifi/offline) and laptop battery status for SDDM greeter."""
+    has_eth = False
+    has_wifi = False
+    net_base = Path(sys_net_dir)
+    if net_base.is_dir():
+        for dev in sorted(net_base.iterdir()):
+            if dev.name == "lo" or not (dev / "device").exists():
+                continue
+            state_f = dev / "operstate"
+            try:
+                state = state_f.read_text(encoding="utf-8").strip().lower() if state_f.is_file() else ""
+            except OSError:
+                state = ""
+            if state != "up":
+                continue
+            if (dev / "wireless").exists():
+                has_wifi = True
+            else:
+                has_eth = True
+
+    if has_eth:
+        net_type = "ethernet"
+    elif has_wifi:
+        net_type = "wifi"
+    else:
+        net_type = "offline"
+
+    has_battery = False
+    battery_pct = 0
+    battery_charging = False
+    pwr_base = Path(sys_power_dir)
+    if pwr_base.is_dir():
+        for ps in sorted(pwr_base.iterdir()):
+            if not ps.name.upper().startswith("BAT"):
+                continue
+            cap_f = ps / "capacity"
+            st_f = ps / "status"
+            if cap_f.is_file():
+                try:
+                    battery_pct = max(0, min(100, int(cap_f.read_text(encoding="utf-8").strip())))
+                    has_battery = True
+                except (OSError, ValueError):
+                    pass
+                try:
+                    st_val = st_f.read_text(encoding="utf-8").strip().lower() if st_f.is_file() else ""
+                    battery_charging = st_val in ("charging", "full")
+                except OSError:
+                    pass
+                break
+
+    return {
+        "net_type": net_type,
+        "has_battery": has_battery,
+        "battery_pct": battery_pct,
+        "battery_charging": battery_charging,
+    }
+
+
+def write_sddm_hw_state(config: AgentConfig) -> Path:
+    """Persist world-readable /run/linux-ad-gpo/sddm-hw.json for the SDDM QML greeter."""
+    state = detect_sddm_hw_state()
+    target = Path(config.run_dir) / "sddm-hw.json"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".sddm-hw.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(state, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, target)
+    return target
 
 
 def detect_distro(os_release_path: str | Path = "/etc/os-release") -> str:

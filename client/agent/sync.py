@@ -25,7 +25,7 @@ from .api_client import CoreApiClient
 from .browsers import apply_browser_policies, merge_firefox_dropins
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
-from .inventory_report import build_inventory_payload
+from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
 from .shares import sync_shared_resources
 from .system_rules import (
@@ -196,6 +196,7 @@ def run_full_sync(config: AgentConfig) -> int:
         return 0
 
     try:
+        write_sddm_hw_state(config)
         cur_user, cur_uid = detect_active_session()
         client = CoreApiClient(config)
         gpo, err = client.fetch_gpo(config.hostname_short, cur_user, timeout=4.0)
@@ -318,12 +319,16 @@ def main() -> int:
     parser.add_argument("--pam", action="store_true", help="Fast PAM login mode")
     parser.add_argument("--merge-firefox", action="store_true", help="Merge firefox-policies.d drop-ins")
     parser.add_argument("--flatpak", action="store_true", help="Run declarative Flatpak worker")
+    parser.add_argument("--sddm-hw", action="store_true", help="Write /run/linux-ad-gpo/sddm-hw.json for SDDM greeter")
     parser.add_argument("--check-usb", metavar="USER", default=None, help="Check Polkit USB policy for user")
     args = parser.parse_args()
 
     cfg = AgentConfig.from_file(args.config)
     if args.merge_firefox:
         merge_firefox_dropins(cfg.firefox_dropin_dir, cfg.firefox_policy_dirs)
+        return 0
+    if args.sddm_hw:
+        write_sddm_hw_state(cfg)
         return 0
     if args.flatpak:
         run_flatpak_worker(cfg)

@@ -297,6 +297,7 @@ gpo_selinux_relabel \
     /etc/pam.d/sddm \
     /etc/pam.d/linux-ad-gpo
 
+/usr/local/bin/linux-ad-gpo-sync --sddm-hw >/dev/null 2>&1 || true
 systemctl start --no-block linux-ad-gpo-sync.service >/dev/null 2>&1 || true
 
 echo "[$_GPO_H] ✔ linux-ad-gpo agent & all 5 Contract v1 hooks installed."

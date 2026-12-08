@@ -24,6 +24,7 @@ from agent.inventory_report import (  # noqa: E402
     MAX_SNIPPET_BYTES,
     build_inventory_payload,
     collect_extension_snippets,
+    detect_sddm_hw_state,
 )
 from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
 from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
@@ -227,6 +228,41 @@ class TestClientAgentHooks(unittest.TestCase):
             # Only terminate-user was called on second pass, not systemctl stop/start sssd
             called_cmds = [c.args[0] for c in m_run.call_args_list]
             self.assertEqual(called_cmds, [["loginctl", "terminate-user", "464201105"]])
+
+    def test_sddm_hw_state_detection_desktop_laptop_offline(self) -> None:
+        """Detects ethernet, wifi+battery charging, and offline states for SDDM greeter."""
+        net_dir = self.base / "sys_net"
+        pwr_dir = self.base / "sys_pwr"
+        net_dir.mkdir()
+        pwr_dir.mkdir()
+
+        # Offline when no active interfaces
+        st_off = detect_sddm_hw_state(net_dir, pwr_dir)
+        self.assertEqual(st_off["net_type"], "offline")
+        self.assertFalse(st_off["has_battery"])
+
+        # Laptop with Wi-Fi + BAT0 charging at 74%
+        wlan = net_dir / "wlan0"
+        (wlan / "device").mkdir(parents=True)
+        (wlan / "wireless").mkdir(parents=True)
+        (wlan / "operstate").write_text("up\n", encoding="utf-8")
+        bat = pwr_dir / "BAT0"
+        bat.mkdir(parents=True)
+        (bat / "capacity").write_text("74\n", encoding="utf-8")
+        (bat / "status").write_text("Charging\n", encoding="utf-8")
+
+        st_lap = detect_sddm_hw_state(net_dir, pwr_dir)
+        self.assertEqual(st_lap["net_type"], "wifi")
+        self.assertTrue(st_lap["has_battery"])
+        self.assertEqual(st_lap["battery_pct"], 74)
+        self.assertTrue(st_lap["battery_charging"])
+
+        # Adding active wired ethernet takes priority over wifi
+        eth = net_dir / "enp1s0"
+        (eth / "device").mkdir(parents=True)
+        (eth / "operstate").write_text("up\n", encoding="utf-8")
+        st_eth = detect_sddm_hw_state(net_dir, pwr_dir)
+        self.assertEqual(st_eth["net_type"], "ethernet")
 
 
 if __name__ == "__main__":
