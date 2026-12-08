@@ -86,8 +86,8 @@ flowchart TB
   2. **Ámbito de Usuario (`scope: "user"`):** `OU raíz → … → OU hoja → Grupo de usuario → Usuario`
 - **Dominios de políticas declarativas:**
   - **KDE Plasma 6 Kiosk y UX:** capas XDG por usuario reversibles y no destructivas (`kdeglobals` con `[$i]` por clave, `kscreenlockerrc`, ocultado de `.desktop`, reconstrucción automática de `ksycoca6`, fondos de SDDM / escritorio / pantalla de bloqueo).
-  - **Navegadores gestionados:** políticas corporativas para Google Chrome, Chromium y Mozilla Firefox / ESR (listas negras/blancas de URLs, incógnito, DevTools, extensiones, DoH, SafeSearch, página de inicio y marcadores gestionados).
-  - **Sistema y energía:** umbrales `faillock`, bloqueo de suspensión (`systemd` + PowerDevil), desactivación de Bluetooth, control USB vía Polkit basado en estado GPO resuelto por usuario y apagado diario programado.
+  - **Navegadores gestionados:** políticas corporativas para Google Chrome, Chromium, **Brave**, **Microsoft Edge** y Mozilla Firefox / ESR / LibreWolf (listas negras/blancas de URLs, incógnito, DevTools, extensiones, DoH, SafeSearch, página de inicio y marcadores gestionados).
+  - **Sistema, cuarentena y energía:** umbrales `faillock`, bloqueo de suspensión (`systemd` + PowerDevil), desactivación de Bluetooth, control USB vía Polkit por usuario, apagado diario programado y **cuarentena real de equipos** (inactivar un equipo en Cockpit cierra sesiones de dominio activas y borra la caché offline de SSSD).
   - **Recursos compartidos:** montaje automático SMB (Kerberos SSO con respaldo de ticket de máquina) y NFS (`ro`/`rw`) con herencia y sobreescritura.
   - **Scripts de inicio de sesión (`logon_scripts`):** 3 estados por script (`enabled` / `disabled` / `unset`) + interruptor maestro, ejecutados de forma asíncrona bajo `nice -n 19 ionice -c 3`.
   - **Despliegue declarativo de software Flatpak (`scope: "machine"`):** equivalente multi-distro a despliegue MSI (`install` / `absent` / `unset` + mirror HTTP local opcional), aplicado por un worker systemd de prioridad mínima solo cuando cambia `rules_hash`.
@@ -146,12 +146,22 @@ flowchart TB
 
 ## Soporte de clientes multi-distro
 
-Orquestador modular único (`client/deploy.sh`) + agente Python con pruebas unitarias (`client/agent/`) para KDE Plasma 6:
+Orquestador modular único (`client/deploy.sh`) + agente Python con pruebas unitarias (`client/agent/`) + tema SDDM Qt6 corporativo (3 presets: `dark`, `light`, `split` con iconos SVG de dominio/red/batería) validado en vivo en las 4 familias KDE Plasma 6:
 
 - **Arch Linux / EndeavourOS** (`pacman`)
 - **Fedora KDE** (`dnf` + SELinux `restorecon` + `authselect`)
-- **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update`)
+- **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update` + `update-ca-certificates`)
 - **openSUSE Leap 16.1 / Tumbleweed KDE** (`zypper` + `pam-config` + `/usr/lib/pam.d/sddm` stateless)
+
+```bash
+cp client/client.conf.example client/client.conf
+# Edita DOMAIN, REALM, SERVER_IP y SSH_USER
+
+./client/deploy.sh --fetch-creds
+./client/deploy.sh --host WKST-01,WKST-02 --tasks ad-join,base,agent --ssh-user sysadmin
+```
+
+> **¿Ya tienes un Samba 4 AD DC en producción?** `server/install.sh` detecta automáticamente `/var/lib/samba/private/sam.ldb`, omite el provisionamiento, conserva intactos tus usuarios/grupos/OUs/equipos y arranca sin políticas impuestas hasta que enlaces GPOs desde Cockpit.
 
 ---
 

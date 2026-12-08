@@ -86,8 +86,8 @@ flowchart TB
   2. **User scope (`scope: "user"`):** `Root OU → … → Leaf OU → User Group → User`
 - **Declarative policy domains:**
   - **KDE Plasma 6 Kiosk & UX:** Non-destructive, reversible per-user XDG overlays (`kdeglobals` with per-key `[$i]`, `kscreenlockerrc`, hidden `.desktop` overlays, automatic `ksycoca6` rebuild, wallpapers for SDDM / desktop / lockscreen).
-  - **Managed Browsers:** Enterprise policies for Google Chrome, Chromium, and Mozilla Firefox / Firefox ESR (URL blocklist/allowlist, incognito, DevTools, extensions, DoH, SafeSearch, homepage, managed bookmarks).
-  - **System & Power:** `faillock` thresholds, anti-sleep (`systemd` + PowerDevil), Bluetooth disable, Polkit USB storage control based on resolved per-user GPO state, and daily scheduled poweroff.
+  - **Managed Browsers:** Enterprise policies for Google Chrome, Chromium, **Brave**, **Microsoft Edge**, and Mozilla Firefox / Firefox ESR / LibreWolf (URL blocklist/allowlist, incognito, DevTools, extensions, DoH, SafeSearch, homepage, managed bookmarks).
+  - **System, Quarantine & Power:** `faillock` thresholds, anti-sleep (`systemd` + PowerDevil), Bluetooth disable, Polkit USB storage control based on resolved per-user GPO state, daily scheduled poweroff, and **real AD host quarantine** (disabling a computer in Cockpit kicks active AD sessions and wipes SSSD offline credential cache).
   - **Network Shares:** Auto-discovered SMB (Kerberos SSO with machine-keytab fallback) and NFS mounts (`ro`/`rw`) with inheritance and explicit disable/override.
   - **Logon Scripts:** Generic 3-state (`enabled` / `disabled` / `unset`) + master switch, executed asynchronously under `nice -n 19 ionice -c 3`.
   - **Declarative Flatpak Software Deployment (`scope: "machine"`):** Cross-distro equivalent to MSI software deployment (`install` / `absent` / `unset` + optional local HTTP mirror), processed by an idle-priority systemd worker only when `rules_hash` changes.
@@ -146,12 +146,22 @@ flowchart TB
 
 ## Multi-Distro Client Support
 
-Single modular orchestrator (`client/deploy.sh`) + unit-tested Python agent (`client/agent/`) for KDE Plasma 6:
+Single modular orchestrator (`client/deploy.sh`) + unit-tested Python agent (`client/agent/`) + enterprise Qt6 SDDM theme (3 presets: `dark`, `light`, `split` with live AD/network/battery SVG icons) verified live across all 4 KDE Plasma 6 families:
 
 - **Arch Linux / EndeavourOS** (`pacman`)
 - **Fedora KDE** (`dnf` + SELinux `restorecon` + `authselect`)
-- **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update`)
+- **Debian 13 KDE / Kubuntu** (`apt` + `pam-auth-update` + `update-ca-certificates`)
 - **openSUSE Leap 16.1 / Tumbleweed KDE** (`zypper` + `pam-config` + stateless `/usr/lib/pam.d/sddm`)
+
+```bash
+cp client/client.conf.example client/client.conf
+# Edit DOMAIN, REALM, SERVER_IP, and SSH_USER
+
+./client/deploy.sh --fetch-creds
+./client/deploy.sh --host WKST-01,WKST-02 --tasks ad-join,base,agent --ssh-user sysadmin
+```
+
+> **Existing Samba 4 AD DC?** `server/install.sh` automatically detects `/var/lib/samba/private/sam.ldb`, skips provisioning, preserves all existing OUs/users/groups/computers, and starts with an empty policy store until you link GPOs in Cockpit.
 
 ---
 
