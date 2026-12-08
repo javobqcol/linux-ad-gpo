@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-07
-- **Active milestone:** Hito 2 — Debian 13 Server Installer, Samba 4 AD DC, Internal CA/HTTPS, Cockpit `ad-directory` & `plasma-gpo` (i18n EN/ES), `token-ctl.sh`, and `load-demo-data.sh` (**completed & locally verified, ready for VM test on `v2-dc01` `10.10.0.10`**)
-- **Next agreed milestone:** Test Hito 2 live on `v2-dc01` (`10.10.0.10`), then Hito 3 — Multi-distro client (`client/deploy.sh` + modular `client/agent/` with `*.d/` hooks + async Flatpak GPO)
+- **Last updated:** 2026-12-08
+- **Active milestone:** Hito 3 — Multi-distro Workstation Client (`client/deploy.sh`, `client/lib/*`, modular `client/agent/*` with all 5 Contract v1 `*.d/` hooks + declarative async Flatpak worker) (**completed & verified locally: 26/26 tests**)
+- **Next agreed milestone:** Live end-to-end test of Hito 3 on a KDE Plasma 6 client VM against `v2-dc01` (`10.10.0.10`), then Hito 4 in `../labwatch` (unified HTTPS `:8443` server + Multi-Room engine + AD Teacher Portal)
 
 ---
 
@@ -15,35 +15,41 @@
 | **Hito 0** | Governance, Git continuity (`AGENTS.md`, `PROJECT-STATUS.md`, `ADR-001`), normative `CONTRACT-V1.md`, `LICENSE`, starter CI | **Done** (`2999103`) |
 | **Hito 1** | `server/api/`: DN/OU-aware GPO engine, `/api/v1/*` REST server, scoped `tokens.d/`, JSONL `audit.jsonl`, `extensions.d/`, inventory, wallpapers + 16 unit/integration tests | **Done** (`8508ef0`) |
 | **VM Lab** | `tools/vm-lab/`: `lab-dc01.sh` (Debian 13 cloud-init, single NIC `10.10.0.10` behind libvirt NAT+DHCP router `10.10.0.1`, Btrfs `+C` NoCOW, snapshots) & `lab-client.sh` + enterprise README (KVM/VirtualBox/VMware) | **Done** (`fb966ad`) |
-| **Hito 2** | `server/`: Debian 13 installer (`install.sh` EN/ES + regional auto-detect), `01-samba-ad.sh`, `02-gpo-api.sh` (CA/HTTPS `:8760` + `tokens.d/` + logrotate), `03-cockpit-plugins.sh` (`ad-directory` & `plasma-gpo` EN/ES + Flatpak GPO + Extensions view), `token-ctl.sh`, `load-demo-data.sh` (`--clean`), `examples/ou-templates/` | **Done** (verified: 21/21 tests) |
-| **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with `*.d/` extension hooks + async Flatpak GPO | Pending |
+| **Hito 2** | `server/`: Debian 13 installer (`install.sh` EN/ES + regional auto-detect), `01-samba-ad.sh`, `02-gpo-api.sh` (CA/HTTPS `:8760` + `tokens.d/` + logrotate), `03-cockpit-plugins.sh` (`ad-directory` & `plasma-gpo` EN/ES + Flatpak GPO + Extensions view), `token-ctl.sh`, `load-demo-data.sh` (`--clean`), `examples/ou-templates/` | **Done** (`84234b2`, verified live on `v2-dc01`) |
+| **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified: 26/26 tests) |
 | **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | Pending |
 | **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | Pending |
-| **Hito 6** | Optional extras: `dc02` Secondary DC HA, Kea DHCPv4, FreeRADIUS 802.1X, Pacman/Flatpak local cache | Pending |
+| **Hito 6** | Optional extras: `dc02` Secondary DC HA, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache | Pending |
 
 ---
 
-## What Was Built & Verified in Hito 2
+## What Was Built & Verified in Hito 3
 
-- **Modular Debian 13 Installer (`server/`):**
-  - `server/install.sh` + `server/lib/{ui.sh,i18n.sh,i18n/{en,es}.sh}` (interactive & `--non-interactive`, regional auto-detection for `LOCALE`/`TIMEZONE`/`KEYMAP`).
-  - `server/modules/01-samba-ad.sh` — Samba 4 AD DC (`allow dns updates = secure only`), Chrony MS-SNTP, Avahi mDNS (`*.local`), neutral shares (`wallpapers`, `profiles`, `shared`, `software`), neutral base OUs (`Workstations`, `Users`, `Groups`), reverse DNS zone.
-  - `server/modules/02-gpo-api.sh` — Internal CA (`/etc/linux-ad-gpo/pki/ca.pem`) + SAN server cert, `/etc/linux-ad-gpo/server.conf` (`0640 root:linux-ad-gpo`), initial `agent-default` scoped token, hardened `linux-ad-gpo-api.service`, audit `logrotate`.
-  - `server/modules/03-cockpit-plugins.sh` — Cockpit + `ad-directory` & `plasma-gpo` plugins.
-  - `server/scripts/token-ctl.sh` (`linux-ad-gpo-token create|list|revoke`) and `server/scripts/load-demo-data.sh` (opt-in `[y/N]`, `--profile corporate|education|library`, `--clean`).
-- **Neutral Bilingual Cockpit Plugins (`server/cockpit/`):**
-  - `ad-directory`: users, workstations, batch actions, CSV/spreadsheet bulk import, groups, nested OUs, computers, password policy (`strict`/`relaxed`), EN/ES switcher, audit logging.
-  - `plasma-gpo`: Machine/User GPO editor (KDE Kiosk/KCM, managed browsers, wallpapers upload, SMB/NFS shares, 3-state logon scripts, declarative Flatpak software), real AD DN links (OU/group/computer/user), fleet inventory (IP/MAC/distro/extensions), and Contract v1 registered extensions view.
-- **Templates (`examples/ou-templates/`):** `corporate.json`, `education.json`, `library.json`.
-- **Verification:** `bash -n`, `py_compile`, `node --check`, JSON validation, **21/21 unit & integration tests passing**, and neutrality check passing.
+- **Modular Python Workstation Agent (`client/agent/`):**
+  - `config.py`, `api_client.py` (HTTPS + Domain CA validation + `X-API-Token` + multi-DC failover + `/var/cache/linux-ad-gpo/` offline cache).
+  - `kiosk.py` (reversible KDE Plasma 6 XDG overlays, `kscreenlockerrc`, hidden `.desktop` entries, `logon-scripts`, core `*.core` execution guards without touching extension guards, per-user `/run/linux-ad-gpo/state/<uid>.json` for Polkit USB, PAM `clean_downloads_on_login`).
+  - `browsers.py` (Chrome/Chromium `10-linux-ad-gpo.json`, Firefox `10-core.json` + Contract v1 `merge_firefox_dropins()` merger).
+  - `system_rules.py` (`faillock`, anti-sleep/PowerDevil, TTY, Bluetooth, Baloo, KWin, scheduled poweroff, cached SDDM/lockscreen/Plasma wallpapers).
+  - `shares.py` (SMB Kerberos SSO + machine-keytab fallback + NFS mounts into `~/Shares/`).
+  - `flatpak_worker.py` (pure planner `compute_flatpak_plan`, hash-based trigger `write_flatpak_desired_if_changed`, idle systemd worker).
+  - `inventory_report.py` (MAC, distro, Flatpak status, and Contract v1 `inventory.d/*.json` extension snippets up to 16 KiB).
+  - `sync.py` (unified CLI: full sync under `flock`, `--pam`, `--merge-firefox`, `--flatpak`, `--check-usb <user>`).
+- **Multi-Distro Orchestrator & Modules (`client/`):**
+  - `client/deploy.sh` + `client/client.conf.example` (interactive menu + non-interactive `--host`/`--tasks` CLI + `--fetch-creds` from DC).
+  - `client/lib/pkg-compat.sh` (`pacman`/`dnf`/`apt`/`zypper`, lock recovery, SELinux `restorecon`, `nss-mdns`, `nsupdate` included in `ad_join`).
+  - `client/lib/ssh-runner.sh` (tarball bundler for `client/agent/` + `agent.token` + `ca.pem` upload).
+  - `client/lib/00-ad-join.sh` (`net ads join`, Kerberos, SSSD with explicit `ad_server` + native `dyndns_update = True` + `userWorkstations` filter, distro PAM/NSS).
+  - `client/lib/01-base-sddm.sh` (neutral KDE Plasma 6 baseline, ZRAM, WoL, `earlyoom`, KWallet disable, neutral Qt6 QML SDDM theme probing `/api/v1/health`).
+  - `client/lib/02-gpo-agent.sh` (installs Python package, OS CA trust store integration, all 5 Contract v1 `*.d/` hooks, PAM hook with openSUSE stateless support, `linux-ad-gpo-sync.timer` every 30s, idle `linux-ad-gpo-flatpak.service`).
+- **Verification:** `bash -n` (including rendered remote payload), `py_compile`, `node --check`, JSON validation, neutrality check, and **26/26 unit & integration tests passing** (`tests/test_client_agent.py` added).
 
 ---
 
 ## Verification Commands
 
 ```bash
-for f in $(find server tools -name '*.sh'); do bash -n "$f"; done
-python3 -m py_compile $(find server tests -name '*.py')
+for f in $(find server client tools -name '*.sh'); do bash -n "$f"; done
+python3 -m py_compile $(find server client tests -name '*.py')
 for f in $(find server -name '*.js'); do node --check "$f"; done
 python3 -m unittest discover -s tests -v
 ```

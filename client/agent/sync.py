@@ -1,0 +1,253 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Main entry point for linux-ad-gpo workstation agent.
+
+Modes:
+  sync.py                      Full GPO sync (timer / systemd service under flock)
+  sync.py --pam                Fast login PAM hook (before Plasma starts)
+  sync.py --merge-firefox      Merge /run/linux-ad-gpo/firefox-policies.d/*.json
+  sync.py --flatpak            Run declarative Flatpak worker
+  sync.py --check-usb <user>   Polkit USB helper reading /run/linux-ad-gpo/state/<uid>.json
+"""
+
+from __future__ import annotations
+
+import argparse
+import fcntl
+import hashlib
+import json
+import os
+import pwd
+import subprocess
+import sys
+from pathlib import Path
+
+from .api_client import CoreApiClient
+from .browsers import apply_browser_policies, merge_firefox_dropins
+from .config import AgentConfig
+from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
+from .inventory_report import build_inventory_payload
+from .kiosk import sync_kde_kiosk_and_guards
+from .shares import sync_shared_resources
+from .system_rules import (
+    apply_lockscreen_wallpaper,
+    apply_plasma_wallpaper,
+    apply_system_rules,
+    download_cached_wallpaper,
+)
+
+
+def detect_active_session() -> tuple[str, int]:
+    """Return (username, uid) of active graphical/domain user, or ('', 0)."""
+    fallback_u, fallback_uid = "", 0
+    try:
+        out = subprocess.check_output(["loginctl", "list-sessions", "--no-legend"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        return "", 0
+
+    for line in out.splitlines():
+        parts = line.split()
+        if not parts or not parts[0].isdigit():
+            continue
+        sid = parts[0]
+        try:
+            u = subprocess.check_output(["loginctl", "show-session", sid, "-p", "Name", "--value"], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+            uid_s = subprocess.check_output(["loginctl", "show-session", sid, "-p", "User", "--value"], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+            active = subprocess.check_output(["loginctl", "show-session", sid, "-p", "Active", "--value"], text=True, stderr=subprocess.DEVNULL, timeout=2).strip()
+            uid = int(uid_s)
+        except Exception:
+            continue
+        if not u or u == "sddm" or uid < 1000:
+            continue
+        if not fallback_u:
+            fallback_u, fallback_uid = u, uid
+        if active == "yes" and uid >= 10000:
+            return u, uid
+        if active == "yes" and not fallback_u:
+            fallback_u, fallback_uid = u, uid
+    return fallback_u, fallback_uid
+
+
+def run_pam_mode(config: AgentConfig) -> int:
+    if os.environ.get("PAM_TYPE", "open_session") != "open_session":
+        return 0
+    user = (os.environ.get("PAM_USER") or "").strip()
+    if not user or user in ("root", "sddm"):
+        return 0
+    try:
+        pw = pwd.getpwnam(user)
+    except KeyError:
+        return 0
+    if pw.pw_uid < 1000:
+        return 0
+
+    client = CoreApiClient(config)
+    gpo, _err = client.fetch_gpo(config.hostname_short, user, timeout=2.0)
+    if gpo and isinstance(gpo.get("rules"), dict):
+        sync_kde_kiosk_and_guards(
+            config,
+            uid=pw.pw_uid,
+            gid=pw.pw_gid,
+            username=user,
+            rules=gpo["rules"],
+            pam_mode=True,
+            rules_hash=str(gpo.get("rules_hash") or ""),
+        )
+    subprocess.run(["systemctl", "start", "--no-block", "linux-ad-gpo-sync.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return 0
+
+
+def run_check_usb(config: AgentConfig, username: str) -> int:
+    """Exit 1 if resolved GPO state blocks USB storage for username, else 0."""
+    if not username or username == "root":
+        return 0
+    try:
+        uid = pwd.getpwnam(username).pw_uid
+    except KeyError:
+        return 0
+    if uid < 1000:
+        return 0
+    state_file = config.state_dir / f"{uid}.json"
+    if not state_file.is_file():
+        return 0
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        return 1 if data.get("block_usb_storage") is True else 0
+    except Exception:
+        return 0
+
+
+def run_full_sync(config: AgentConfig) -> int:
+    run_dir = Path(config.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+    lock_fh = open(run_dir / "sync.lock", "w", encoding="utf-8")
+    try:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+
+    try:
+        cur_user, cur_uid = detect_active_session()
+        client = CoreApiClient(config)
+        gpo, err = client.fetch_gpo(config.hostname_short, cur_user, timeout=4.0)
+
+        policies: list[str] = []
+        rules_hash = ""
+        ok = False
+
+        if gpo and isinstance(gpo.get("rules"), dict):
+            ok = not bool(gpo.get("from_cache"))
+            rules = gpo["rules"]
+            policies = gpo.get("policies") if isinstance(gpo.get("policies"), list) else []
+            rules_hash = str(gpo.get("rules_hash") or "")
+
+            apply_browser_policies(config, rules)
+            powerdevil_content = apply_system_rules(rules)
+
+            # SDDM login wallpaper
+            sddm_dest = Path(config.backgrounds_dir) / "sddm-login.jpg"
+            sddm_def = Path(config.backgrounds_dir) / ".sddm-login-default.jpg"
+            if rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"):
+                wp_local, wp_hash = download_cached_wallpaper(config, client, str(rules["sddm_login_wallpaper_path"]), "gpo-sddm")
+                if wp_local:
+                    cur_h = hashlib.sha256(sddm_dest.read_bytes()).hexdigest() if sddm_dest.is_file() else ""
+                    if cur_h != wp_hash:
+                        tmp_s = sddm_dest.with_name(f".sddm-login.{os.getpid()}.tmp")
+                        tmp_s.write_bytes(Path(wp_local).read_bytes())
+                        os.chmod(tmp_s, 0o644)
+                        os.replace(tmp_s, sddm_dest)
+                        if cur_uid < 1000:
+                            subprocess.run(["systemctl", "restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            elif rules.get("sddm_login_wallpaper") is False and sddm_def.is_file():
+                def_b = sddm_def.read_bytes()
+                if not sddm_dest.is_file() or sddm_dest.read_bytes() != def_b:
+                    sddm_dest.write_bytes(def_b)
+
+            # Lockscreen wallpaper
+            lock_wp = ""
+            if rules.get("lockscreen_wallpaper") is True and rules.get("lockscreen_wallpaper_path"):
+                lock_wp, _ = download_cached_wallpaper(config, client, str(rules["lockscreen_wallpaper_path"]), "gpo-lockscreen")
+                if lock_wp:
+                    apply_lockscreen_wallpaper(Path("/etc/xdg/kscreenlockerrc"), lock_wp, 0, 0)
+
+            # Trigger async Flatpak worker if Machine Flatpak spec changed
+            if write_flatpak_desired_if_changed(config, rules):
+                subprocess.run(["systemctl", "start", "--no-block", "linux-ad-gpo-flatpak.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+            # Per-user rules
+            if cur_uid >= 1000 and cur_user:
+                try:
+                    pw = pwd.getpwnam(cur_user)
+                    uhome, ugid = pw.pw_dir or f"/home/{cur_user}", pw.pw_gid
+                except KeyError:
+                    uhome, ugid = f"/home/{cur_user}", cur_uid
+
+                sync_kde_kiosk_and_guards(config, uid=cur_uid, gid=ugid, username=cur_user, rules=rules, pam_mode=False, rules_hash=rules_hash)
+
+                if os.path.isdir(uhome):
+                    if rules.get("disable_baloo") is True:
+                        bp = Path(uhome) / ".config" / "baloofilerc"
+                        bp.parent.mkdir(parents=True, exist_ok=True)
+                        bp.write_text("[Basic Settings]\nIndexing-Enabled=false\n", encoding="utf-8")
+                        if os.geteuid() == 0:
+                            os.chown(bp, cur_uid, ugid)
+                        subprocess.run(["pkill", "-u", str(cur_uid), "-x", "baloo_file"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+
+                    if powerdevil_content is not None:
+                        pdp = Path(uhome) / ".config" / "powerdevilrc"
+                        pdp.parent.mkdir(parents=True, exist_ok=True)
+                        if not pdp.is_file() or pdp.read_text(encoding="utf-8", errors="ignore") != powerdevil_content:
+                            pdp.write_text(powerdevil_content, encoding="utf-8")
+                            if os.geteuid() == 0:
+                                os.chown(pdp, cur_uid, ugid)
+
+                    if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):
+                        wp_local, wp_hash = download_cached_wallpaper(config, client, str(rules["desktop_wallpaper_path"]), "gpo-desktop")
+                        if wp_local:
+                            apply_plasma_wallpaper(config, cur_uid, ugid, cur_user, uhome, wp_local, wp_hash)
+
+                    if lock_wp:
+                        apply_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", lock_wp, cur_uid, ugid)
+
+                    sync_shared_resources(
+                        config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
+                        shared_list=rules.get("shared_resources") or [],
+                    )
+
+        inv_payload = build_inventory_payload(
+            config, active_user=cur_user, policies=policies, rules_hash=rules_hash, ok=ok, error=err,
+        )
+        client.post_inventory(inv_payload)
+        return 0
+    finally:
+        try:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            lock_fh.close()
+        except OSError:
+            pass
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="linux-ad-gpo workstation agent")
+    parser.add_argument("--config", default=None, help="Path to agent.conf")
+    parser.add_argument("--pam", action="store_true", help="Fast PAM login mode")
+    parser.add_argument("--merge-firefox", action="store_true", help="Merge firefox-policies.d drop-ins")
+    parser.add_argument("--flatpak", action="store_true", help="Run declarative Flatpak worker")
+    parser.add_argument("--check-usb", metavar="USER", default=None, help="Check Polkit USB policy for user")
+    args = parser.parse_args()
+
+    cfg = AgentConfig.from_file(args.config)
+    if args.merge_firefox:
+        merge_firefox_dropins(cfg.firefox_dropin_dir, cfg.firefox_policy_dirs)
+        return 0
+    if args.flatpak:
+        run_flatpak_worker(cfg)
+        return 0
+    if args.check_usb is not None:
+        return run_check_usb(cfg, args.check_usb)
+    if args.pam:
+        return run_pam_mode(cfg)
+    return run_full_sync(cfg)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

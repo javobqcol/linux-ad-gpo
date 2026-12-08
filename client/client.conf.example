@@ -1,0 +1,32 @@
+# linux-ad-gpo — Client Orchestrator Configuration Example
+# Copy to client/client.conf (gitignored) and adapt to your domain.
+
+ORG_NAME="Example Organization"
+DOMAIN="ad.example.internal"
+REALM="AD.EXAMPLE.INTERNAL"
+WORKGROUP="AD"
+DC_HOSTNAME="dc01"
+DC_SERVERS="dc01.ad.example.internal"
+SERVER_IP="10.10.0.10"
+GPO_API_PORT="8760"
+GPO_API_TLS="1"
+
+# Default AD OU where workstations join (relative to base DN)
+AD_JOIN_OU="Workstations"
+
+# Optional workstation naming pattern for interactive menus
+HOST_PREFIX="WKST-"
+TOTAL_HOSTS=20
+
+# Local admin user with sudo on target workstations (and DC SSH user to fetch ca.pem/agent.token)
+SSH_USER="admin"
+DC_SSH_USER="admin"
+
+# Regional defaults (inherited from server.conf when available)
+TIMEZONE="UTC"
+LOCALE="en_US.UTF-8"
+KEYMAP_CONSOLE="us"
+KEYMAP_X11="us"
+
+# Optional Arch Linux local Pacman cache URL (leave empty if unused)
+PACMAN_CACHE_URL=""

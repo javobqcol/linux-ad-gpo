@@ -1,0 +1,200 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Unit tests for the linux-ad-gpo workstation agent and all 5 Contract v1 client hooks."""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CLIENT_DIR = REPO_ROOT / "client"
+if str(CLIENT_DIR) not in sys.path:
+    sys.path.insert(0, str(CLIENT_DIR))
+
+from agent.api_client import CoreApiClient  # noqa: E402
+from agent.browsers import apply_browser_policies, merge_firefox_dropins  # noqa: E402
+from agent.config import AgentConfig  # noqa: E402
+from agent.flatpak_worker import compute_flatpak_plan, write_flatpak_desired_if_changed  # noqa: E402
+from agent.inventory_report import (  # noqa: E402
+    MAX_SNIPPET_BYTES,
+    build_inventory_payload,
+    collect_extension_snippets,
+)
+from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
+from agent.sync import run_check_usb  # noqa: E402
+
+
+class TestClientAgentHooks(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.base = Path(self.tmp.name)
+        self.cfg = AgentConfig(
+            api_urls=["http://127.0.0.1:1"],
+            domain="ad.example.internal",
+            realm="AD.EXAMPLE.INTERNAL",
+            ca_cert=str(self.base / "ca.pem"),
+            token_file=str(self.base / "agent.token"),
+            run_dir=str(self.base / "run"),
+            cache_dir=str(self.base / "cache"),
+            backgrounds_dir=str(self.base / "backgrounds"),
+            chrome_policy_dirs=[str(self.base / "chrome")],
+            firefox_policy_dirs=[str(self.base / "firefox" / "policies")],
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def test_kiosk_guards_and_extension_isolation(self) -> None:
+        """Core writes *.core guards and never deletes an extension's guard file."""
+        uid, gid, user = 20001, 20001, "jdoe"
+        # Simulate an extension owning a separate guard file
+        ext_guard = self.cfg.guards_base / user / "konsole.sample-ext"
+        ext_guard.parent.mkdir(parents=True, exist_ok=True)
+        ext_guard.write_text("Blocked by sample extension\n", encoding="utf-8")
+
+        rules_on = {
+            "kiosk_unlocked_desktop": True,
+            "kcm_networkmanagement": True,
+            "screen_lock_autolock": True,
+            "screen_lock_timeout_minutes": 15,
+            "block_terminal_apps": True,
+            "disable_discover": True,
+            "block_systemsettings": True,
+            "block_usb_storage": True,
+            "logon_scripts": [{"name": "mount-env", "code": "echo hello", "enabled": True}],
+        }
+        res = sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules=rules_on, pam_mode=False, rules_hash="h1"
+        )
+        self.assertTrue(res["kdeglobals"])
+        self.assertTrue(res["block_terminal"])
+
+        kdeglobals = (self.cfg.xdg_base / user / "kdeglobals").read_text(encoding="utf-8")
+        self.assertIn("plasma/plasmashell/unlockedDesktop[$i]=false", kdeglobals)
+        self.assertIn("kcm_networkmanagement[$i]=false", kdeglobals)
+
+        lockrc = (self.cfg.xdg_base / user / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("Timeout[$i]=15", lockrc)
+
+        # Core guards exist alongside extension guard
+        self.assertTrue((self.cfg.guards_base / user / "konsole.core").is_file())
+        self.assertTrue((self.cfg.guards_base / user / "plasma-discover.core").is_file())
+        self.assertTrue((self.cfg.guards_base / user / "systemsettings.core").is_file())
+        self.assertTrue(ext_guard.is_file())
+
+        # Logon script materialized with shebang
+        script = self.cfg.xdg_base / user / "logon-scripts" / "mount-env.sh"
+        self.assertTrue(script.is_file())
+        self.assertTrue(script.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash\n"))
+
+        # USB state written & checked by Polkit helper
+        fake_pw = mock.Mock(pw_uid=uid, pw_gid=gid, pw_dir=str(self.base / "home" / user))
+        with mock.patch("agent.sync.pwd.getpwnam", return_value=fake_pw):
+            self.assertEqual(run_check_usb(self.cfg, user), 1)
+
+        # Revert all core rules -> core guards/overlays removed, extension guard PRESERVED
+        sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules={}, pam_mode=False, rules_hash="h2"
+        )
+        self.assertFalse((self.cfg.xdg_base / user / "kdeglobals").exists())
+        self.assertFalse((self.cfg.guards_base / user / "konsole.core").exists())
+        self.assertTrue(ext_guard.is_file(), "Core must never delete extension guard files")
+        self.assertFalse(script.exists())
+        with mock.patch("agent.sync.pwd.getpwnam", return_value=fake_pw):
+            self.assertEqual(run_check_usb(self.cfg, user), 0)
+
+    def test_firefox_dropin_merge_and_extension_revert(self) -> None:
+        """Contract v1 Hook #2: 20-<ext>.json overrides 10-core.json and cleanly reverts."""
+        rules = {
+            "block_incognito": True,
+            "browser_url_blocklist": True,
+            "browser_url_blocklist_list": "social.example.com",
+            "browser_url_allowlist_list": "docs.example.com",
+        }
+        chrome_pol, ff_pol = apply_browser_policies(self.cfg, rules)
+        self.assertEqual(chrome_pol["IncognitoModeAvailability"], 1)
+        self.assertEqual(chrome_pol["URLBlocklist"], ["social.example.com"])
+        self.assertTrue((Path(self.cfg.chrome_policy_dirs[0]) / "10-linux-ad-gpo.json").is_file())
+        self.assertTrue(ff_pol["DisablePrivateBrowsing"])
+        self.assertEqual(ff_pol["WebsiteFilter"]["Block"], ["*://*.social.example.com/*"])
+
+        # Extension adds a temporary stricter WebsiteFilter in 20-sample-ext.json
+        ext_dropin = self.cfg.firefox_dropin_dir / "20-sample-ext.json"
+        ext_dropin.write_text(
+            json.dumps({"policies": {"WebsiteFilter": {"Block": ["<all_urls>"], "Exceptions": ["*://*.exam.internal/*"]}}}),
+            encoding="utf-8",
+        )
+        merged = merge_firefox_dropins(self.cfg.firefox_dropin_dir, self.cfg.firefox_policy_dirs)
+        self.assertTrue(merged["DisablePrivateBrowsing"])
+        self.assertEqual(merged["WebsiteFilter"]["Block"], ["<all_urls>"])
+
+        # Extension clears its override -> core WebsiteFilter returns untouched
+        ext_dropin.write_text("{}\n", encoding="utf-8")
+        merged_after = merge_firefox_dropins(self.cfg.firefox_dropin_dir, self.cfg.firefox_policy_dirs)
+        self.assertEqual(merged_after["WebsiteFilter"]["Block"], ["*://*.social.example.com/*"])
+
+    def test_flatpak_planner_and_hash_trigger(self) -> None:
+        """Pure Flatpak planner supports install/absent/unset and rejects invalid IDs."""
+        desired = [
+            {"id": "org.mozilla.firefox", "state": "install"},
+            {"id": "org.gimp.GIMP", "state": "install"},
+            {"id": "org.videolan.VLC", "state": "absent"},
+            {"id": "org.libreoffice.LibreOffice", "state": "unset"},
+            {"id": "bad;rm -rf /", "state": "install"},
+        ]
+        installed = {"org.mozilla.firefox", "org.videolan.VLC"}
+        plan = compute_flatpak_plan(desired, installed)
+        self.assertEqual(plan["install"], ["org.gimp.GIMP"])
+        self.assertEqual(plan["remove"], ["org.videolan.VLC"])
+
+        rules = {"flatpak_enabled": True, "flatpak_apps": desired}
+        self.assertTrue(write_flatpak_desired_if_changed(self.cfg, rules))
+        # Second call with identical spec returns False (no redundant worker trigger)
+        self.assertFalse(write_flatpak_desired_if_changed(self.cfg, rules))
+        # Changing desired list flips hash and returns True
+        rules2 = {"flatpak_enabled": True, "flatpak_apps": [{"id": "org.gimp.GIMP", "state": "absent"}]}
+        self.assertTrue(write_flatpak_desired_if_changed(self.cfg, rules2))
+
+    def test_inventory_extension_snippets(self) -> None:
+        """Contract v1 Hook #5: collects valid JSON snippets <= 16 KiB and ignores malformed/oversized."""
+        inv_dir = self.cfg.inventory_dropin_dir
+        inv_dir.mkdir(parents=True, exist_ok=True)
+        (inv_dir / "sample-ext.json").write_text(json.dumps({"status": "ready", "version": "1.0"}), encoding="utf-8")
+        (inv_dir / "broken.json").write_text("{not valid json", encoding="utf-8")
+        (inv_dir / "huge.json").write_text(json.dumps({"blob": "A" * (MAX_SNIPPET_BYTES + 100)}), encoding="utf-8")
+
+        snippets = collect_extension_snippets(inv_dir)
+        self.assertIn("sample-ext", snippets)
+        self.assertEqual(snippets["sample-ext"]["status"], "ready")
+        self.assertNotIn("broken", snippets)
+        self.assertNotIn("huge", snippets)
+
+        payload = build_inventory_payload(
+            self.cfg, active_user="jdoe", policies=["Baseline"], rules_hash="abc", ok=True
+        )
+        self.assertEqual(payload["active_user"], "jdoe")
+        self.assertEqual(payload["extensions"]["sample-ext"]["version"], "1.0")
+
+    def test_api_client_offline_cache_fallback(self) -> None:
+        """When Core API is unreachable, CoreApiClient falls back to local offline GPO cache."""
+        client = CoreApiClient(self.cfg)
+        sample_gpo = {"ok": True, "policies": ["Workstations"], "rules": {"block_incognito": True}, "rules_hash": "xyz"}
+        client.save_offline_cache("jdoe", sample_gpo)
+
+        # Ensure urlopen raises immediately without network wait
+        with mock.patch("agent.api_client.urlopen", side_effect=OSError("connection refused")):
+            data, err = client.fetch_gpo("WKST-01", "jdoe", timeout=0.5)
+        self.assertIsNotNone(data)
+        assert data is not None
+        self.assertTrue(data.get("from_cache"))
+        self.assertTrue(data["rules"]["block_incognito"])
+        self.assertIn("offline_cache", err)
+
+
+if __name__ == "__main__":
+    unittest.main()
