@@ -1,0 +1,29 @@
+# Secrets, runtime credentials & local environment config
+*.token
+*.key
+*.pem
+*.crt
+*.p12
+client/client.conf
+server/server.conf
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.coverage
+htmlcov/
+.venv/
+venv/
+
+# OS & Editors
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+.idea/

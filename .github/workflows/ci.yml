@@ -1,0 +1,85 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  lint-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install test tools
+        run: |
+          python -m pip install --upgrade pip pytest
+          sudo apt-get update && sudo apt-get install -y shellcheck
+
+      - name: Check Bash syntax and ShellCheck
+        run: |
+          mapfile -t sh_files < <(find . -type f -name '*.sh' -not -path './.git/*')
+          if [ "${#sh_files[@]}" -gt 0 ]; then
+            for f in "${sh_files[@]}"; do
+              bash -n "$f"
+            done
+            shellcheck -S warning "${sh_files[@]}"
+          else
+            echo "No .sh files yet; skipping."
+          fi
+
+      - name: Check Python syntax (py_compile)
+        run: |
+          mapfile -t py_files < <(find . -type f -name '*.py' -not -path './.git/*')
+          if [ "${#py_files[@]}" -gt 0 ]; then
+            python -m py_compile "${py_files[@]}"
+          else
+            echo "No .py files yet; skipping."
+          fi
+
+      - name: Check JavaScript syntax (node --check)
+        run: |
+          mapfile -t js_files < <(find . -type f -name '*.js' -not -path './.git/*')
+          if [ "${#js_files[@]}" -gt 0 ]; then
+            for f in "${js_files[@]}"; do
+              node --check "$f"
+            done
+          else
+            echo "No .js files yet; skipping."
+          fi
+
+      - name: Validate JSON files
+        run: |
+          python - << 'PYJSON'
+          import json, pathlib, sys
+          failed = False
+          for p in sorted(pathlib.Path(".").rglob("*.json")):
+              if ".git" in p.parts:
+                  continue
+              try:
+                  json.loads(p.read_text(encoding="utf-8"))
+              except Exception as exc:
+                  print(f"Invalid JSON {p}: {exc}", file=sys.stderr)
+                  failed = True
+          sys.exit(1 if failed else 0)
+          PYJSON
+
+      - name: Run unit tests (pytest)
+        run: |
+          if [ -d tests ] && find tests -type f -name 'test_*.py' | grep -q .; then
+            pytest -v
+          else
+            echo "No pytest suites yet; skipping."
+          fi
