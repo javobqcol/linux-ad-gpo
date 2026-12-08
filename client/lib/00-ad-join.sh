@@ -17,8 +17,12 @@ EOF_AD_VARS
 cat << 'ADJOINSCRIPT'
 set -e
 EQ_SHORT=$(cat /etc/hostname 2>/dev/null || uname -n | cut -d. -f1)
-TARGET_EQ="${TARGET_EQ_NAME:-$EQ_SHORT}"
-TARGET_EQ="${TARGET_EQ%%.*}"
+TARGET_RAW="${TARGET_EQ_NAME:-$EQ_SHORT}"
+if [[ "$TARGET_RAW" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+    TARGET_EQ="$EQ_SHORT"
+else
+    TARGET_EQ="${TARGET_RAW%%.*}"
+fi
 TARGET_EQ_UP="${TARGET_EQ^^}"
 DOMAIN="${DOMAIN:-ad.example.internal}"
 REALM="${REALM:-${DOMAIN^^}}"
@@ -132,7 +136,7 @@ if [ "$ALREADY_JOINED" = "0" ]; then
     AUTH_FILE="/dev/shm/.gpo_smb_auth_$$"
     (
         umask 077
-        printf 'username = %s\npassword = %s\ndomain = %s\n' "$AD_JOIN_USER" "$AD_JOIN_PASS" "$WORKGROUP" > "$AUTH_FILE"
+        printf 'username=%s\npassword=%s\ndomain=%s\n' "$AD_JOIN_USER" "$AD_JOIN_PASS" "$WORKGROUP" > "$AUTH_FILE"
     )
     JOIN_OK=0
     if [ -n "$AD_JOIN_OU" ]; then

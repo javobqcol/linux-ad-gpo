@@ -54,14 +54,14 @@ fi
 if [ -r /tmp/ca.pem ]; then
     install -m 0644 -o root -g root /tmp/ca.pem /etc/linux-ad-gpo/ca.pem
     # Trust domain CA system-wide so curl, Firefox/Chrome, and Qt/SDDM validate internal HTTPS
-    if command -v trust >/dev/null 2>&1; then
-        trust anchor --store /etc/linux-ad-gpo/ca.pem >/dev/null 2>&1 || true
-    elif [ -d /usr/local/share/ca-certificates ]; then
+    if [ -d /usr/local/share/ca-certificates ] && command -v update-ca-certificates >/dev/null 2>&1; then
         cp -f /etc/linux-ad-gpo/ca.pem /usr/local/share/ca-certificates/linux-ad-gpo-ca.crt
         update-ca-certificates >/dev/null 2>&1 || true
-    elif [ -d /etc/pki/ca-trust/source/anchors ]; then
+    elif [ -d /etc/pki/ca-trust/source/anchors ] && command -v update-ca-trust >/dev/null 2>&1; then
         cp -f /etc/linux-ad-gpo/ca.pem /etc/pki/ca-trust/source/anchors/linux-ad-gpo-ca.crt
         update-ca-trust extract >/dev/null 2>&1 || true
+    elif command -v trust >/dev/null 2>&1; then
+        trust anchor --store /etc/linux-ad-gpo/ca.pem >/dev/null 2>&1 || true
     fi
 fi
 

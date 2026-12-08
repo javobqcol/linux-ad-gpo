@@ -38,10 +38,19 @@ class AgentConfig:
     cache_dir: str = "/var/cache/linux-ad-gpo"
     backgrounds_dir: str = "/usr/local/share/backgrounds"
     chrome_policy_dirs: list[str] = field(
-        default_factory=lambda: ["/etc/opt/chrome/policies/managed", "/etc/chromium/policies/managed"]
+        default_factory=lambda: [
+            "/etc/opt/chrome/policies/managed",
+            "/etc/chromium/policies/managed",
+            "/etc/brave/policies/managed",
+            "/etc/opt/edge/policies/managed",
+        ]
     )
     firefox_policy_dirs: list[str] = field(
-        default_factory=lambda: ["/etc/firefox/policies", "/etc/firefox-esr/policies"]
+        default_factory=lambda: [
+            "/etc/firefox/policies",
+            "/etc/firefox-esr/policies",
+            "/etc/librewolf/policies",
+        ]
     )
 
     @property

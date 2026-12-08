@@ -156,9 +156,10 @@ def merge_firefox_dropins(dropin_dir: str | Path, target_dirs: list[str | Path])
     wrapped = {"policies": merged}
     for tdir in target_dirs:
         p = Path(tdir)
-        # Only write firefox-esr directory if ESR exists or if caller explicitly created it
-        if p.name == "policies" and p.parent.name == "firefox-esr":
-            if not (p.parent.is_dir() or Path("/usr/lib/firefox-esr").is_dir()):
+        # Only write optional Gecko forks (firefox-esr, librewolf) if installed or explicitly created
+        if p.name == "policies" and p.parent.name in ("firefox-esr", "librewolf"):
+            fork = p.parent.name
+            if not (p.parent.is_dir() or Path(f"/usr/lib/{fork}").is_dir()):
                 continue
         _write_json_atomic(p / "policies.json", wrapped, mode=0o644)
     return merged

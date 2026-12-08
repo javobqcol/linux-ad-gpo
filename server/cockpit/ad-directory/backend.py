@@ -1033,6 +1033,18 @@ def main() -> None:
             audit_record("move_computer", name, True, {"ou_rel": target})
             ok({"message": f"Computer '{name}' moved to {target}."})
 
+        elif action == "set-computer-enabled":
+            name = (payload.get("name") or "").strip().rstrip("$")
+            enabled = bool(payload.get("enabled", True))
+            if not name or not re.match(r"^[A-Za-z0-9._-]{1,64}$", name):
+                fail("Invalid computer name.")
+            if any(c["name"].lower() == name.lower() and c.get("is_dc") for c in state["computers"]):
+                fail("Domain Controllers cannot be disabled.")
+            sam = f"{name}$"
+            run_cmd(["samba-tool", "user", "enable" if enabled else "disable", sam], check=True)
+            audit_record("set_computer_enabled", name, True, {"enabled": enabled})
+            ok({"message": f"Computer '{name}' {'enabled' if enabled else 'disabled'}."})
+
         elif action == "delete-computer":
             name = (payload.get("name") or "").strip().rstrip("$")
             if not name:

@@ -372,11 +372,25 @@ def get_state() -> None:
             groups.append({"id": cn.lower(), "label": cn})
 
     computers = []
-    for r in ldb_query("(&(objectCategory=computer)(objectClass=computer))", ["cn", "dn"], base_dn=base_dn):
+    comp_enabled: dict[str, bool] = {}
+    for r in ldb_query("(&(objectCategory=computer)(objectClass=computer))", ["cn", "dn", "userAccountControl"], base_dn=base_dn):
         cn = (r.get("cn") or [""])[0]
         dn = (r.get("dn") or [""])[0]
+        try:
+            uac = int((r.get("useraccountcontrol") or ["0"])[0])
+        except ValueError:
+            uac = 0
         if cn and "ou=domain controllers" not in dn.lower():
             computers.append({"id": cn.lower(), "label": cn})
+            comp_enabled[cn.lower()] = not bool(uac & 0x0002)
+
+    inv_items = read_inventory()
+    for item in inv_items:
+        hkey = str(item.get("host") or "").strip().lower()
+        if hkey in comp_enabled:
+            item["ad_enabled"] = comp_enabled[hkey]
+        else:
+            item["ad_enabled"] = None
 
     users = []
     for r in ldb_query("(&(objectClass=user)(!(objectClass=computer)))", ["sAMAccountName"], base_dn=base_dn):
@@ -390,7 +404,7 @@ def get_state() -> None:
         "dc_fqdn": DC_FQDN,
         "gpos": list_gpos(),
         "links": read_links(),
-        "inventory": read_inventory(),
+        "inventory": inv_items,
         "shares": discover_shares(),
         "wallpapers": discover_wallpapers(),
         "extensions": list_extensions(),
@@ -596,6 +610,51 @@ def upload_wallpaper() -> None:
         print(json.dumps({"ok": False, "error": str(exc)}))
 
 
+def remove_inventory(host: str) -> None:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "", str(host or "").strip())
+    if not safe:
+        print(json.dumps({"ok": False, "error": "Invalid host name."}))
+        return
+    removed = False
+    inv_root = Path(INVENTORY_DIR)
+    if inv_root.is_dir():
+        for entry in inv_root.glob("*.json"):
+            if entry.stem.lower() == safe.lower():
+                try:
+                    entry.unlink()
+                    removed = True
+                except OSError:
+                    pass
+    audit_record("remove_inventory", safe.upper(), True, {"removed": removed})
+    print(json.dumps({"ok": True, "removed": removed}))
+
+
+def set_computer_enabled(host: str, enabled: bool) -> None:
+    safe = re.sub(r"[^A-Za-z0-9._-]", "", str(host or "").strip()).rstrip("$")
+    if not safe or safe.lower() == DC_HOSTNAME.lower():
+        print(json.dumps({"ok": False, "error": "Invalid or protected host name."}))
+        return
+    base_dn = get_base_dn()
+    for r in ldb_query(f"(&(objectClass=computer)(cn={safe}))", ["dn", "userAccountControl"], base_dn=base_dn):
+        dn = (r.get("dn") or [""])[0].lower()
+        try:
+            uac = int((r.get("useraccountcontrol") or ["0"])[0])
+        except ValueError:
+            uac = 0
+        if "ou=domain controllers" in dn or (uac & 0x2000):
+            print(json.dumps({"ok": False, "error": "Domain Controllers cannot be disabled."}))
+            return
+    action_cmd = "enable" if enabled else "disable"
+    res = subprocess.run(["samba-tool", "user", action_cmd, f"{safe}$"], capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        err = (res.stderr or res.stdout or "samba-tool failed").strip()
+        audit_record("set_computer_enabled", safe.upper(), False, {"enabled": enabled, "error": err})
+        print(json.dumps({"ok": False, "error": err}))
+        return
+    audit_record("set_computer_enabled", safe.upper(), True, {"enabled": enabled})
+    print(json.dumps({"ok": True, "host": safe.upper(), "enabled": enabled}))
+
+
 if __name__ == "__main__":
     cmd = sys.argv[1] if len(sys.argv) > 1 else "state"
     if cmd == "state":
@@ -610,6 +669,12 @@ if __name__ == "__main__":
         toggle_link(sys.argv[2])
     elif cmd == "remove_link":
         remove_link(sys.argv[2])
+    elif cmd == "remove_inventory":
+        remove_inventory(sys.argv[2])
+    elif cmd == "disable_computer":
+        set_computer_enabled(sys.argv[2], False)
+    elif cmd == "enable_computer":
+        set_computer_enabled(sys.argv[2], True)
     elif cmd == "seed_starter":
         seed_starter()
         print(json.dumps({"ok": True}))

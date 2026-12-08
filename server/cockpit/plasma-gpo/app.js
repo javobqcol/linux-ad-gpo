@@ -19,8 +19,12 @@
     return SUPPORTED_LANGS.includes(short) ? short : "en";
   }
 
-  function t(key) {
-    return I18N[key] || key;
+  function t(key, vars = {}) {
+    let s = I18N[key] || key;
+    for (const [k, v] of Object.entries(vars)) {
+      s = s.replace(`{${k}}`, String(v));
+    }
+    return s;
   }
 
   function el(tag, attrs = {}, children = []) {
@@ -84,56 +88,56 @@
   }
 
   const MACHINE_TOGGLES = [
-    ["disable_tty", "Disable virtual TTY consoles (NAutoVTs=0)"],
-    ["disable_baloo", "Disable Baloo file indexing"],
-    ["kwin_low_effects", "Low-overhead KWin compositing"],
-    ["disable_faillock", "Disable PAM login lockout (faillock deny=0)"],
-    ["disable_sleep", "Prevent automatic sleep/hibernate"],
-    ["disable_bluetooth", "Disable Bluetooth radio & service"],
-    ["scheduled_shutdown", "Enable daily scheduled poweroff"],
+    ["disable_tty", "rule_disable_tty"],
+    ["disable_baloo", "rule_disable_baloo"],
+    ["kwin_low_effects", "rule_kwin_low_effects"],
+    ["disable_faillock", "rule_disable_faillock"],
+    ["disable_sleep", "rule_disable_sleep"],
+    ["disable_bluetooth", "rule_disable_bluetooth"],
+    ["scheduled_shutdown", "rule_scheduled_shutdown"],
   ];
 
   const USER_KIOSK_TOGGLES = [
-    ["kiosk_unlocked_desktop", "Lock desktop widgets/panels"],
-    ["kiosk_configure_locked", "Block widget config when locked"],
-    ["kiosk_config_desktop", "Block desktop settings"],
-    ["kiosk_menuedit", "Disable application menu editor"],
-    ["kiosk_movable_toolbars", "Lock toolbar movement"],
-    ["kiosk_editable_toolbars", "Lock toolbar editing"],
-    ["kiosk_run_command", "Disable KRunner (Alt+F2)"],
-    ["kiosk_shell_access", "Disable KDE shell access"],
-    ["block_terminal_apps", "Block terminal apps (Konsole, etc.)"],
-    ["kiosk_lock_screen", "Disable manual screen lock"],
-    ["screen_lock_autolock", "Configure automatic screen lock"],
-    ["kiosk_user_switching", "Disable user switching"],
-    ["kiosk_start_new_session", "Disable start new session"],
-    ["disable_discover", "Hide & guard Plasma Discover"],
-    ["block_systemsettings", "Hide & guard System Settings"],
-    ["kcm_networkmanagement", "Block Network KCM"],
-    ["kcm_kscreen", "Block Display (KScreen) KCM"],
-    ["kcm_powerdevil", "Block PowerDevil KCM"],
-    ["kcm_users", "Block Users KCM"],
-    ["kcm_autostart", "Block Autostart KCM"],
-    ["block_usb_storage", "Block USB storage mounts (Polkit)"],
-    ["clean_downloads_on_login", "Clean Downloads & Trash on login"],
+    ["kiosk_unlocked_desktop", "rule_kiosk_unlocked_desktop"],
+    ["kiosk_configure_locked", "rule_kiosk_configure_locked"],
+    ["kiosk_config_desktop", "rule_kiosk_config_desktop"],
+    ["kiosk_menuedit", "rule_kiosk_menuedit"],
+    ["kiosk_movable_toolbars", "rule_kiosk_movable_toolbars"],
+    ["kiosk_editable_toolbars", "rule_kiosk_editable_toolbars"],
+    ["kiosk_run_command", "rule_kiosk_run_command"],
+    ["kiosk_shell_access", "rule_kiosk_shell_access"],
+    ["block_terminal_apps", "rule_block_terminal_apps"],
+    ["kiosk_lock_screen", "rule_kiosk_lock_screen"],
+    ["screen_lock_autolock", "rule_screen_lock_autolock"],
+    ["kiosk_user_switching", "rule_kiosk_user_switching"],
+    ["kiosk_start_new_session", "rule_kiosk_start_new_session"],
+    ["disable_discover", "rule_disable_discover"],
+    ["block_systemsettings", "rule_block_systemsettings"],
+    ["kcm_networkmanagement", "rule_kcm_networkmanagement"],
+    ["kcm_kscreen", "rule_kcm_kscreen"],
+    ["kcm_powerdevil", "rule_kcm_powerdevil"],
+    ["kcm_users", "rule_kcm_users"],
+    ["kcm_autostart", "rule_kcm_autostart"],
+    ["block_usb_storage", "rule_block_usb_storage"],
+    ["clean_downloads_on_login", "rule_clean_downloads_on_login"],
   ];
 
   const BROWSER_TOGGLES = [
-    ["block_incognito", "Disable incognito / private browsing"],
-    ["block_devtools", "Disable browser DevTools"],
-    ["block_add_person", "Disable adding browser profiles"],
-    ["safe_search", "Enforce Google SafeSearch & YouTube Restricted"],
-    ["disable_doh", "Disable DNS-over-HTTPS (use AD DNS)"],
-    ["block_extensions", "Block browser extension installs"],
-    ["browser_url_blocklist", "Enable URL blocklist / allowlist"],
-    ["browser_homepage", "Force homepage & managed bookmarks"],
+    ["block_incognito", "rule_block_incognito"],
+    ["block_devtools", "rule_block_devtools"],
+    ["block_add_person", "rule_block_add_person"],
+    ["safe_search", "rule_safe_search"],
+    ["disable_doh", "rule_disable_doh"],
+    ["block_extensions", "rule_block_extensions"],
+    ["browser_url_blocklist", "rule_browser_url_blocklist"],
+    ["browser_homepage", "rule_browser_homepage"],
   ];
 
   function makeTriSelect(ruleKey) {
     const sel = el("select", {}, [
-      el("option", { value: "unset", text: "Unset" }),
-      el("option", { value: "true", text: "Enabled" }),
-      el("option", { value: "false", text: "Disabled" }),
+      el("option", { value: "unset", text: t("tri_unset") }),
+      el("option", { value: "true", text: t("tri_enabled") }),
+      el("option", { value: "false", text: t("tri_disabled") }),
     ]);
     const val = CURRENT_RULES[ruleKey];
     sel.value = val === true ? "true" : (val === false ? "false" : "unset");
@@ -156,8 +160,8 @@
 
   function makeToggleSection(title, items, extras = []) {
     const grid = el("div", { class: "rule-grid" });
-    items.forEach(([key, label]) => {
-      grid.appendChild(el("div", { class: "tri-row" }, [el("span", { text: label }), makeTriSelect(key)]));
+    items.forEach(([key, i18nKey]) => {
+      grid.appendChild(el("div", { class: "tri-row" }, [el("span", { text: t(i18nKey) }), makeTriSelect(key)]));
     });
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: title }), grid]);
     if (extras.length) {
@@ -171,9 +175,9 @@
   function renderFlatpakSection() {
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_flatpak") })]);
     const head = el("div", { class: "toolbar" }, [
-      el("div", { class: "field" }, [el("label", { text: "Flatpak GPO Master Switch" }), makeTriSelect("flatpak_enabled")]),
-      makeTextField("Remote Name", "flatpak_remote_name", "flathub"),
-      makeTextField("Remote URL (optional local mirror)", "flatpak_remote_url", "https://dl.flathub.org/repo/flathub.flatpakrepo"),
+      el("div", { class: "field" }, [el("label", { text: t("fld_flatpak_master") }), makeTriSelect("flatpak_enabled")]),
+      makeTextField(t("fld_flatpak_remote_name"), "flatpak_remote_name", "flathub"),
+      makeTextField(t("fld_flatpak_remote_url"), "flatpak_remote_url", "https://dl.flathub.org/repo/flathub.flatpakrepo"),
     ]);
     sec.appendChild(head);
 
@@ -185,9 +189,9 @@
         const inpId = el("input", { type: "text", value: item.id || "", placeholder: "org.libreoffice.LibreOffice" });
         inpId.addEventListener("input", () => { item.id = inpId.value.trim(); CURRENT_RULES.flatpak_apps = apps; });
         const selSt = el("select", {}, [
-          el("option", { value: "install", text: "install" }),
-          el("option", { value: "absent", text: "absent" }),
-          el("option", { value: "unset", text: "unset" }),
+          el("option", { value: "install", text: t("fp_install") }),
+          el("option", { value: "absent", text: t("fp_absent") }),
+          el("option", { value: "unset", text: t("fp_unset") }),
         ]);
         selSt.value = item.state || "install";
         selSt.addEventListener("change", () => { item.state = selSt.value; CURRENT_RULES.flatpak_apps = apps; });
@@ -215,18 +219,18 @@
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_wallpapers") })]);
     const fields = [];
     if (scope === "machine") {
-      fields.push(el("div", { class: "field" }, [el("label", { text: "SDDM Login Wallpaper" }), makeTriSelect("sddm_login_wallpaper")]));
-      const inp = makeTextField("SDDM Wallpaper File", "sddm_login_wallpaper_path", "corp-login.jpg");
+      fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_sddm") }), makeTriSelect("sddm_login_wallpaper")]));
+      const inp = makeTextField(t("fld_wp_sddm_file"), "sddm_login_wallpaper_path", "corp-login.jpg");
       inp.querySelector("input").setAttribute("list", "wallpaper_datalist");
       fields.push(inp);
     } else {
-      fields.push(el("div", { class: "field" }, [el("label", { text: "Desktop Wallpaper" }), makeTriSelect("desktop_wallpaper")]));
-      const inp = makeTextField("Desktop Wallpaper File", "desktop_wallpaper_path", "corp-desktop.jpg");
+      fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_desktop") }), makeTriSelect("desktop_wallpaper")]));
+      const inp = makeTextField(t("fld_wp_desktop_file"), "desktop_wallpaper_path", "corp-desktop.jpg");
       inp.querySelector("input").setAttribute("list", "wallpaper_datalist");
       fields.push(inp);
     }
-    fields.push(el("div", { class: "field" }, [el("label", { text: "Lockscreen Wallpaper" }), makeTriSelect("lockscreen_wallpaper")]));
-    const lockInp = makeTextField("Lockscreen Wallpaper File", "lockscreen_wallpaper_path", "corp-lock.jpg");
+    fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_lock") }), makeTriSelect("lockscreen_wallpaper")]));
+    const lockInp = makeTextField(t("fld_wp_lock_file"), "lockscreen_wallpaper_path", "corp-lock.jpg");
     lockInp.querySelector("input").setAttribute("list", "wallpaper_datalist");
     fields.push(lockInp);
 
@@ -239,7 +243,7 @@
         const b64 = String(reader.result || "").split(",")[1] || "";
         try {
           const res = await runBackend(["upload_wallpaper"], JSON.stringify({ filename: f.name, data_b64: b64 }));
-          showToast(`Uploaded: ${res.filename}`);
+          showToast(t("msg_uploaded", { name: res.filename }));
           await refreshState();
         } catch (err) { showToast(err.message, true); }
       };
@@ -263,7 +267,10 @@
         selProto.addEventListener("change", () => { sr.protocol = selProto.value; CURRENT_RULES.shared_resources = shares; });
         const inpSrc = el("input", { type: "text", value: sr.source || "", placeholder: `//${STATE?.dc_fqdn || "dc01"}/shared` });
         inpSrc.addEventListener("input", () => { sr.source = inpSrc.value.trim(); CURRENT_RULES.shared_resources = shares; });
-        const selMode = el("select", {}, [el("option", { value: "ro", text: "ro" }), el("option", { value: "rw", text: "rw" })]);
+        const selMode = el("select", {}, [
+          el("option", { value: "ro", text: t("share_ro") }),
+          el("option", { value: "rw", text: t("share_rw") }),
+        ]);
         selMode.value = sr.mode || "ro";
         selMode.addEventListener("change", () => { sr.mode = selMode.value; CURRENT_RULES.shared_resources = shares; });
         const btnDel = el("button", {
@@ -295,7 +302,7 @@
   function renderScriptsSection() {
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_scripts") })]);
     sec.appendChild(el("div", { class: "toolbar" }, [
-      el("div", { class: "field" }, [el("label", { text: "Logon Scripts Master Switch" }), makeTriSelect("logon_scripts_enabled")]),
+      el("div", { class: "field" }, [el("label", { text: t("fld_scripts_master") }), makeTriSelect("logon_scripts_enabled")]),
     ]));
     const listWrap = el("div");
     const scripts = Array.isArray(CURRENT_RULES.logon_scripts) ? CURRENT_RULES.logon_scripts : [];
@@ -305,9 +312,9 @@
         const inpName = el("input", { type: "text", value: sc.name || "", placeholder: "script-name" });
         inpName.addEventListener("input", () => { sc.name = inpName.value.trim(); CURRENT_RULES.logon_scripts = scripts; });
         const selSt = el("select", {}, [
-          el("option", { value: "enabled", text: "enabled" }),
-          el("option", { value: "disabled", text: "disabled" }),
-          el("option", { value: "unset", text: "unset" }),
+          el("option", { value: "enabled", text: t("sc_enabled") }),
+          el("option", { value: "disabled", text: t("sc_disabled") }),
+          el("option", { value: "unset", text: t("sc_unset") }),
         ]);
         selSt.value = sc.state || "enabled";
         selSt.addEventListener("change", () => { sc.state = selSt.value; CURRENT_RULES.logon_scripts = scripts; });
@@ -339,10 +346,10 @@
     if (scope === "machine") {
       container.append(
         makeToggleSection(t("sec_system"), MACHINE_TOGGLES, [
-          makeTextField("Faillock Max Failures", "faillock_deny", "5", "number"),
-          makeTextField("Faillock Unlock (sec)", "faillock_unlock_time", "60", "number"),
-          makeTextField("Screen Off Timeout (min, 0=never)", "screen_off_minutes", "15", "number"),
-          makeTextField("Daily Poweroff Time (HH:MM)", "scheduled_shutdown_time", "19:00", "time"),
+          makeTextField(t("fld_faillock_deny"), "faillock_deny", "5", "number"),
+          makeTextField(t("fld_faillock_unlock"), "faillock_unlock_time", "60", "number"),
+          makeTextField(t("fld_screen_off"), "screen_off_minutes", "15", "number"),
+          makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
         ]),
         renderFlatpakSection(),
         renderWallpaperSection("machine"),
@@ -360,13 +367,13 @@
 
       container.append(
         makeToggleSection(t("sec_kiosk"), USER_KIOSK_TOGGLES, [
-          makeTextField("Screen Auto-Lock Timeout (min)", "screen_lock_timeout_minutes", "10", "number"),
+          makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
         ]),
         makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
-          makeTextField("Homepage URL", "browser_homepage_url", "https://intranet.example.internal"),
-          el("div", { class: "field" }, [el("label", { text: "URL Blocklist" }), taBlock]),
-          el("div", { class: "field" }, [el("label", { text: "URL Allowlist (Exceptions)" }), taAllow]),
-          el("div", { class: "field" }, [el("label", { text: "Managed Bookmarks (Name | URL)" }), taBm]),
+          makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
+          el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),
+          el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]),
+          el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]),
         ]),
         renderWallpaperSection("user"),
         renderSharesSection(),
@@ -393,12 +400,13 @@
       return;
     }
     gpos.forEach((g) => {
+      const scopeLabel = g.scope === "machine" ? t("scope_tag_machine") : t("scope_tag_user");
       const item = el("div", {
         class: `gpo-item${g.id === CURRENT_GPO_ID ? " active" : ""}`,
         onclick: () => selectGpo(g),
       }, [
         el("div", { text: g.name }),
-        el("div", { class: "scope-tag", text: `${g.scope} · ${g.id}` }),
+        el("div", { class: "scope-tag", text: `${scopeLabel} · ${g.id}` }),
       ]);
       wrap.appendChild(item);
     });
@@ -446,13 +454,54 @@
     (STATE?.inventory || []).forEach((h) => {
       const extNames = Object.keys(h.extensions || {}).join(", ") || "-";
       const polText = (h.policies && h.policies.length) ? h.policies.join(", ") : (h.policy || "-");
+      const hostCell = [el("strong", { text: h.host || "-" })];
+      if (h.ad_enabled === false) {
+        hostCell.push(" ", el("span", { class: "badge err", text: t("ad_disabled_badge") }));
+      }
+      const actions = el("div", { class: "row-actions" }, []);
+      if (h.ad_enabled === true) {
+        actions.appendChild(el("button", {
+          class: "btn danger sm", type: "button", text: t("btn_disable_ad"),
+          onclick: async () => {
+            if (!window.confirm(t("msg_confirm_disable_ad", { host: h.host }))) return;
+            try {
+              await runBackend(["disable_computer", h.host]);
+              showToast(t("msg_computer_disabled", { host: h.host }));
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      } else if (h.ad_enabled === false) {
+        actions.appendChild(el("button", {
+          class: "btn sm", type: "button", text: t("btn_enable_ad"),
+          onclick: async () => {
+            try {
+              await runBackend(["enable_computer", h.host]);
+              showToast(t("msg_computer_enabled", { host: h.host }));
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      }
+      actions.appendChild(el("button", {
+        class: "btn sm", type: "button", text: t("btn_remove"),
+        onclick: async () => {
+          if (!window.confirm(t("msg_confirm_remove_inv", { host: h.host }))) return;
+          try {
+            await runBackend(["remove_inventory", h.host]);
+            showToast(t("msg_inv_removed", { host: h.host }));
+            await refreshState();
+          } catch (err) { showToast(err.message, true); }
+        },
+      }));
       tbody.appendChild(el("tr", {}, [
-        el("td", {}, [el("strong", { text: h.host || "-" })]),
+        el("td", {}, hostCell),
         el("td", { text: `${h.ip || "-"} / ${h.mac || "-"}` }),
         el("td", { text: `${h.distro || "-"} (${h.agent_version || "-"})` }),
         el("td", { text: `${h.active_user || "-"} · ${polText}` }),
         el("td", { text: extNames }),
         el("td", {}, [el("span", { class: `badge ${h.ok === false ? "err" : "ok"}`, text: h.updated_at || h.timestamp || "-" })]),
+        el("td", {}, [actions]),
       ]));
     });
   }
@@ -520,13 +569,13 @@
     $("btn_seed_starter").addEventListener("click", async () => {
       try {
         await runBackend(["seed_starter"]);
-        showToast("Starter GPOs loaded.");
+        showToast(t("msg_starter_loaded"));
         await refreshState();
       } catch (err) { showToast(err.message, true); }
     });
     $("btn_save_gpo").addEventListener("click", async () => {
       const name = $("gpo_name").value.trim();
-      if (!name) { showToast("GPO name required", true); return; }
+      if (!name) { showToast(t("msg_name_required"), true); return; }
       try {
         const res = await runBackend(["save_gpo", JSON.stringify({
           id: CURRENT_GPO_ID || undefined,
@@ -535,16 +584,16 @@
           rules: CURRENT_RULES,
         })]);
         CURRENT_GPO_ID = res.id;
-        showToast(`Saved GPO '${name}'`);
+        showToast(t("msg_gpo_saved", { name }));
         await refreshState();
       } catch (err) { showToast(err.message, true); }
     });
     $("btn_del_gpo").addEventListener("click", async () => {
-      if (!CURRENT_GPO_ID || !window.confirm(`Delete GPO '${CURRENT_GPO_ID}'?`)) return;
+      if (!CURRENT_GPO_ID || !window.confirm(t("msg_confirm_delete", { id: CURRENT_GPO_ID }))) return;
       try {
         await runBackend(["delete_gpo", CURRENT_GPO_ID]);
         CURRENT_GPO_ID = null;
-        showToast("GPO deleted.");
+        showToast(t("msg_gpo_deleted"));
         await refreshState();
       } catch (err) { showToast(err.message, true); }
     });
@@ -559,7 +608,7 @@
           target_label: tSel.options[tSel.selectedIndex]?.text || tSel.value,
           gpo_id: gSel.value,
         })]);
-        showToast("GPO linked.");
+        showToast(t("msg_gpo_linked"));
         await refreshState();
       } catch (err) { showToast(err.message, true); }
     });

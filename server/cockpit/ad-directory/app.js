@@ -224,7 +224,7 @@
         actions.appendChild(el("button", {
           class: "btn sm danger", type: "button", text: t("btn_delete"),
           onclick: async () => {
-            if (!window.confirm(`Delete '${u.username}'?`)) return;
+            if (!window.confirm(t("confirm_delete_user", { name: u.username }))) return;
             try {
               const res = await callBackend("delete-user", { username: u.username });
               showToast(res.message);
@@ -261,7 +261,7 @@
         actions.appendChild(el("button", {
           class: "btn sm danger", type: "button", text: t("btn_delete"),
           onclick: async () => {
-            if (!window.confirm(`Delete group '${g.name}'?`)) return;
+            if (!window.confirm(t("confirm_delete_group", { name: g.name }))) return;
             try {
               const res = await callBackend("delete-group", { name: g.name });
               showToast(res.message);
@@ -289,7 +289,7 @@
         actions.appendChild(el("button", {
           class: "btn sm danger", type: "button", text: t("btn_delete"),
           onclick: async () => {
-            if (!window.confirm(`Delete OU '${o.rel_dn}'?`)) return;
+            if (!window.confirm(t("confirm_delete_ou", { name: o.rel_dn }))) return;
             try {
               const res = await callBackend("delete-ou", { ou_rel: o.rel_dn, force: false });
               showToast(res.message);
@@ -318,9 +318,21 @@
       if (!c.is_dc) {
         actions.appendChild(el("button", { class: "btn sm", type: "button", text: t("btn_move"), onclick: () => openMoveComputerModal(c) }));
         actions.appendChild(el("button", {
+          class: `btn sm${c.enabled ? " danger" : ""}`, type: "button",
+          text: c.enabled ? t("batch_disable") : t("batch_enable"),
+          onclick: async () => {
+            if (c.enabled && !window.confirm(t("confirm_disable_computer", { name: c.name }))) return;
+            try {
+              const res = await callBackend("set-computer-enabled", { name: c.name, enabled: !c.enabled });
+              showToast(res.message);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+        actions.appendChild(el("button", {
           class: "btn sm danger", type: "button", text: t("btn_delete"),
           onclick: async () => {
-            if (!window.confirm(`Delete computer '${c.name}'?`)) return;
+            if (!window.confirm(t("confirm_delete_computer", { name: c.name }))) return;
             try {
               const res = await callBackend("delete-computer", { name: c.name });
               showToast(res.message);
@@ -345,7 +357,7 @@
   function renderAll() {
     $("domain_badge").textContent = STATE.domain || "-";
     const sb = $("samba_badge");
-    sb.textContent = STATE.samba_active ? "Samba AD: Active" : "Samba AD: Inactive";
+    sb.textContent = STATE.samba_active ? t("samba_active") : t("samba_inactive");
     sb.className = `badge ${STATE.samba_active ? "ok" : "err"}`;
 
     $("cnt_users").textContent = String((STATE.users || []).length);
@@ -374,7 +386,7 @@
     inUser.disabled = isEdit;
     const inGiven = el("input", { type: "text", value: user?.given_name || "" });
     const inSur = el("input", { type: "text", value: user?.surname || "" });
-    const inPw = el("input", { type: "password", placeholder: "Leave empty to auto-generate" });
+    const inPw = el("input", { type: "password", placeholder: t("fld_password_auto_ph") });
     const selOu = el("select");
     populateSelect(selOu, ouOptions(false), "CN=Users", false);
     if (user?.ou_rel) selOu.value = user.ou_rel;
@@ -383,14 +395,14 @@
     const inMail = el("input", { type: "text", value: user?.mail || "" });
 
     wrap.append(
-      el("label", {}, ["Username", inUser]),
-      el("label", {}, ["First Name", inGiven]),
-      el("label", {}, ["Last Name", inSur]),
-      ...(isEdit ? [] : [el("label", {}, ["Password (empty = auto)", inPw])]),
-      el("label", {}, ["OU", selOu]),
-      el("label", {}, ["Groups (comma separated)", inGroups]),
-      el("label", {}, ["Allowed Workstations (empty = any)", inWs]),
-      el("label", {}, ["Email", inMail]),
+      el("label", {}, [t("fld_username"), inUser]),
+      el("label", {}, [t("fld_first_name"), inGiven]),
+      el("label", {}, [t("fld_last_name"), inSur]),
+      ...(isEdit ? [] : [el("label", {}, [t("fld_password_auto"), inPw])]),
+      el("label", {}, [t("col_ou"), selOu]),
+      el("label", {}, [t("fld_groups_csv"), inGroups]),
+      el("label", {}, [t("fld_allowed_ws"), inWs]),
+      el("label", {}, [t("fld_email"), inMail]),
     );
 
     openModal(isEdit ? `${t("btn_edit")}: ${user.username}` : t("btn_new_user"), wrap, [
@@ -425,10 +437,10 @@
 
   function openResetPwModal(username) {
     const wrap = el("div", { class: "modal-body" });
-    const inPw = el("input", { type: "password", placeholder: "Leave empty to auto-generate" });
+    const inPw = el("input", { type: "password", placeholder: t("fld_password_auto_ph") });
     const chkMust = el("input", { type: "checkbox" });
     wrap.append(
-      el("label", {}, ["New password (empty = auto)", inPw]),
+      el("label", {}, [t("fld_new_password_auto"), inPw]),
       el("label", { class: "chk-inline" }, [chkMust, t("bulk_must_change")]),
     );
     openModal(`${t("btn_password")}: ${username}`, wrap, [
@@ -452,13 +464,13 @@
     const wrap = el("div", { class: "modal-body" });
     const inMembers = el("input", { type: "text", placeholder: "user1, user2" });
     const selOp = el("select", {}, [
-      el("option", { value: "add", text: "Add members" }),
-      el("option", { value: "remove", text: "Remove members" }),
+      el("option", { value: "add", text: t("op_add_members") }),
+      el("option", { value: "remove", text: t("op_remove_members") }),
     ]);
     wrap.append(
-      el("p", { class: "hint", text: `Current: ${(group.members || []).join(", ") || "-"}` }),
-      el("label", {}, ["Operation", selOp]),
-      el("label", {}, ["Usernames (comma separated)", inMembers]),
+      el("p", { class: "hint", text: t("lbl_current_members", { list: (group.members || []).join(", ") || "-" }) }),
+      el("label", {}, [t("fld_operation"), selOp]),
+      el("label", {}, [t("fld_usernames_csv"), inMembers]),
     );
     openModal(`${t("btn_members")}: ${group.name}`, wrap, [
       { label: t("btn_cancel"), onClick: closeModal },
@@ -504,8 +516,8 @@
     const wrap = el("div", { class: "modal-body" });
     const inMin = el("input", { type: "number", value: String(p.min_length ?? 8), min: "1", max: "24" });
     const selCx = el("select", {}, [
-      el("option", { value: "on", text: "on" }),
-      el("option", { value: "off", text: "off" }),
+      el("option", { value: "on", text: t("opt_on") }),
+      el("option", { value: "off", text: t("opt_off") }),
     ]);
     selCx.value = p.complexity || "on";
     const inMaxAge = el("input", { type: "number", value: String(p.max_pwd_age ?? 90), min: "0", max: "999" });
@@ -532,10 +544,10 @@
           },
         }),
       ]),
-      el("label", {}, ["Min length", inMin]),
-      el("label", {}, ["Complexity", selCx]),
-      el("label", {}, ["Max age (days, 0=never)", inMaxAge]),
-      el("label", {}, ["Lockout threshold (0=disabled)", inLock]),
+      el("label", {}, [t("fld_min_length"), inMin]),
+      el("label", {}, [t("fld_complexity"), selCx]),
+      el("label", {}, [t("fld_max_age"), inMaxAge]),
+      el("label", {}, [t("fld_lockout"), inLock]),
     );
 
     openModal(t("btn_policy"), wrap, [
@@ -562,18 +574,18 @@
     if (!usernames.length) return;
     const payload = { op, usernames };
     if (op === "move_ou") {
-      const target = window.prompt("Target OU (e.g. OU=Users):", "OU=Users");
+      const target = window.prompt(t("prompt_target_ou"), "OU=Users");
       if (target === null) return;
       payload.ou_rel = target;
     } else if (op === "add_group" || op === "remove_group") {
-      const grp = window.prompt("Group name:");
+      const grp = window.prompt(t("prompt_group_name"));
       if (!grp) return;
       payload.group = grp;
     } else if (op === "set_workstations") {
-      const ws = window.prompt("Allowed workstations (comma-separated, empty = any):");
+      const ws = window.prompt(t("prompt_workstations"));
       if (ws === null) return;
       payload.workstations = ws;
-    } else if (op === "delete" && !window.confirm(`Delete ${usernames.length} selected users?`)) {
+    } else if (op === "delete" && !window.confirm(t("confirm_delete_batch", { n: usernames.length }))) {
       return;
     }
     try {
@@ -702,7 +714,9 @@
       try {
         const res = await callBackend("preview-bulk", buildBulkPayload());
         const s = res.summary || {};
-        $("bulk_summary").textContent = `Total: ${s.total} · Create: ${s.create} · Update: ${s.update} · Skip: ${s.skip} · Errors: ${s.error}`;
+        $("bulk_summary").textContent = t("bulk_summary_tpl", {
+          total: s.total, create: s.create, update: s.update, skip: s.skip, error: s.error,
+        });
         $("bulk_summary").classList.remove("is-hidden");
         const tbody = $("bulk_preview_tbody");
         tbody.innerHTML = "";

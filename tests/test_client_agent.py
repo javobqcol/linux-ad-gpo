@@ -138,6 +138,12 @@ class TestClientAgentHooks(unittest.TestCase):
         merged_after = merge_firefox_dropins(self.cfg.firefox_dropin_dir, self.cfg.firefox_policy_dirs)
         self.assertEqual(merged_after["WebsiteFilter"]["Block"], ["*://*.social.example.com/*"])
 
+        # Default AgentConfig includes Chrome, Chromium, Brave, Edge, Firefox, ESR, and LibreWolf
+        defaults = AgentConfig()
+        self.assertIn("/etc/brave/policies/managed", defaults.chrome_policy_dirs)
+        self.assertIn("/etc/opt/edge/policies/managed", defaults.chrome_policy_dirs)
+        self.assertIn("/etc/librewolf/policies", defaults.firefox_policy_dirs)
+
     def test_flatpak_planner_and_hash_trigger(self) -> None:
         """Pure Flatpak planner supports install/absent/unset and rejects invalid IDs."""
         desired = [

@@ -3,8 +3,8 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-08
-- **Active milestone:** Hito 3 — Multi-distro Workstation Client (`client/deploy.sh`, `client/lib/*`, modular `client/agent/*` with all 5 Contract v1 `*.d/` hooks + declarative async Flatpak worker) (**completed & verified locally: 26/26 tests**)
-- **Next agreed milestone:** Live end-to-end test of Hito 3 on a KDE Plasma 6 client VM against `v2-dc01` (`10.10.0.10`), then Hito 4 in `../labwatch` (unified HTTPS `:8443` server + Multi-Room engine + AD Teacher Portal)
+- **Active milestone:** Hito 3 — Multi-distro Workstation Client **completed & verified live across all 4 KDE Plasma 6 distros** (`WKST-DEBIAN` Debian 13, `WKST-ARCH` Arch Linux, `WKST-FEDORA` Fedora 45 SELinux, `WKST-OPENSUSE` openSUSE Tumbleweed) against `v2-dc01` (`10.10.0.10`)
+- **Next agreed milestone:** Add real SSSD offline-cache/session quarantine on disabled AD hosts, then start Hito 4 in `../labwatch` (unified HTTPS `:8443` server + Multi-Room engine + AD Teacher Portal)
 
 ---
 
@@ -16,7 +16,7 @@
 | **Hito 1** | `server/api/`: DN/OU-aware GPO engine, `/api/v1/*` REST server, scoped `tokens.d/`, JSONL `audit.jsonl`, `extensions.d/`, inventory, wallpapers + 16 unit/integration tests | **Done** (`8508ef0`) |
 | **VM Lab** | `tools/vm-lab/`: `lab-dc01.sh` (Debian 13 cloud-init, single NIC `10.10.0.10` behind libvirt NAT+DHCP router `10.10.0.1`, Btrfs `+C` NoCOW, snapshots) & `lab-client.sh` + enterprise README (KVM/VirtualBox/VMware) | **Done** (`fb966ad`) |
 | **Hito 2** | `server/`: Debian 13 installer (`install.sh` EN/ES + regional auto-detect), `01-samba-ad.sh`, `02-gpo-api.sh` (CA/HTTPS `:8760` + `tokens.d/` + logrotate), `03-cockpit-plugins.sh` (`ad-directory` & `plasma-gpo` EN/ES + Flatpak GPO + Extensions view), `token-ctl.sh`, `load-demo-data.sh` (`--clean`), `examples/ou-templates/` | **Done** (`84234b2`, verified live on `v2-dc01`) |
-| **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified: 26/26 tests) |
+| **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified live 4/4 distros + 26/26 tests) |
 | **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | Pending |
 | **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | Pending |
 | **Hito 6** | Optional extras: `dc02` Secondary DC HA, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache | Pending |
@@ -41,7 +41,9 @@
   - `client/lib/00-ad-join.sh` (`net ads join`, Kerberos, SSSD with explicit `ad_server` + native `dyndns_update = True` + `userWorkstations` filter, distro PAM/NSS).
   - `client/lib/01-base-sddm.sh` (neutral KDE Plasma 6 baseline, ZRAM, WoL, `earlyoom`, KWallet disable, neutral Qt6 QML SDDM theme probing `/api/v1/health`).
   - `client/lib/02-gpo-agent.sh` (installs Python package, OS CA trust store integration, all 5 Contract v1 `*.d/` hooks, PAM hook with openSUSE stateless support, `linux-ad-gpo-sync.timer` every 30s, idle `linux-ad-gpo-flatpak.service`).
-- **Verification:** `bash -n` (including rendered remote payload), `py_compile`, `node --check`, JSON validation, neutrality check, and **26/26 unit & integration tests passing** (`tests/test_client_agent.py` added).
+- **Verification:** `bash -n` (including rendered remote payload), `py_compile`, `node --check`, JSON validation, neutrality check, **26/26 unit & integration tests passing**, and **live 4/4 VM validation** against `v2-dc01` (`ad.ucosa.com`):
+  - `WKST-DEBIAN` (Debian 13 Trixie, `apt`), `WKST-ARCH` (Arch Linux, `pacman`), `WKST-FEDORA` (Fedora 45 KDE + SELinux Enforcing, `dnf`), `WKST-OPENSUSE` (openSUSE Tumbleweed, `zypper` + stateless PAM) — all joined to `OU=Workstations`, registered in AD DNS via SSSD `dyndns_update`, trusting the domain CA over HTTPS `:8760`, and reporting live GPO + inventory to Cockpit.
+- **Post-lab polish included:** Full EN/ES i18n coverage across all Cockpit rules/modals/toasts (`ad-directory` & `plasma-gpo`), Brave/Microsoft Edge/LibreWolf managed browser policy dirs, Cockpit inventory cleanup & AD computer disable/enable actions, IP-target hostname fix in `00-ad-join.sh`, and Debian `update-ca-certificates` precedence fix in `02-gpo-agent.sh`.
 
 ---
 
