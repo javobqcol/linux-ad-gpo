@@ -15,13 +15,14 @@
 
 1. [¿Por qué existe `linux-ad-gpo`?](#por-qué-existe-linux-ad-gpo)
 2. [Arquitectura](#arquitectura)
-3. [Diseño del núcleo y capacidades empresariales](#diseño-del-núcleo-y-capacidades-empresariales)
-4. [Diseño de red y DNS (sin `isc-dhcp-server` heredado)](#diseño-de-red-y-dns-sin-isc-dhcp-server-heredado)
+3. [Capacidades núcleo y diseño técnico](#capacidades-núcleo-y-diseño-técnico)
+4. [Red, DNS y descubrimiento de servicios](#red-dns-y-descubrimiento-de-servicios)
 5. [Plataforma abierta de extensiones (`Contract v1`)](#plataforma-abierta-de-extensiones-contract-v1)
-6. [Soporte de clientes multi-distro](#soporte-de-clientes-multi-distro)
-7. [Laboratorio rápido en VMs (KVM / QEMU)](#laboratorio-rápido-en-vms-kvm--qemu)
-8. [Hoja de ruta y estado del proyecto](#hoja-de-ruta-y-estado-del-proyecto)
-9. [Licencia](#licencia)
+6. [Referencia técnica (puertos, rutas y systemd)](#referencia-técnica-puertos-rutas-y-systemd)
+7. [Soporte de clientes multi-distro](#soporte-de-clientes-multi-distro)
+8. [Pruebas en máquinas virtuales (KVM · VirtualBox · VMware)](#pruebas-en-máquinas-virtuales-kvm--virtualbox--vmware)
+9. [Hoja de ruta, pruebas y estado](#hoja-de-ruta-pruebas-y-estado)
+10. [Licencia](#licencia)
 
 ---
 
@@ -29,11 +30,11 @@
 
 Linux cuenta con servidores de directorio maduros (Samba 4 AD, FreeIPA), pero las organizaciones que despliegan escritorios Linux siguen sin contar con un equivalente abierto, ligero y llave en mano de **Active Directory + Consola de Directivas de Grupo (GPMC)** para estaciones KDE Plasma 6 en múltiples distribuciones.
 
-**`linux-ad-gpo`** resuelve ese vacío sin ataduras propietarias ni acoplamientos específicos:
+**`linux-ad-gpo`** cubre esa capa sin dependencias propietarias ni suposiciones de negocio:
 
-- Sirve igual para **empresas, oficinas, universidades, bibliotecas, entidades públicas y colegios**, sin Unidades Organizativas (OUs) ni roles quemados en el código.
-- Evalúa **Distinguished Names reales en Active Directory (`sam.ldb`)** y políticas replicables en **SYSVOL** con herencia real de OUs anidadas, grupos y equipos/usuarios.
-- Nace como una **plataforma abierta** con un [Contrato de Extensiones v1](docs/CONTRACT-V1.md) público y versionado, para que productos especializados (como [`labwatch`](../labwatch) para control de aula, soporte remoto, inventario CMDB o SIEM) se acoplen sin modificar una línea del núcleo.
+- **100 % agnóstica:** Sirve para empresas, oficinas, universidades, bibliotecas, entidades públicas y colegios, sin OUs ni roles quemados en el código.
+- **Herencia real de AD:** Evalúa Distinguished Names reales en Active Directory (`sam.ldb`) y políticas replicables en **SYSVOL** a través de OUs anidadas, grupos y equipos/usuarios.
+- **Plataforma abierta y extensible:** Publica un [Contrato de Extensiones v1](docs/CONTRACT-V1.md) versionado para que productos especializados (como [`labwatch`](../labwatch) para control de aula, soporte remoto, CMDB, cuotas de impresión o SIEM) se acoplen sin modificar una sola línea del núcleo.
 
 ---
 
@@ -43,9 +44,9 @@ Linux cuenta con servidores de directorio maduros (Samba 4 AD, FreeIPA), pero la
 flowchart TB
     subgraph CORE["Plataforma Core linux-ad-gpo (Debian 13 — 100% Neutra)"]
         direction TB
-        AD["Samba 4 AD DC (dc01 + dc02 HA opcional)<br/>LDAP · Kerberos · DNS :53 · SYSVOL · Chrony NTP"]
+        AD["Samba 4 AD DC (dc01 + dc02 HA opcional)<br/>LDAP · Kerberos · DNS Interno :53 · SYSVOL · Chrony NTP"]
         API["linux-ad-gpo-api (HTTPS :8760)<br/>Motor GPO por DN/OU · Inventario · Wallpapers · Directorio · Extensiones"]
-        SEC["Capa de Seguridad Empresarial<br/>CA interna (pki/ca.pem) · Tokens con alcance (tokens.d/) · Auditoría JSONL"]
+        SEC["Capa de Seguridad y Auditoría<br/>CA interna (pki/ca.pem) · Tokens con alcance (tokens.d/) · Auditoría JSONL"]
         UI["Cockpit Web (:9090, i18n EN/ES)<br/>ad-directory · plasma-gpo"]
         AD <--> API
         SEC --> API
@@ -62,7 +63,7 @@ flowchart TB
     subgraph CLIENTS["Estaciones Linux Multi-Distro (KDE Plasma 6)"]
         direction TB
         SSSD["SSSD (ad_server explícito + dyndns_update=True + Avahi *.local)"]
-        AGENT["linux-ad-gpo-agent (PAM + timer + worker Flatpak asíncrono)<br/>Expone hooks *.d/: xdg-layers.d · firefox-policies.d · guards · polkit · inventory.d"]
+        AGENT["linux-ad-gpo-agent (PAM + timer + worker Flatpak asíncrono)<br/>Hooks *.d/: xdg-layers.d · firefox-policies.d · guards · polkit · inventory.d"]
         EXTAG["Agentes de Extensión opcionales<br/>Composición limpia vía *.d/ sin colisiones de archivos"]
     end
 
@@ -75,63 +76,76 @@ flowchart TB
 
 ---
 
-## Diseño del núcleo y capacidades empresariales
+## Capacidades núcleo y diseño técnico
 
-### 1. Motor GPO por DN/OU real (`server/api/gpo_engine.py`)
-- Consulta los DNs reales de equipos y usuarios directamente en `sam.ldb` (con caché TTL y resolución recursiva de `memberOf` protegida contra ciclos).
-- Precedencia estricta y determinista (lo más específico prevalece):
+### 1. Motor de evaluación GPO nativo de AD (`server/api/gpo_engine.py`)
+- Consulta los DNs reales de equipos (`sAMAccountName=<HOST>$`) y usuarios (`sAMAccountName=<USER>`) directamente en `sam.ldb` (con caché TTL de 30 s y expansión recursiva de `memberOf` protegida contra ciclos).
+- Precedencia determinista estricta (las reglas posteriores prevalecen):
   1. **Ámbito de Equipo (`scope: "machine"`):** `OU raíz → … → OU hoja → Grupo de equipo → Equipo`
   2. **Ámbito de Usuario (`scope: "user"`):** `OU raíz → … → OU hoja → Grupo de usuario → Usuario`
 - **Dominios de políticas declarativas:**
-  - **KDE Plasma 6 Kiosk y UX:** capas XDG por usuario reversibles y no destructivas (`kdeglobals`, `kscreenlockerrc`, ocultado de `.desktop`, reconstrucción automática de `ksycoca6`, fondos de SDDM / escritorio / pantalla de bloqueo).
-  - **Navegadores:** políticas gestionadas para Google Chrome, Chromium y Mozilla Firefox / ESR (listas negras/blancas de URLs, incógnito, DevTools, extensiones, DoH, SafeSearch, página de inicio y marcadores).
-  - **Sistema y energía:** política `faillock`, bloqueo de suspensión/hibernación (`systemd` + PowerDevil), desactivación de Bluetooth, control USB vía Polkit y apagado diario programado.
-  - **Recursos compartidos:** montaje automático SMB (Kerberos SSO) y NFS (`ro`/`rw`) con herencia y sobreescritura.
-  - **Scripts de inicio de sesión (`logon_scripts`):** 3 estados por script (`enabled` / `disabled` / `unset`) + interruptor maestro, ejecutados bajo `nice -n 19 ionice -c 3`.
-  - **Despliegue declarativo de Flatpak (`scope: "machine"`):** equivalente Linux a instalación de software MSI (`install` / `absent` / `unset` + mirror HTTP local opcional), aplicado de forma asíncrona por un worker systemd de prioridad mínima solo cuando cambia `rules_hash`.
-- **Resiliencia:** caché GPO local offline en clientes (`/var/cache/linux-ad-gpo/`) y failover multi-DC (`DC_SERVERS`).
+  - **KDE Plasma 6 Kiosk y UX:** capas XDG por usuario reversibles y no destructivas (`kdeglobals` con `[$i]` por clave, `kscreenlockerrc`, ocultado de `.desktop`, reconstrucción automática de `ksycoca6`, fondos de SDDM / escritorio / pantalla de bloqueo).
+  - **Navegadores gestionados:** políticas corporativas para Google Chrome, Chromium y Mozilla Firefox / ESR (listas negras/blancas de URLs, incógnito, DevTools, extensiones, DoH, SafeSearch, página de inicio y marcadores gestionados).
+  - **Sistema y energía:** umbrales `faillock`, bloqueo de suspensión (`systemd` + PowerDevil), desactivación de Bluetooth, control USB vía Polkit basado en estado GPO resuelto por usuario y apagado diario programado.
+  - **Recursos compartidos:** montaje automático SMB (Kerberos SSO con respaldo de ticket de máquina) y NFS (`ro`/`rw`) con herencia y sobreescritura.
+  - **Scripts de inicio de sesión (`logon_scripts`):** 3 estados por script (`enabled` / `disabled` / `unset`) + interruptor maestro, ejecutados de forma asíncrona bajo `nice -n 19 ionice -c 3`.
+  - **Despliegue declarativo de software Flatpak (`scope: "machine"`):** equivalente multi-distro a despliegue MSI (`install` / `absent` / `unset` + mirror HTTP local opcional), aplicado por un worker systemd de prioridad mínima solo cuando cambia `rules_hash`.
+- **Resiliencia y HA:** `rules_hash` determinista (`sha256:...`), caché GPO offline en clientes (`/var/cache/linux-ad-gpo/`) y failover multi-DC (`DC_SERVERS` para `dc01`/`dc02`).
 
-### 2. Seguridad empresarial por defecto
-- **CA interna y HTTPS (`:8760`):** generación automática de CA del dominio (`/etc/linux-ad-gpo/pki/ca.pem`) sirviendo TLS 1.2+ por defecto y reutilizable por extensiones.
-- **Tokens con alcance (`/etc/linux-ad-gpo/tokens.d/`):** almacenados solo como hash SHA-256 y validados en tiempo constante (`hmac.compare_digest`), separando roles `agent`, `extension:read` y `admin`.
-- **Auditoría estructurada (`/var/log/linux-ad-gpo/audit.jsonl`):** registro JSONL de fallos de autenticación, reportes de inventario y acciones administrativas.
+### 2. Modelo de seguridad empresarial
+- **PKI interna y HTTPS (`:8760`):** CA del dominio automática (`/etc/linux-ad-gpo/pki/ca.pem`) sirviendo TLS 1.2+ por defecto y reutilizable por extensiones.
+- **Tokens con alcance (`/etc/linux-ad-gpo/tokens.d/`):** almacenados exclusivamente como hash SHA-256 y validados en tiempo constante (`hmac.compare_digest`), aislando roles `agent`, `extension:read` y `admin` (`401`/`403`).
+- **Auditoría estructurada (`/var/log/linux-ad-gpo/audit.jsonl`):** bitácora JSONL thread-safe de fallos de autenticación, reportes de inventario y acciones administrativas.
 - **i18n y autodetección regional:** inglés (`en`) por defecto + español (`es`) completo en UI, CLI y documentación; hereda `LOCALE`, `TIMEZONE` y `KEYMAP` del entorno del servidor.
 
 ---
 
-## Diseño de red y DNS (sin `isc-dhcp-server` heredado)
+## Red, DNS y descubrimiento de servicios
 
-`linux-ad-gpo` retira el obsoleto `isc-dhcp-server` (sin soporte desde 2022) y convive de forma nativa con **cualquier router empresarial existente** (MikroTik, pfSense, Cisco, Ubiquiti, libvirt, etc.):
+`linux-ad-gpo` se integra de forma limpia en cualquier infraestructura de red existente (MikroTik, pfSense, Cisco, Ubiquiti, libvirt o LAN dedicada):
 
-1. **Estaciones de dominio (Linux/Windows):** cada equipo actualiza sus propios registros DNS `A` y `PTR` directamente en Samba AD mediante **SSSD `dyndns_update = True`** (Kerberos GSS-TSIG con la cuenta de máquina `EQUIPO$@REALM`), sin depender del servidor DHCP.
-2. **Impresoras de red y dispositivos fuera del dominio:** **Avahi / mDNS (`*.local`)** permanece activo en toda la flota (y se prohíbe usar `.local` como dominio AD) para que impresoras y equipos con IP dinámica funcionen por nombre sin configuración extra en la LAN.
-3. **Inventario de MACs:** los agentes reportan directamente su MAC Ethernet a `/api/v1/inventory` (eliminando la necesidad de leer `dhcpd.leases` para Wake-on-LAN o CMDB).
-4. **Kea DHCPv4 + DDNS opcional:** módulo opt-in para redes aisladas o escenarios multi-VLAN donde el propio servidor deba entregar DHCP.
+1. **DNS interno autoritativo de AD (Samba 4):** El controlador de dominio atiende DNS (`:53`) para el dominio AD (ej. `ad.example.internal`), reenvía consultas externas (ej. `1.1.1.1` / `8.8.8.8`) y crea automáticamente la zona DNS inversa.
+2. **Registro DNS automático de estaciones (Kerberos GSS-TSIG):** Los clientes usan SSSD con `dyndns_update = True`, `dyndns_update_ptr = True` y `ad_server` / `krb5_server` explícitos (evitando problemas RFC 3597 de `c-ares 1.34+`). Cada estación actualiza sus propios registros `A` y `PTR` directo en Samba AD usando su keytab de máquina (`HOST$@REALM`), sin depender de qué router entregue el DHCP.
+3. **Impresoras de red y dispositivos fuera del dominio (Avahi / mDNS):** `avahi-daemon` y `nss-mdns` (`*.local`) permanecen activos en toda la flota —y se prohíbe usar `.local` como dominio AD— para que impresoras y equipos con IP dinámica funcionen por nombre en la LAN.
+4. **Inventario central de MACs:** Los agentes reportan su dirección MAC Ethernet directamente vía `POST /api/v1/inventory` (persistida para Wake-on-LAN y extensiones CMDB).
+5. **Kea DHCPv4 + DDNS opcional:** Disponible como módulo opt-in para redes aisladas o topologías multi-VLAN donde el propio servidor deba actuar como servidor DHCP.
 
 ---
 
 ## Plataforma abierta de extensiones (`Contract v1`)
 
-`linux-ad-gpo` nunca referencia extensiones concretas en su código. Toda extensión se integra exclusivamente mediante [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md):
+`linux-ad-gpo` nunca referencia productos externos en su código. Toda extensión se integra mediante [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md):
 
-| Capa | Interfaz de extensión | Propósito |
+| Capa | Interfaz de extensión | Comportamiento |
 |---|---|---|
 | **Descubrimiento servidor** | `/etc/linux-ad-gpo/server.conf` + `/etc/linux-ad-gpo/pki/ca.pem` | Lectura de dominio, DC, API y CA del dominio |
-| **Registro servidor** | `/etc/linux-ad-gpo/extensions.d/<ext>.json` + `GET /api/v1/extensions` | Registro de metadatos, salud y enlaces de UI |
-| **API Core** | `GET /api/v1/{directory/{ous,computers,groups},inventory,extensions}` | Acceso `extension:read` a topología AD y MACs |
-| **Capas XDG cliente** | `/etc/linux-ad-gpo/xdg-layers.d/*.conf` | Overlays KDE Plasma 6 por prioridad (ej. `20-ext` sobre `50-core`) |
-| **Navegadores cliente** | Chrome `managed/*.json` + `/run/linux-ad-gpo/firefox-policies.d/*.json` | Composición atómica sin pisar políticas del núcleo |
-| **Guardias de ejecución** | `/run/linux-ad-gpo/guards/$USER/<app>.<owner>` | Bloqueo reversible no destructivo de apps (`*.core`, `*.<ext>`) |
+| **Registro servidor** | `/etc/linux-ad-gpo/extensions.d/<ext>.json` + `GET /api/v1/extensions` | Metadatos de extensión, health check y enlace UI |
+| **API REST Core** | `GET /api/v1/{directory/{ous,computers,groups},inventory,extensions}` | Acceso `extension:read` a OUs, equipos, grupos y MACs |
+| **Capas XDG cliente** | `/etc/linux-ad-gpo/xdg-layers.d/*.conf` | Overlays KDE Plasma 6 por prioridad (`20-ext` sobre `50-core`, sin mutar `$HOME/.config/kdeglobals`) |
+| **Navegadores cliente** | Chrome `managed/*.json` + `/run/linux-ad-gpo/firefox-policies.d/*.json` | Fusión atómica sin pisar políticas del núcleo |
+| **Guardias de ejecución** | `/run/linux-ad-gpo/guards/$USER/<app>.<owner>` | Wrappers reversibles no destructivos (`*.core`, `*.<ext>`) |
 | **Polkit cliente** | `/etc/polkit-1/rules.d/20-<ext>-*.rules` antes de `49-linux-ad-gpo-*` | Delegación limpia para USB y dispositivos |
-| **Inventario cliente** | `/run/linux-ad-gpo/inventory.d/<ext>.json` | Telemetría de extensiones agregada al inventario central |
+| **Inventario cliente** | `/run/linux-ad-gpo/inventory.d/<ext>.json` | Telemetría de extensiones agregada bajo `extensions{}` |
 
-- **Extensión oficial #1:** [`labwatch`](../labwatch) — suite multi-sala de control de aula, modo evaluación/atención y Portal Web Docente HTTPS independiente (`:8443`).
+- **Extensión oficial #1:** [`labwatch`](../labwatch) — suite multi-sala de control de aula, modos evaluación/atención y Portal Web Docente HTTPS independiente (`:8443`).
+
+---
+
+## Referencia técnica (puertos, rutas y systemd)
+
+| Componente | Puertos / Rutas / Unidades |
+|---|---|
+| **Samba 4 AD DC** | DNS `53/tcp+udp`, Kerberos `88`, NTP `123/udp`, LDAP `389`, SMB `445`, LDAPS `636`, RPC `135` · `samba-ad-dc.service`, `chrony.service` |
+| **API REST Core** | HTTPS `8760/tcp` · `/opt/linux-ad-gpo/api/`, `/etc/linux-ad-gpo/server.conf`, `/etc/linux-ad-gpo/tokens.d/` · `linux-ad-gpo-api.service` |
+| **Cockpit Admin UI** | HTTPS `9090/tcp` · `/usr/share/cockpit/{ad-directory,plasma-gpo}/` · `cockpit.socket` |
+| **Almacén y datos** | `/var/lib/samba/sysvol/<DOMAIN>/linux-gpo/`, `/var/lib/linux-ad-gpo/inventory/`, `/srv/samba/wallpapers/`, `/var/log/linux-ad-gpo/audit.jsonl` |
+| **Agente cliente** | `/etc/linux-ad-gpo/`, `/usr/local/lib/linux-ad-gpo/`, `/run/linux-ad-gpo/`, `/var/cache/linux-ad-gpo/` · `linux-ad-gpo-sync.{service,timer}`, `linux-ad-gpo-flatpak.service`, `linux-ad-gpo-wol.service` |
 
 ---
 
 ## Soporte de clientes multi-distro
 
-Orquestador único (`client/deploy.sh`) + agente Python modular (`client/agent/`) compatible con KDE Plasma 6 en:
+Orquestador modular único (`client/deploy.sh`) + agente Python con pruebas unitarias (`client/agent/`) para KDE Plasma 6:
 
 - **Arch Linux / EndeavourOS** (`pacman`)
 - **Fedora KDE** (`dnf` + SELinux `restorecon` + `authselect`)
@@ -140,28 +154,80 @@ Orquestador único (`client/deploy.sh`) + agente Python modular (`client/agent/`
 
 ---
 
-## Laboratorio rápido en VMs (KVM / QEMU)
+## Pruebas en máquinas virtuales (KVM · VirtualBox · VMware)
 
-Levanta en ~2 minutos un servidor Debian 13 limpio (`10.10.0.10`) detrás de un router virtual NAT+DHCP (`10.10.0.1`), listo para snapshots rápidos y compatible con Btrfs `+C` (NoCOW):
+Cualquier persona puede evaluar la plataforma completa en un solo equipo (**8–16 GB de RAM**) sin alterar su red real.
+
+### Topología recomendada de laboratorio
+
+```text
+         [ Router virtual / NAT + DHCP (10.10.0.0/24) ]
+         Gateway: 10.10.0.1 (KVM/VBox) o 10.10.0.2 (VMware)
+         Rango DHCP: 10.10.0.50 – 10.10.0.200
+                          │
+        ┌─────────────────┼─────────────────┐
+        │ 1 NIC (fija)    │ 1 NIC (DHCP)    │ 1 NIC (DHCP)
+   ┌────┴─────────┐ ┌─────┴───────┐   ┌─────┴───────┐
+   │    dc01      │ │   wkst-01   │   │   wkst-02   │
+   │  Debian 13   │ │ KDE Plasma 6│   │ KDE Plasma 6│
+   │  10.10.0.10  │ │ (Arch/Fed.) │   │ (Deb/openS.)│
+   └──────────────┘ └─────────────┘   └─────────────┘
+```
+
+| VM | Sistema Operativo | vCPU | RAM | Disco | Red |
+|---|---|---|---|---|---|
+| **`dc01`** | Debian 13 (Trixie), sin escritorio | 2 | 2 GB | 25 GB | 1 NIC — IP fija `10.10.0.10/24` |
+| **`wkst-01`** | Arch / Fedora / Debian / openSUSE KDE Plasma 6 | 2 | 3 GB | 25 GB | 1 NIC — DHCP en la misma red virtual |
+
+> **Regla de oro:** Toma siempre un **snapshot `clean-base`** justo después de instalar el SO base (antes de instalar Samba AD o unir el cliente al dominio) para revertir pruebas en segundos.
+
+### Opción 1: KVM / QEMU (`libvirt` + `virt-manager`) — Automatizado (~2 min)
+
+Incluye scripts listos para usar (compatibles con Btrfs `+C` NoCOW y snapshots internos compactos en `qcow2`):
 
 ```bash
-# 1. Crear red router NAT+DHCP (gpo-v2-net) y servidor Debian 13 (10.10.0.10)
+# 1. Crear red NAT+DHCP 'gpo-v2-net' (10.10.0.1/24, DNS=10.10.0.10) + DC Debian 13 cloud-init (10.10.0.10)
 sudo ./tools/vm-lab/lab-dc01.sh up
 
-# 2. Guardar snapshot limpio (revierte en 3 s en cualquier momento con 'reset')
+# 2. Esperar a que termine cloud-init y guardar snapshot limpio (revierte en segundos con 'reset')
+ssh -o StrictHostKeyChecking=accept-new admin@10.10.0.10 "cloud-init status --wait || true"
 sudo ./tools/vm-lab/lab-dc01.sh snapshot
 
-# 3. Crear cualquier cliente KDE Plasma 6 conectado a gpo-v2-net
-sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /ruta/a/distro-kde.iso
+# 3. Crear cualquier cliente KDE Plasma 6 conectado a 'gpo-v2-net'
+sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /ruta/al/iso-kde.iso
 ```
+
+- Acceso directo desde el anfitrión: `ssh admin@10.10.0.10`, Cockpit `https://10.10.0.10:9090`, API GPO `https://10.10.0.10:8760`.
+
+### Opción 2: VirtualBox (Linux / Windows / macOS)
+
+1. Abre **Archivo → Herramientas → Administrador de red → Redes NAT → Crear**:
+   - Nombre: `gpo-v2-net`, Prefijo IPv4: `10.10.0.0/24`, **Habilitar DHCP** marcado.
+   - Añade reglas de **Reenvío de puertos** para llegar a `dc01` desde tu equipo anfitrión:
+     - `SSH`: Anfitrión `127.0.0.1:2222` → Invitado `10.10.0.10:22`
+     - `Cockpit`: Anfitrión `127.0.0.1:9090` → Invitado `10.10.0.10:9090`
+     - `LabWatch` *(opcional)*: Anfitrión `127.0.0.1:8443` → Invitado `10.10.0.10:8443`
+   *(Alternativa: añadir una segunda tarjeta **Solo-anfitrión (Host-Only)** en `dc01` para entrar directo por IP sin reenvío de puertos.)*
+2. Conecta el **Adaptador 1** de `dc01` y de todos los clientes KDE a **Red NAT → `gpo-v2-net`**.
+3. Configura `dc01` con IP fija `10.10.0.10/24`, puerta de enlace `10.10.0.1` y DNS `1.1.1.1` (el instalador del servidor cambia DNS a Samba AD automáticamente).
+4. En los clientes KDE, habilita `sshd` y toma snapshot. Al unir al dominio, `client/deploy.sh` apunta el DNS de NetworkManager directo a `10.10.0.10`.
+
+### Opción 3: VMware Workstation / Player / Fusion
+
+1. Abre **Virtual Network Editor** (como administrador):
+   - Selecciona **VMnet8 (NAT)** (o crea una red NAT dedicada ej. `VMnet2`), define la subred `10.10.0.0 / 255.255.255.0`, deja activo **Use local DHCP service** (ej. rango `10.10.0.50 – 10.10.0.200`) y anota la IP de la puerta de enlace NAT (VMware usa **`10.10.0.2`** por defecto).
+2. Conecta el **Adaptador de red 1** de `dc01` y de todos los clientes KDE a ese mismo `VMnet`.
+3. Configura `dc01` con IP fija `10.10.0.10/24`, puerta de enlace `10.10.0.2` y DNS `1.1.1.1`.
+4. Como VMware crea una interfaz virtual del anfitrión en esa red NAT, accedes directo desde tu PC a `ssh admin@10.10.0.10` y `https://10.10.0.10:9090`.
+5. En los clientes KDE, activa `sshd` y guarda snapshot; `client/deploy.sh` apunta el DNS a `10.10.0.10` al unirlos al dominio.
+
+> **Prueba en topología aislada con servidor como gateway:** En cualquiera de los 3 hipervisores también puedes asignar 2 tarjetas a `dc01` (WAN NAT + Red interna aislada / VMware LAN Segment sin DHCP del hipervisor) y activar el módulo opcional **Kea DHCPv4** + NAT en `dc01`.
 
 ---
 
-## Hoja de ruta y estado del proyecto
+## Hoja de ruta, pruebas y estado
 
-Consulta el avance por hito, las decisiones de arquitectura y la continuidad multi-equipo en:
-
-- [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Estado vivo de hitos y comandos de verificación
+- [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Progreso vivo por hitos y continuidad multi-equipo
 - [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md) — Especificación normativa del Contrato de Extensiones v1
 - [docs/adr/ADR-001-platform-and-extension-contract.md](docs/adr/ADR-001-platform-and-extension-contract.md) — Registro de decisiones arquitectónicas
 
