@@ -215,43 +215,135 @@
     return sec;
   }
 
+  // ---- Wallpaper picker: library select + live preview + drag & drop upload ----
+  const WP_THUMBS = new Map();
+  let WP_PICKERS = [];
+  const WP_MAX_BYTES = 12 * 1024 * 1024;
+
+  async function renderWallpaperPreview(name, box, meta) {
+    const clean = String(name || "").trim();
+    box.replaceChildren();
+    if (!clean) { box.textContent = t("wp_drop_here"); meta.textContent = ""; return; }
+    meta.textContent = clean;
+    if (!WP_THUMBS.has(clean)) {
+      if (!(STATE?.wallpapers || []).includes(clean)) { box.textContent = t("wp_no_preview"); return; }
+      box.textContent = t("wp_loading");
+      try {
+        const res = await runBackend(["read_wallpaper", clean]);
+        WP_THUMBS.set(clean, `data:${res.mime};base64,${res.data_b64}`);
+      } catch (_) { box.textContent = t("wp_no_preview"); return; }
+    }
+    box.replaceChildren(el("img", { class: "wp-preview-img", src: WP_THUMBS.get(clean), alt: clean }));
+  }
+
+  function uploadWallpaperFile(file) {
+    return new Promise((resolve, reject) => {
+      if (!file) return reject(new Error(t("err_wp_format")));
+      if (!/\.(jpe?g|png|webp)$/i.test(file.name)) return reject(new Error(t("err_wp_format")));
+      if (file.size > WP_MAX_BYTES) return reject(new Error(t("err_wp_size")));
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(t("err_wp_format")));
+      reader.onload = async () => {
+        const dataUrl = String(reader.result || "");
+        const b64 = dataUrl.split(",")[1] || "";
+        try {
+          const res = await runBackend(["upload_wallpaper"], JSON.stringify({ filename: file.name, data_b64: b64 }));
+          WP_THUMBS.set(res.filename, dataUrl);
+          if (STATE && Array.isArray(res.wallpapers)) STATE.wallpapers = res.wallpapers;
+          resolve(res);
+        } catch (err) { reject(err); }
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
+  function makeWallpaperPicker(labelKey, toggleKey, pathKey) {
+    const triSel = makeTriSelect(toggleKey);
+    const wpSel = el("select", { class: "wp-select" });
+    const customInp = el("input", { type: "text", class: "wp-custom", placeholder: "corp-wallpaper.jpg" });
+    const fileInp = el("input", { type: "file", accept: ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp", hidden: "true" });
+    const uploadBtn = el("label", { class: "btn sm", title: t("wp_upload_hint") }, [t("wp_upload"), fileInp]);
+    const box = el("div", { class: "wp-preview-box", title: t("wp_upload_hint") });
+    const meta = el("div", { class: "wp-preview-meta" });
+
+    const curPath = () => String(CURRENT_RULES[pathKey] || "");
+    const setPath = (v) => {
+      const clean = String(v || "").trim();
+      if (clean) CURRENT_RULES[pathKey] = clean; else delete CURRENT_RULES[pathKey];
+      renderWallpaperPreview(clean, box, meta);
+    };
+    const enableToggle = () => {
+      if (triSel.value !== "true") { triSel.value = "true"; triSel.dispatchEvent(new Event("change")); }
+    };
+    const fillOptions = () => {
+      const wps = STATE?.wallpapers || [];
+      const cur = curPath();
+      const known = !cur || wps.includes(cur);
+      wpSel.replaceChildren(
+        el("option", { value: "", text: t("wp_choose") }),
+        ...wps.map((w) => el("option", { value: w, text: w })),
+        el("option", { value: "__custom__", text: t("wp_other") }),
+      );
+      wpSel.value = known ? cur : "__custom__";
+      customInp.value = known ? "" : cur;
+      customInp.hidden = known;
+    };
+
+    wpSel.addEventListener("change", () => {
+      if (wpSel.value === "__custom__") { customInp.hidden = false; customInp.focus(); return; }
+      customInp.hidden = true;
+      setPath(wpSel.value);
+      if (wpSel.value) enableToggle();
+    });
+    customInp.addEventListener("change", () => setPath(customInp.value));
+
+    const handleFile = async (file) => {
+      if (!file) return;
+      meta.textContent = t("wp_uploading", { name: file.name });
+      try {
+        const res = await uploadWallpaperFile(file);
+        CURRENT_RULES[pathKey] = res.filename;
+        WP_PICKERS.forEach((p) => p.fillOptions());
+        setPath(res.filename);
+        enableToggle();
+        showToast(t("msg_wp_uploaded", { name: res.filename }));
+      } catch (err) {
+        meta.textContent = curPath();
+        showToast(err.message || String(err), true);
+      }
+    };
+    fileInp.addEventListener("change", () => { const f = fileInp.files?.[0]; fileInp.value = ""; handleFile(f); });
+    box.addEventListener("click", () => fileInp.click());
+    box.addEventListener("dragover", (ev) => { ev.preventDefault(); box.classList.add("is-dragover"); });
+    box.addEventListener("dragleave", () => box.classList.remove("is-dragover"));
+    box.addEventListener("drop", (ev) => {
+      ev.preventDefault();
+      box.classList.remove("is-dragover");
+      handleFile(ev.dataTransfer?.files?.[0]);
+    });
+
+    fillOptions();
+    renderWallpaperPreview(curPath(), box, meta);
+    WP_PICKERS.push({ fillOptions });
+
+    return el("div", { class: "wp-card" }, [
+      el("div", { class: "field" }, [el("label", { text: t(labelKey) }), triSel]),
+      el("div", { class: "field" }, [el("label", { text: t("wp_image") }), wpSel, customInp]),
+      el("div", { class: "wp-preview-wrap" }, [box, el("div", { class: "wp-preview-side" }, [meta, uploadBtn])]),
+    ]);
+  }
+
   function renderWallpaperSection(scope) {
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_wallpapers") })]);
-    const fields = [];
+    WP_PICKERS = [];
+    const cards = [];
     if (scope === "machine") {
-      fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_sddm") }), makeTriSelect("sddm_login_wallpaper")]));
-      const inp = makeTextField(t("fld_wp_sddm_file"), "sddm_login_wallpaper_path", "corp-login.jpg");
-      inp.querySelector("input").setAttribute("list", "wallpaper_datalist");
-      fields.push(inp);
+      cards.push(makeWallpaperPicker("fld_wp_sddm", "sddm_login_wallpaper", "sddm_login_wallpaper_path"));
     } else {
-      fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_desktop") }), makeTriSelect("desktop_wallpaper")]));
-      const inp = makeTextField(t("fld_wp_desktop_file"), "desktop_wallpaper_path", "corp-desktop.jpg");
-      inp.querySelector("input").setAttribute("list", "wallpaper_datalist");
-      fields.push(inp);
+      cards.push(makeWallpaperPicker("fld_wp_desktop", "desktop_wallpaper", "desktop_wallpaper_path"));
     }
-    fields.push(el("div", { class: "field" }, [el("label", { text: t("fld_wp_lock") }), makeTriSelect("lockscreen_wallpaper")]));
-    const lockInp = makeTextField(t("fld_wp_lock_file"), "lockscreen_wallpaper_path", "corp-lock.jpg");
-    lockInp.querySelector("input").setAttribute("list", "wallpaper_datalist");
-    fields.push(lockInp);
-
-    const fileInput = el("input", { type: "file", accept: ".jpg,.jpeg,.png,.webp", hidden: "true" });
-    fileInput.addEventListener("change", () => {
-      const f = fileInput.files?.[0];
-      if (!f) return;
-      const reader = new FileReader();
-      reader.onload = async () => {
-        const b64 = String(reader.result || "").split(",")[1] || "";
-        try {
-          const res = await runBackend(["upload_wallpaper"], JSON.stringify({ filename: f.name, data_b64: b64 }));
-          showToast(t("msg_uploaded", { name: res.filename }));
-          await refreshState();
-        } catch (err) { showToast(err.message, true); }
-      };
-      reader.readAsDataURL(f);
-    });
-    const uploadLabel = el("label", { class: "btn sm" }, [t("wp_upload"), fileInput]);
-
-    sec.append(el("div", { class: "toolbar" }, fields), uploadLabel);
+    cards.push(makeWallpaperPicker("fld_wp_lock", "lockscreen_wallpaper", "lockscreen_wallpaper_path"));
+    sec.append(el("div", { class: "wp-grid" }, cards));
     return sec;
   }
 
@@ -527,10 +619,6 @@
   }
 
   function renderAll() {
-    const dl = $("wallpaper_datalist");
-    dl.innerHTML = "";
-    (STATE?.wallpapers || []).forEach((w) => dl.appendChild(el("option", { value: w })));
-
     const current = (STATE?.gpos || []).find((g) => g.id === CURRENT_GPO_ID) || (STATE?.gpos || [])[0] || null;
     if (current && current.id !== CURRENT_GPO_ID) {
       CURRENT_GPO_ID = current.id;

@@ -75,3 +75,14 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 }
 .toast.show { opacity: 1; }
 .toast.err { background: var(--danger); }
+/* Wallpaper picker: library select + live preview + drag & drop upload */
+.wp-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.wp-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: #10161e; display: flex; flex-direction: column; gap: 8px; }
+.wp-card .field { flex: 0 0 auto; }
+.wp-custom { margin-top: 4px; }
+.wp-preview-wrap { display: flex; align-items: center; gap: 10px; }
+.wp-preview-side { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.wp-preview-box { width: 192px; height: 108px; flex-shrink: 0; border: 1px dashed var(--border); border-radius: 6px; background: var(--bg); overflow: hidden; display: flex; align-items: center; justify-content: center; text-align: center; padding: 4px; font-size: 12px; color: var(--muted); cursor: pointer; transition: border-color .15s, background .15s; }
+.wp-preview-box.is-dragover { border: 2px solid var(--primary); background: rgba(47,129,247,.14); color: var(--text); }
+.wp-preview-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.wp-preview-meta { font-size: 12px; color: var(--muted); word-break: break-all; }

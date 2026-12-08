@@ -573,6 +573,22 @@ def remove_link(link_id: str) -> None:
     print(json.dumps({"ok": True}))
 
 
+def wallpaper_data(name: str) -> dict:
+    """Return a wallpaper from WALLPAPER_DIR as base64 for the Cockpit preview (library files only)."""
+    raw = str(name or "").strip()
+    if not raw or os.path.basename(raw) != raw or raw not in discover_wallpapers():
+        return {"ok": False, "error": "Unknown wallpaper."}
+    path = os.path.join(WALLPAPER_DIR, raw)
+    size = os.path.getsize(path)
+    if size > MAX_WALLPAPER_BYTES:
+        return {"ok": False, "error": "Image exceeds 12 MB limit."}
+    with open(path, "rb") as fh:
+        blob = fh.read()
+    ext = os.path.splitext(raw)[1].lower()
+    mime = {".png": "image/png", ".webp": "image/webp"}.get(ext, "image/jpeg")
+    return {"ok": True, "filename": raw, "mime": mime, "size": size, "data_b64": base64.b64encode(blob).decode("ascii")}
+
+
 def upload_wallpaper() -> None:
     try:
         data = json.loads(sys.stdin.read() or "{}")
@@ -680,5 +696,7 @@ if __name__ == "__main__":
         print(json.dumps({"ok": True}))
     elif cmd == "upload_wallpaper":
         upload_wallpaper()
+    elif cmd == "read_wallpaper":
+        print(json.dumps(wallpaper_data(sys.argv[2] if len(sys.argv) > 2 else "")))
     else:
         print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))

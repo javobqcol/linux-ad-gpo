@@ -74,6 +74,25 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertEqual(fp[0], {"id": "org.libreoffice.LibreOffice", "state": "install"})
         self.assertEqual(fp[1], {"id": "org.gimp.GIMP", "state": "absent"})
 
+    def test_plasma_gpo_wallpaper_preview_is_library_only(self) -> None:
+        mod = _load_module("plasma_gpo_backend_wp", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        with tempfile.TemporaryDirectory() as td:
+            wp_dir = Path(td) / "wallpapers"
+            wp_dir.mkdir()
+            (wp_dir / "corp.png").write_bytes(b"\x89PNG\r\n\x1a\nfake")
+            (wp_dir / "notes.txt").write_text("not an image", encoding="utf-8")
+            (Path(td) / "secret.jpg").write_bytes(b"\xff\xd8\xffsecret")
+            mod.WALLPAPER_DIR = str(wp_dir)
+
+            ok = mod.wallpaper_data("corp.png")
+            self.assertTrue(ok["ok"])
+            self.assertEqual(ok["mime"], "image/png")
+            self.assertEqual(ok["size"], 12)
+            self.assertTrue(ok["data_b64"])
+
+            for bad in ("", "notes.txt", "../secret.jpg", "missing.jpg", "/etc/passwd"):
+                self.assertFalse(mod.wallpaper_data(bad)["ok"], bad)
+
     def test_token_ctl_cli_lifecycle(self) -> None:
         script = REPO_ROOT / "server" / "scripts" / "token-ctl.sh"
         with tempfile.TemporaryDirectory() as td:
