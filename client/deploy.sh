@@ -148,8 +148,8 @@ build_task_script() {
                 base)    payload_base_sddm ;;
                 agent)   payload_gpo_agent ;;
                 upgrade) echo 'gpo_pkg_upgrade' ;;
-                reboot)  echo 'echo "Rebooting workstation..."; nohup bash -c "sleep 2; systemctl reboot" >/dev/null 2>&1 &' ;;
-                poweroff) echo 'echo "Powering off workstation..."; nohup bash -c "sleep 2; systemctl poweroff" >/dev/null 2>&1 &' ;;
+                reboot)  echo 'echo "Rebooting workstation..."; if command -v systemd-run >/dev/null 2>&1; then systemd-run --no-block --on-active=2s systemctl reboot >/dev/null 2>&1; else nohup bash -c "sleep 2; systemctl reboot" >/dev/null 2>&1 & fi' ;;
+                poweroff) echo 'echo "Powering off workstation..."; if command -v systemd-run >/dev/null 2>&1; then systemd-run --no-block --on-active=2s systemctl poweroff >/dev/null 2>&1; else nohup bash -c "sleep 2; systemctl poweroff" >/dev/null 2>&1 & fi' ;;
                 *)
                     echo "Unknown task: $t" >&2
                     exit 1

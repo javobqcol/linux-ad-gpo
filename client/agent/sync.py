@@ -56,7 +56,7 @@ def detect_active_session() -> tuple[str, int]:
             uid = int(uid_s)
         except Exception:
             continue
-        if not u or u == "sddm" or uid < 1000:
+        if not u or u in ("sddm", "plasmalogin") or uid < 1000:
             continue
         if not fallback_u:
             fallback_u, fallback_uid = u, uid
@@ -71,7 +71,7 @@ def run_pam_mode(config: AgentConfig) -> int:
     if os.environ.get("PAM_TYPE", "open_session") != "open_session":
         return 0
     user = (os.environ.get("PAM_USER") or "").strip()
-    if not user or user in ("root", "sddm"):
+    if not user or user in ("root", "sddm", "plasmalogin"):
         return 0
     try:
         pw = pwd.getpwnam(user)

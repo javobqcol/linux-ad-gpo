@@ -19,7 +19,7 @@
 | **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified live 4/4 distros + 26/26 tests) |
 | **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | Pending |
 | **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | Pending |
-| **Hito 6** | Optional extras: `dc02` Secondary DC HA, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache | Pending |
+| **Hito 6** | Optional extras: `dc02` Secondary DC HA & Multi-DC failover (`DC_SERVERS` + SYSVOL sync), GRUB timeout/branding GPO, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache, optional GNOME `dconf` backend | Pending |
 
 ---
 

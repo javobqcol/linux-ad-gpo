@@ -202,18 +202,19 @@ polkit.addRule(function(action, subject) {
 EOF_POLKIT
 chmod 0644 /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules
 
-# 8. Fast PAM login hook (applies Kiosk & guards before Plasma 6 starts)
+# 8. Fast PAM login hook (applies Kiosk & guards before Plasma 6 starts; supports SDDM & plasmalogin)
 cat > /etc/pam.d/linux-ad-gpo << 'EOF_PAM_GPO'
 session optional pam_exec.so quiet /usr/local/bin/linux-ad-gpo-sync --pam
 EOF_PAM_GPO
 
-if [ ! -f /etc/pam.d/sddm ] && [ -f /usr/lib/pam.d/sddm ]; then
-    # openSUSE stateless PAM layout
-    cp /usr/lib/pam.d/sddm /etc/pam.d/sddm
-fi
-if [ -f /etc/pam.d/sddm ] && ! grep -q "linux-ad-gpo" /etc/pam.d/sddm; then
-    printf '\nsession optional pam_exec.so quiet /usr/local/bin/linux-ad-gpo-sync --pam\n' >> /etc/pam.d/sddm
-fi
+for _dm_pam in sddm plasmalogin; do
+    if [ ! -f "/etc/pam.d/${_dm_pam}" ] && [ -f "/usr/lib/pam.d/${_dm_pam}" ]; then
+        cp "/usr/lib/pam.d/${_dm_pam}" "/etc/pam.d/${_dm_pam}"
+    fi
+    if [ -f "/etc/pam.d/${_dm_pam}" ] && ! grep -q "linux-ad-gpo" "/etc/pam.d/${_dm_pam}"; then
+        printf '\nsession optional pam_exec.so quiet /usr/local/bin/linux-ad-gpo-sync --pam\n' >> "/etc/pam.d/${_dm_pam}"
+    fi
+done
 
 # 9. Autostart logon script runner (runs /run/linux-ad-gpo/xdg/$USER/logon-scripts/*)
 cat > /usr/local/bin/linux-ad-gpo-logon-runner << 'EOF_LOGON'

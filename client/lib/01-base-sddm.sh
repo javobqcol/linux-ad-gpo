@@ -393,7 +393,15 @@ Rectangle {
 }
 EOF_QML
 
-cat > /etc/sddm.conf.d/10-linux-ad-gpo.conf << 'EOF_SDDM'
+rm -f /etc/sddm.conf.d/10-linux-ad-gpo.conf
+cat > /etc/sddm.conf.d/zz-linux-ad-gpo.conf << 'EOF_SDDM'
+[General]
+InputMethod=
+
+[Autologin]
+User=
+Session=
+
 [Theme]
 Current=linux-ad-gpo
 
@@ -401,6 +409,11 @@ Current=linux-ad-gpo
 HideUsers=root
 RememberLastUser=false
 EOF_SDDM
+
+# Disable openSUSE YaST autologin if present in /etc/sysconfig/displaymanager
+if [ -f /etc/sysconfig/displaymanager ]; then
+    sed -i -E 's/^DISPLAYMANAGER_AUTOLOGIN=.*/DISPLAYMANAGER_AUTOLOGIN=""/' /etc/sysconfig/displaymanager
+fi
 
 # Prefer Plasma Wayland session if installed
 if [ -f /usr/share/wayland-sessions/plasma.desktop ]; then
@@ -410,7 +423,11 @@ Session=/usr/share/wayland-sessions/plasma.desktop
 EOF_SSTATE
 fi
 
-systemctl enable sddm.service >/dev/null 2>&1 || true
+# Switch display-manager.service cleanly to SDDM (handles Plasma 6.6+ plasmalogin.service on Arch/Fedora)
+if systemctl list-unit-files plasmalogin.service >/dev/null 2>&1; then
+    systemctl disable plasmalogin.service >/dev/null 2>&1 || true
+fi
+systemctl enable --force sddm.service >/dev/null 2>&1 || true
 gpo_selinux_relabel /usr/share/sddm/themes/linux-ad-gpo /etc/sddm.conf.d /usr/local/bin/linux-ad-gpo-enable-wol
 
 echo "[$_GPO_H] ✔ Workstation baseline & SDDM theme configured."
