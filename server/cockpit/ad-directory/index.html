@@ -1,0 +1,282 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Active Directory — linux-ad-gpo</title>
+  <script src="../base1/cockpit.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 data-i18n="title">Active Directory</h1>
+      <span id="domain_badge" class="badge" data-i18n="loading">Loading...</span>
+      <span id="samba_badge" class="badge">Samba AD</span>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" aria-label="Language">
+        <button id="lang_en" type="button" data-lang="en">EN</button>
+        <button id="lang_es" type="button" data-lang="es">ES</button>
+      </div>
+      <button id="btn_policy" class="btn sm" type="button" data-i18n="btn_policy">Password Policy</button>
+      <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
+    </div>
+  </header>
+
+  <section id="admin_banner" class="admin-notice is-hidden">
+    <p><strong data-i18n="admin_required_title">Administrative access required:</strong> <span data-i18n="admin_required_body">Click "Turn on administrative access" in the top Cockpit bar.</span></p>
+    <button id="btn_retry_admin" class="btn primary sm" type="button" data-i18n="btn_retry">Retry</button>
+  </section>
+
+  <main id="main_content" class="layout is-hidden">
+    <div id="policy_bar" class="policy-bar"></div>
+
+    <nav class="tabs" role="tablist">
+      <button class="tab active" data-tab="users" type="button"><span data-i18n="tab_users">Users</span> <span id="cnt_users" class="tab-cnt">0</span></button>
+      <button class="tab" data-tab="bulk" type="button"><span data-i18n="tab_bulk">Bulk Import</span></button>
+      <button class="tab" data-tab="groups" type="button"><span data-i18n="tab_groups">Groups</span> <span id="cnt_groups" class="tab-cnt">0</span></button>
+      <button class="tab" data-tab="ous" type="button"><span data-i18n="tab_ous">OUs</span> <span id="cnt_ous" class="tab-cnt">0</span></button>
+      <button class="tab" data-tab="computers" type="button"><span data-i18n="tab_computers">Computers</span> <span id="cnt_computers" class="tab-cnt">0</span></button>
+    </nav>
+
+    <!-- TAB 1: USERS -->
+    <section id="tab_users" class="tab-panel active">
+      <div class="card">
+        <div class="toolbar">
+          <input id="u_search" type="search" data-i18n-ph="search_users_ph" placeholder="Search user, name, or workstation...">
+          <select id="u_filter_ou"><option value="" data-i18n="all_ous">All OUs</option></select>
+          <select id="u_filter_group"><option value="" data-i18n="all_groups">All groups</option></select>
+          <select id="u_filter_status">
+            <option value="" data-i18n="all_statuses">All statuses</option>
+            <option value="enabled" data-i18n="status_enabled">Enabled only</option>
+            <option value="disabled" data-i18n="status_disabled">Disabled only</option>
+            <option value="restricted" data-i18n="status_restricted">With workstation restriction</option>
+            <option value="unrestricted" data-i18n="status_unrestricted">Any workstation</option>
+          </select>
+          <button id="btn_new_user" class="btn primary" type="button" data-i18n="btn_new_user">+ New User</button>
+        </div>
+
+        <div id="batch_bar" class="batch-bar is-hidden">
+          <span id="batch_count" class="batch-label">0 selected</span>
+          <div class="row-actions">
+            <button class="btn sm" data-batch="move_ou" type="button" data-i18n="batch_move_ou">Move OU</button>
+            <button class="btn sm" data-batch="add_group" type="button" data-i18n="batch_add_group">+Group</button>
+            <button class="btn sm" data-batch="remove_group" type="button" data-i18n="batch_remove_group">-Group</button>
+            <button class="btn sm" data-batch="set_workstations" type="button" data-i18n="batch_workstations">Workstations</button>
+            <button class="btn sm" data-batch="reset_password" type="button" data-i18n="batch_reset_pw">Password</button>
+            <button class="btn sm" data-batch="enable" type="button" data-i18n="batch_enable">Enable</button>
+            <button class="btn sm" data-batch="disable" type="button" data-i18n="batch_disable">Disable</button>
+            <button class="btn sm danger" data-batch="delete" type="button" data-i18n="batch_delete">Delete</button>
+            <button id="btn_clear_sel" class="btn sm" type="button">✕</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th class="col-chk"><input id="u_check_all" type="checkbox"></th>
+                <th data-i18n="col_user_name">User / Display Name</th>
+                <th data-i18n="col_ou">OU</th>
+                <th data-i18n="col_groups">Groups</th>
+                <th data-i18n="col_workstations">Allowed Workstations</th>
+                <th data-i18n="col_status">Status</th>
+                <th data-i18n="col_actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="users_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 2: BULK IMPORT -->
+    <section id="tab_bulk" class="tab-panel">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h2 data-i18n="bulk_title">Batch Creation &amp; Update (CSV / Spreadsheet)</h2>
+            <p class="hint" data-i18n="bulk_hint">Upload a .csv file or paste rows from Excel/Calc.</p>
+          </div>
+          <div class="row-actions">
+            <button id="btn_dl_template" class="btn sm" type="button" data-i18n="btn_dl_template">Download CSV Template</button>
+            <label class="btn sm primary">
+              <span data-i18n="btn_load_csv">Load CSV File</span>
+              <input id="bulk_file" type="file" accept=".csv,.txt,text/csv,text/plain" hidden>
+            </label>
+          </div>
+        </div>
+
+        <textarea id="bulk_text" rows="7" placeholder="username;given_name;surname;password;ou;groups;workstations
+j.doe;Jane;Doe;Corp2026*;OU=Users;Engineering;WKST-01
+m.smith;Mark;Smith;;OU=Users;Engineering;WKST-02"></textarea>
+        <p class="hint" data-i18n="bulk_tip">Tip: leave username empty to auto-generate.</p>
+
+        <div class="form-row">
+          <label><span data-i18n="bulk_default_ou">Default OU</span>
+            <select id="bulk_default_ou"><option value="">CN=Users</option></select>
+          </label>
+          <label><span data-i18n="bulk_default_group">Default group (optional)</span>
+            <select id="bulk_default_group"><option value="" data-i18n="bulk_none">None</option></select>
+          </label>
+          <label><span data-i18n="bulk_pw_mode">Password mode</span>
+            <select id="bulk_pw_mode">
+              <option value="csv_or_common" data-i18n="bulk_pw_csv">From CSV (fallback: common or random)</option>
+              <option value="common" data-i18n="bulk_pw_common">Use common password for all</option>
+              <option value="random" data-i18n="bulk_pw_random">Generate random password per user</option>
+            </select>
+          </label>
+          <label><span data-i18n="bulk_common_pw">Common password (optional)</span>
+            <input id="bulk_common_pw" type="text" placeholder="e.g. Welcome2026!">
+          </label>
+          <label><span data-i18n="bulk_existing">If user already exists</span>
+            <select id="bulk_existing_mode">
+              <option value="skip" data-i18n="bulk_skip">Skip (do not modify)</option>
+              <option value="update" data-i18n="bulk_update">Update OU, groups, and workstations</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="checks-row">
+          <label class="chk-inline"><input id="bulk_auto_create" type="checkbox" checked> <span data-i18n="bulk_auto_create">Auto-create missing OUs and groups</span></label>
+          <label class="chk-inline"><input id="bulk_no_expiry" type="checkbox" checked> <span data-i18n="bulk_no_expiry">Password never expires</span></label>
+          <label class="chk-inline"><input id="bulk_must_change" type="checkbox"> <span data-i18n="bulk_must_change">Require password change at next logon</span></label>
+        </div>
+
+        <div class="actions-bar">
+          <button id="btn_bulk_preview" class="btn primary" type="button" data-i18n="btn_preview">Preview &amp; Validate</button>
+          <button id="btn_bulk_run" class="btn success" type="button" disabled data-i18n="btn_run_bulk">Run Import</button>
+          <button id="btn_bulk_dl_creds" class="btn is-hidden" type="button" data-i18n="btn_dl_creds">Download Created Credentials (.csv)</button>
+        </div>
+
+        <div id="bulk_summary" class="bulk-summary is-hidden"></div>
+        <div id="bulk_preview_wrap" class="table-wrap is-hidden">
+          <table>
+            <thead>
+              <tr>
+                <th>#</th><th>Status</th><th>Username</th><th>Display Name</th><th>OU</th><th>Groups</th><th>Workstations</th><th>Details</th>
+              </tr>
+            </thead>
+            <tbody id="bulk_preview_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 3: GROUPS -->
+    <section id="tab_groups" class="tab-panel">
+      <div class="card">
+        <div class="card-head-row">
+          <h2 data-i18n="groups_title">Active Directory Groups</h2>
+          <label class="chk-inline"><input id="g_show_system" type="checkbox"> <span data-i18n="show_system_groups">Show built-in system groups</span></label>
+        </div>
+        <div class="form-row">
+          <label><span data-i18n="new_group_name">New group name</span>
+            <input id="g_new_name" type="text" placeholder="e.g. Engineering">
+          </label>
+          <label><span data-i18n="target_ou">Target OU</span>
+            <select id="g_new_ou"></select>
+          </label>
+          <label><span data-i18n="desc_opt">Description (optional)</span>
+            <input id="g_new_desc" type="text">
+          </label>
+          <div class="form-btn-col">
+            <button id="btn_create_group" class="btn primary" type="button" data-i18n="btn_create_group">+ Create Group</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_group">Group</th>
+                <th data-i18n="col_ou">OU</th>
+                <th data-i18n="col_desc">Description</th>
+                <th data-i18n="col_members">Members</th>
+                <th data-i18n="col_actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="groups_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 4: OUs -->
+    <section id="tab_ous" class="tab-panel">
+      <div class="card">
+        <h2 data-i18n="ous_title">Organizational Units (OUs)</h2>
+        <div class="form-row">
+          <label><span data-i18n="new_ou_name">New OU name</span>
+            <input id="ou_new_name" type="text" placeholder="e.g. Floor2">
+          </label>
+          <label><span data-i18n="parent_ou">Parent OU</span>
+            <select id="ou_new_parent"><option value="" data-i18n="domain_root">Domain Root</option></select>
+          </label>
+          <label><span data-i18n="desc_opt">Description (optional)</span>
+            <input id="ou_new_desc" type="text">
+          </label>
+          <div class="form-btn-col">
+            <button id="btn_create_ou" class="btn primary" type="button" data-i18n="btn_create_ou">+ Create OU</button>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_ou">OU</th>
+                <th data-i18n="col_rel_dn">Relative DN</th>
+                <th data-i18n="col_objects">Objects</th>
+                <th data-i18n="col_desc">Description</th>
+                <th data-i18n="col_actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="ous_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 5: COMPUTERS -->
+    <section id="tab_computers" class="tab-panel">
+      <div class="card">
+        <div class="card-head-row">
+          <div>
+            <h2 data-i18n="computers_title">Domain-Joined Computers</h2>
+            <p class="hint" data-i18n="computers_hint">Move computers into OUs to apply Linux GPOs.</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th data-i18n="col_computer">Computer</th>
+                <th data-i18n="col_dns">DNS Name</th>
+                <th data-i18n="col_ou">OU</th>
+                <th data-i18n="col_os">OS</th>
+                <th data-i18n="col_status">Status</th>
+                <th data-i18n="col_actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="computers_tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <div id="modal_backdrop" class="modal-backdrop is-hidden">
+    <div class="modal-box" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3 id="modal_title">Action</h3>
+        <button id="modal_close" class="btn sm" type="button">✕</button>
+      </div>
+      <div id="modal_body" class="modal-body"></div>
+      <div id="modal_foot" class="modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

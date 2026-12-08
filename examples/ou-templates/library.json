@@ -1,0 +1,35 @@
+{
+  "profile": "library",
+  "description": "Public library kiosk workstation OU/GPO template",
+  "ous": [
+    {"rel_dn": "OU=PublicKiosks,OU=Workstations", "description": "Public Access Terminals"},
+    {"rel_dn": "OU=Librarians,OU=Users", "description": "Library Staff"},
+    {"rel_dn": "OU=Patrons,OU=Users", "description": "Public Patron Accounts"}
+  ],
+  "groups": [
+    {"name": "Library-Staff", "ou_rel": "OU=Groups", "description": "Library Staff"},
+    {"name": "Public-Patrons", "ou_rel": "OU=Groups", "description": "Public Terminal Users"}
+  ],
+  "demo_users": [
+    {"username": "librarian.demo", "password": "DemoUser2026!", "given_name": "Elena", "surname": "Cruz", "ou_rel": "OU=Librarians,OU=Users", "groups": ["Library-Staff"], "description": "Demo Librarian"},
+    {"username": "patron01", "password": "DemoUser2026!", "given_name": "Public", "surname": "Patron", "ou_rel": "OU=Patrons,OU=Users", "groups": ["Public-Patrons"], "description": "Demo Patron"}
+  ],
+  "demo_gpos": [
+    {
+      "id": "demo-library-kiosk",
+      "name": "Demo - Library Public Kiosk (User)",
+      "scope": "user",
+      "rules": {
+        "kiosk_unlocked_desktop": true,
+        "disable_discover": true,
+        "block_systemsettings": true,
+        "block_terminal_apps": true,
+        "clean_downloads_on_login": true,
+        "safe_search": true
+      }
+    }
+  ],
+  "demo_links": [
+    {"target_type": "ou", "target_id": "ou=patrons,ou=users", "target_label": "OU=Patrons,OU=Users", "gpo_id": "demo-library-kiosk"}
+  ]
+}

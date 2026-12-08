@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "requires": {
+    "cockpit": "215"
+  },
+  "menu": {
+    "index": {
+      "label": "Linux GPO Policies",
+      "order": 41
+    }
+  }
+}

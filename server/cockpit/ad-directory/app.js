@@ -1,0 +1,741 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+(() => {
+  "use strict";
+
+  const BACKEND = "/usr/share/cockpit/ad-directory/backend.py";
+  let STATE = null;
+  let I18N = {};
+  let LANG = localStorage.getItem("linux_ad_gpo_lang") || "en";
+  const SELECTED_USERS = new Set();
+  let LAST_BULK_CREDS = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  function t(key, vars = {}) {
+    let s = I18N[key] || key;
+    for (const [k, v] of Object.entries(vars)) {
+      s = s.replace(`{${k}}`, String(v));
+    }
+    return s;
+  }
+
+  async function loadLang(lang) {
+    LANG = lang === "es" ? "es" : "en";
+    localStorage.setItem("linux_ad_gpo_lang", LANG);
+    document.documentElement.lang = LANG;
+    try {
+      const resp = await fetch(`i18n/${LANG}.json`, { cache: "no-cache" });
+      if (resp.ok) I18N = await resp.json();
+    } catch (_) {
+      I18N = {};
+    }
+    document.querySelectorAll("[data-i18n]").forEach((el) => {
+      el.textContent = t(el.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
+      el.placeholder = t(el.dataset.i18nPh);
+    });
+    $("lang_en").classList.toggle("active", LANG === "en");
+    $("lang_es").classList.toggle("active", LANG === "es");
+    if (STATE) renderAll();
+  }
+
+  function showToast(msg, isErr = false) {
+    const el = $("toast");
+    el.textContent = msg;
+    el.className = `toast show${isErr ? " err" : ""}`;
+    clearTimeout(showToast._tmr);
+    showToast._tmr = setTimeout(() => { el.className = "toast"; }, 3600);
+  }
+
+  function callBackend(action, payload = null) {
+    return new Promise((resolve, reject) => {
+      const proc = cockpit.spawn(["python3", BACKEND, action], { superuser: "require", err: "message" });
+      if (payload !== null) {
+        proc.input(JSON.stringify(payload));
+      }
+      proc.done((stdout) => {
+        try {
+          const data = JSON.parse(stdout || "{}");
+          if (data.ok === false) {
+            reject(new Error(data.error || "Operation failed"));
+          } else {
+            resolve(data);
+          }
+        } catch (err) {
+          reject(new Error(`Invalid backend JSON: ${err.message}`));
+        }
+      }).fail((err) => {
+        reject(new Error(err.message || String(err)));
+      });
+    });
+  }
+
+  function closeModal() {
+    $("modal_backdrop").classList.add("is-hidden");
+    $("modal_body").innerHTML = "";
+    $("modal_foot").innerHTML = "";
+  }
+
+  function openModal(title, bodyEl, buttons) {
+    $("modal_title").textContent = title;
+    const body = $("modal_body");
+    const foot = $("modal_foot");
+    body.innerHTML = "";
+    foot.innerHTML = "";
+    body.appendChild(bodyEl);
+    buttons.forEach((b) => {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = `btn ${b.cls || ""}`.trim();
+      btn.textContent = b.label;
+      btn.addEventListener("click", b.onClick);
+      foot.appendChild(btn);
+    });
+    $("modal_backdrop").classList.remove("is-hidden");
+  }
+
+  function el(tag, attrs = {}, children = []) {
+    const node = document.createElement(tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      if (k === "class") node.className = v;
+      else if (k === "text") node.textContent = v;
+      else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
+      else node.setAttribute(k, v);
+    }
+    children.forEach((c) => {
+      if (typeof c === "string") node.appendChild(document.createTextNode(c));
+      else if (c) node.appendChild(c);
+    });
+    return node;
+  }
+
+  function populateSelect(sel, options, firstLabel = null, keepValue = true) {
+    const prev = keepValue ? sel.value : "";
+    sel.innerHTML = "";
+    if (firstLabel !== null) {
+      sel.appendChild(el("option", { value: "", text: firstLabel }));
+    }
+    options.forEach((o) => {
+      sel.appendChild(el("option", { value: o.value, text: o.label }));
+    });
+    if (keepValue && prev) sel.value = prev;
+  }
+
+  function ouOptions(includeRoot = false) {
+    const list = (STATE?.ous || []).filter((o) => !o.protected).map((o) => ({
+      value: o.rel_dn,
+      label: `${"— ".repeat(o.depth || 0)}${o.rel_dn}`,
+    }));
+    if (includeRoot) list.unshift({ value: "", label: t("domain_root") });
+    return list;
+  }
+
+  function groupOptions() {
+    return (STATE?.groups || []).filter((g) => !g.is_system).map((g) => ({ value: g.name, label: g.name }));
+  }
+
+  function updateBatchBar() {
+    const bar = $("batch_bar");
+    if (SELECTED_USERS.size === 0) {
+      bar.classList.add("is-hidden");
+    } else {
+      bar.classList.remove("is-hidden");
+      $("batch_count").textContent = t("selected_count", { n: SELECTED_USERS.size });
+    }
+  }
+
+  function renderPolicyBar() {
+    const p = STATE.password_policy || {};
+    const profKey = p.profile === "strict" ? "policy_strict" : (p.profile === "relaxed" ? "policy_relaxed" : "policy_custom");
+    $("policy_bar").textContent = t("policy_summary", {
+      profile: t(profKey),
+      min: p.min_length ?? "-",
+      cx: p.complexity ?? "-",
+      age: p.max_pwd_age ?? "-",
+      lock: p.lockout_threshold ?? "-",
+    });
+  }
+
+  function renderUsers() {
+    const q = ($("u_search").value || "").trim().toLowerCase();
+    const fOu = $("u_filter_ou").value;
+    const fGrp = $("u_filter_group").value;
+    const fSt = $("u_filter_status").value;
+
+    const filtered = (STATE.users || []).filter((u) => {
+      if (fOu && u.ou_rel !== fOu) return false;
+      if (fGrp && !(u.groups || []).includes(fGrp)) return false;
+      if (fSt === "enabled" && !u.enabled) return false;
+      if (fSt === "disabled" && u.enabled) return false;
+      if (fSt === "restricted" && !(u.workstations || []).length) return false;
+      if (fSt === "unrestricted" && (u.workstations || []).length) return false;
+      if (q) {
+        const hay = `${u.username} ${u.display_name} ${u.ou_rel} ${(u.workstations || []).join(" ")} ${(u.groups || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+
+    const tbody = $("users_tbody");
+    tbody.innerHTML = "";
+    if (!filtered.length) {
+      tbody.appendChild(el("tr", {}, [el("td", { colspan: "7", class: "empty", text: "-" })]));
+      return;
+    }
+
+    filtered.forEach((u) => {
+      const chk = el("input", { type: "checkbox" });
+      chk.checked = SELECTED_USERS.has(u.username);
+      chk.disabled = u.protected;
+      chk.addEventListener("change", () => {
+        if (chk.checked) SELECTED_USERS.add(u.username);
+        else SELECTED_USERS.delete(u.username);
+        updateBatchBar();
+      });
+
+      const grpWrap = el("div", {}, (u.groups || []).map((g) => el("span", { class: "pill", text: g })));
+      const wsText = (u.workstations || []).length ? u.workstations.join(", ") : t("any_pc");
+      const stBadge = el("span", { class: `badge ${u.enabled ? "ok" : "err"}`, text: u.enabled ? t("enabled") : t("disabled") });
+
+      const actions = el("div", { class: "row-actions" }, [
+        el("button", { class: "btn sm", type: "button", text: t("btn_edit"), onclick: () => openUserModal(u) }),
+        el("button", { class: "btn sm", type: "button", text: t("btn_password"), onclick: () => openResetPwModal(u.username) }),
+      ]);
+      if (!u.protected) {
+        actions.appendChild(el("button", {
+          class: "btn sm", type: "button", text: u.enabled ? t("batch_disable") : t("batch_enable"),
+          onclick: async () => {
+            try {
+              const res = await callBackend("set-enabled", { username: u.username, enabled: !u.enabled });
+              showToast(res.message);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+        actions.appendChild(el("button", {
+          class: "btn sm danger", type: "button", text: t("btn_delete"),
+          onclick: async () => {
+            if (!window.confirm(`Delete '${u.username}'?`)) return;
+            try {
+              const res = await callBackend("delete-user", { username: u.username });
+              showToast(res.message);
+              SELECTED_USERS.delete(u.username);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      }
+
+      tbody.appendChild(el("tr", {}, [
+        el("td", {}, [chk]),
+        el("td", {}, [el("strong", { text: u.username }), el("div", { class: "hint", text: u.display_name })]),
+        el("td", { text: u.ou_rel }),
+        el("td", {}, [grpWrap]),
+        el("td", { text: wsText }),
+        el("td", {}, [stBadge]),
+        el("td", {}, [actions]),
+      ]));
+    });
+    updateBatchBar();
+  }
+
+  function renderGroups() {
+    const showSys = $("g_show_system").checked;
+    const list = (STATE.groups || []).filter((g) => showSys || !g.is_system);
+    const tbody = $("groups_tbody");
+    tbody.innerHTML = "";
+    list.forEach((g) => {
+      const actions = el("div", { class: "row-actions" }, [
+        el("button", { class: "btn sm", type: "button", text: t("btn_members"), onclick: () => openGroupMembersModal(g) }),
+      ]);
+      if (!g.protected) {
+        actions.appendChild(el("button", {
+          class: "btn sm danger", type: "button", text: t("btn_delete"),
+          onclick: async () => {
+            if (!window.confirm(`Delete group '${g.name}'?`)) return;
+            try {
+              const res = await callBackend("delete-group", { name: g.name });
+              showToast(res.message);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      }
+      tbody.appendChild(el("tr", {}, [
+        el("td", {}, [el("strong", { text: g.name })]),
+        el("td", { text: g.ou_rel }),
+        el("td", { text: g.description || "-" }),
+        el("td", { text: `${g.member_count} (${(g.members || []).slice(0, 5).join(", ")}${g.member_count > 5 ? "…" : ""})` }),
+        el("td", {}, [actions]),
+      ]));
+    });
+  }
+
+  function renderOUs() {
+    const tbody = $("ous_tbody");
+    tbody.innerHTML = "";
+    (STATE.ous || []).forEach((o) => {
+      const actions = el("div", { class: "row-actions" });
+      if (!o.protected) {
+        actions.appendChild(el("button", {
+          class: "btn sm danger", type: "button", text: t("btn_delete"),
+          onclick: async () => {
+            if (!window.confirm(`Delete OU '${o.rel_dn}'?`)) return;
+            try {
+              const res = await callBackend("delete-ou", { ou_rel: o.rel_dn, force: false });
+              showToast(res.message);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      } else {
+        actions.appendChild(el("span", { class: "badge", text: t("protected") }));
+      }
+      tbody.appendChild(el("tr", {}, [
+        el("td", { text: `${"— ".repeat(o.depth || 0)}${o.name}` }),
+        el("td", {}, [el("code", { text: o.rel_dn })]),
+        el("td", { text: String(o.object_count || 0) }),
+        el("td", { text: o.description || "-" }),
+        el("td", {}, [actions]),
+      ]));
+    });
+  }
+
+  function renderComputers() {
+    const tbody = $("computers_tbody");
+    tbody.innerHTML = "";
+    (STATE.computers || []).forEach((c) => {
+      const actions = el("div", { class: "row-actions" });
+      if (!c.is_dc) {
+        actions.appendChild(el("button", { class: "btn sm", type: "button", text: t("btn_move"), onclick: () => openMoveComputerModal(c) }));
+        actions.appendChild(el("button", {
+          class: "btn sm danger", type: "button", text: t("btn_delete"),
+          onclick: async () => {
+            if (!window.confirm(`Delete computer '${c.name}'?`)) return;
+            try {
+              const res = await callBackend("delete-computer", { name: c.name });
+              showToast(res.message);
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }));
+      } else {
+        actions.appendChild(el("span", { class: "badge ok", text: "DC" }));
+      }
+      tbody.appendChild(el("tr", {}, [
+        el("td", {}, [el("strong", { text: c.name })]),
+        el("td", { text: c.dns_host || "-" }),
+        el("td", { text: c.ou_rel }),
+        el("td", { text: c.os || "-" }),
+        el("td", {}, [el("span", { class: `badge ${c.enabled ? "ok" : "err"}`, text: c.enabled ? t("enabled") : t("disabled") })]),
+        el("td", {}, [actions]),
+      ]));
+    });
+  }
+
+  function renderAll() {
+    $("domain_badge").textContent = STATE.domain || "-";
+    const sb = $("samba_badge");
+    sb.textContent = STATE.samba_active ? "Samba AD: Active" : "Samba AD: Inactive";
+    sb.className = `badge ${STATE.samba_active ? "ok" : "err"}`;
+
+    $("cnt_users").textContent = String((STATE.users || []).length);
+    $("cnt_groups").textContent = String((STATE.groups || []).filter((g) => !g.is_system).length);
+    $("cnt_ous").textContent = String((STATE.ous || []).length);
+    $("cnt_computers").textContent = String((STATE.computers || []).length);
+
+    populateSelect($("u_filter_ou"), ouOptions(false), t("all_ous"));
+    populateSelect($("u_filter_group"), groupOptions(), t("all_groups"));
+    populateSelect($("bulk_default_ou"), ouOptions(false), "CN=Users");
+    populateSelect($("bulk_default_group"), groupOptions(), t("bulk_none"));
+    populateSelect($("g_new_ou"), ouOptions(false), "CN=Users");
+    populateSelect($("ou_new_parent"), ouOptions(false), t("domain_root"));
+
+    renderPolicyBar();
+    renderUsers();
+    renderGroups();
+    renderOUs();
+    renderComputers();
+  }
+
+  function openUserModal(user = null) {
+    const isEdit = Boolean(user);
+    const wrap = el("div", { class: "modal-body" });
+    const inUser = el("input", { type: "text", value: user?.username || "", placeholder: "j.doe" });
+    inUser.disabled = isEdit;
+    const inGiven = el("input", { type: "text", value: user?.given_name || "" });
+    const inSur = el("input", { type: "text", value: user?.surname || "" });
+    const inPw = el("input", { type: "password", placeholder: "Leave empty to auto-generate" });
+    const selOu = el("select");
+    populateSelect(selOu, ouOptions(false), "CN=Users", false);
+    if (user?.ou_rel) selOu.value = user.ou_rel;
+    const inGroups = el("input", { type: "text", value: (user?.groups || []).join(", "), placeholder: "Engineering, Developers" });
+    const inWs = el("input", { type: "text", value: (user?.workstations || []).join(", "), placeholder: "WKST-01, WKST-02" });
+    const inMail = el("input", { type: "text", value: user?.mail || "" });
+
+    wrap.append(
+      el("label", {}, ["Username", inUser]),
+      el("label", {}, ["First Name", inGiven]),
+      el("label", {}, ["Last Name", inSur]),
+      ...(isEdit ? [] : [el("label", {}, ["Password (empty = auto)", inPw])]),
+      el("label", {}, ["OU", selOu]),
+      el("label", {}, ["Groups (comma separated)", inGroups]),
+      el("label", {}, ["Allowed Workstations (empty = any)", inWs]),
+      el("label", {}, ["Email", inMail]),
+    );
+
+    openModal(isEdit ? `${t("btn_edit")}: ${user.username}` : t("btn_new_user"), wrap, [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          const payload = {
+            username: inUser.value.trim(),
+            given_name: inGiven.value.trim(),
+            surname: inSur.value.trim(),
+            ou_rel: selOu.value,
+            groups: inGroups.value.split(",").map((s) => s.trim()).filter(Boolean),
+            workstations: inWs.value.trim(),
+            mail: inMail.value.trim(),
+          };
+          if (!isEdit) {
+            payload.password = inPw.value;
+            payload.auto_password = !inPw.value;
+            payload.no_expiry = true;
+          }
+          try {
+            const res = await callBackend(isEdit ? "update-user" : "create-user", payload);
+            closeModal();
+            showToast(res.user?.password ? `${res.message} (Password: ${res.user.password})` : res.message);
+            await refreshState();
+          } catch (err) { showToast(err.message, true); }
+        },
+      },
+    ]);
+  }
+
+  function openResetPwModal(username) {
+    const wrap = el("div", { class: "modal-body" });
+    const inPw = el("input", { type: "password", placeholder: "Leave empty to auto-generate" });
+    const chkMust = el("input", { type: "checkbox" });
+    wrap.append(
+      el("label", {}, ["New password (empty = auto)", inPw]),
+      el("label", { class: "chk-inline" }, [chkMust, t("bulk_must_change")]),
+    );
+    openModal(`${t("btn_password")}: ${username}`, wrap, [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          try {
+            const res = await callBackend("reset-password", {
+              username, password: inPw.value, auto_password: !inPw.value, must_change: chkMust.checked, no_expiry: !chkMust.checked,
+            });
+            closeModal();
+            showToast(`${res.message} (${res.password})`);
+          } catch (err) { showToast(err.message, true); }
+        },
+      },
+    ]);
+  }
+
+  function openGroupMembersModal(group) {
+    const wrap = el("div", { class: "modal-body" });
+    const inMembers = el("input", { type: "text", placeholder: "user1, user2" });
+    const selOp = el("select", {}, [
+      el("option", { value: "add", text: "Add members" }),
+      el("option", { value: "remove", text: "Remove members" }),
+    ]);
+    wrap.append(
+      el("p", { class: "hint", text: `Current: ${(group.members || []).join(", ") || "-"}` }),
+      el("label", {}, ["Operation", selOp]),
+      el("label", {}, ["Usernames (comma separated)", inMembers]),
+    );
+    openModal(`${t("btn_members")}: ${group.name}`, wrap, [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          const members = inMembers.value.split(",").map((s) => s.trim()).filter(Boolean);
+          try {
+            const res = await callBackend("group-members", { name: group.name, op: selOp.value, members });
+            closeModal();
+            showToast(res.message);
+            await refreshState();
+          } catch (err) { showToast(err.message, true); }
+        },
+      },
+    ]);
+  }
+
+  function openMoveComputerModal(comp) {
+    const wrap = el("div", { class: "modal-body" });
+    const selOu = el("select");
+    populateSelect(selOu, ouOptions(false), "CN=Computers", false);
+    selOu.value = comp.ou_rel;
+    wrap.append(el("label", {}, [t("target_ou"), selOu]));
+    openModal(`${t("btn_move")}: ${comp.name}`, wrap, [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          try {
+            const res = await callBackend("move-computer", { name: comp.name, ou_rel: selOu.value });
+            closeModal();
+            showToast(res.message);
+            await refreshState();
+          } catch (err) { showToast(err.message, true); }
+        },
+      },
+    ]);
+  }
+
+  function openPolicyModal() {
+    const p = STATE.password_policy || {};
+    const wrap = el("div", { class: "modal-body" });
+    const inMin = el("input", { type: "number", value: String(p.min_length ?? 8), min: "1", max: "24" });
+    const selCx = el("select", {}, [
+      el("option", { value: "on", text: "on" }),
+      el("option", { value: "off", text: "off" }),
+    ]);
+    selCx.value = p.complexity || "on";
+    const inMaxAge = el("input", { type: "number", value: String(p.max_pwd_age ?? 90), min: "0", max: "999" });
+    const inLock = el("input", { type: "number", value: String(p.lockout_threshold ?? 5), min: "0", max: "999" });
+
+    wrap.append(
+      el("div", { class: "row-actions" }, [
+        el("button", {
+          class: "btn sm primary", type: "button", text: t("policy_strict"),
+          onclick: async () => {
+            try {
+              const res = await callBackend("set-password-policy", { preset: "strict" });
+              closeModal(); showToast(res.message); await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }),
+        el("button", {
+          class: "btn sm", type: "button", text: t("policy_relaxed"),
+          onclick: async () => {
+            try {
+              const res = await callBackend("set-password-policy", { preset: "relaxed" });
+              closeModal(); showToast(res.message); await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        }),
+      ]),
+      el("label", {}, ["Min length", inMin]),
+      el("label", {}, ["Complexity", selCx]),
+      el("label", {}, ["Max age (days, 0=never)", inMaxAge]),
+      el("label", {}, ["Lockout threshold (0=disabled)", inLock]),
+    );
+
+    openModal(t("btn_policy"), wrap, [
+      { label: t("btn_cancel"), onClick: closeModal },
+      {
+        label: t("btn_save"), cls: "primary",
+        onClick: async () => {
+          try {
+            const res = await callBackend("set-password-policy", {
+              min_length: Number(inMin.value),
+              complexity: selCx.value,
+              max_pwd_age: Number(inMaxAge.value),
+              lockout_threshold: Number(inLock.value),
+            });
+            closeModal(); showToast(res.message); await refreshState();
+          } catch (err) { showToast(err.message, true); }
+        },
+      },
+    ]);
+  }
+
+  async function runBatch(op) {
+    const usernames = Array.from(SELECTED_USERS);
+    if (!usernames.length) return;
+    const payload = { op, usernames };
+    if (op === "move_ou") {
+      const target = window.prompt("Target OU (e.g. OU=Users):", "OU=Users");
+      if (target === null) return;
+      payload.ou_rel = target;
+    } else if (op === "add_group" || op === "remove_group") {
+      const grp = window.prompt("Group name:");
+      if (!grp) return;
+      payload.group = grp;
+    } else if (op === "set_workstations") {
+      const ws = window.prompt("Allowed workstations (comma-separated, empty = any):");
+      if (ws === null) return;
+      payload.workstations = ws;
+    } else if (op === "delete" && !window.confirm(`Delete ${usernames.length} selected users?`)) {
+      return;
+    }
+    try {
+      const res = await callBackend("batch-action", payload);
+      showToast(res.message);
+      SELECTED_USERS.clear();
+      await refreshState();
+    } catch (err) { showToast(err.message, true); }
+  }
+
+  function buildBulkPayload() {
+    const defGrp = $("bulk_default_group").value;
+    return {
+      csv_text: $("bulk_text").value,
+      default_ou: $("bulk_default_ou").value,
+      default_groups: defGrp ? [defGrp] : [],
+      password_mode: $("bulk_pw_mode").value,
+      common_password: $("bulk_common_pw").value,
+      existing_mode: $("bulk_existing_mode").value,
+      auto_create_missing: $("bulk_auto_create").checked,
+      no_expiry: $("bulk_no_expiry").checked,
+      must_change: $("bulk_must_change").checked,
+    };
+  }
+
+  function downloadCsv(filename, text) {
+    const blob = new Blob([text], { type: "text/csv;charset=utf-8;" });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = filename;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+
+  async function refreshState() {
+    try {
+      STATE = await callBackend("state");
+      $("admin_banner").classList.add("is-hidden");
+      $("main_content").classList.remove("is-hidden");
+      renderAll();
+    } catch (err) {
+      $("admin_banner").classList.remove("is-hidden");
+      $("main_content").classList.add("is-hidden");
+      showToast(err.message, true);
+    }
+  }
+
+  function bindEvents() {
+    $("lang_en").addEventListener("click", () => loadLang("en"));
+    $("lang_es").addEventListener("click", () => loadLang("es"));
+    $("btn_refresh").addEventListener("click", refreshState);
+    $("btn_retry_admin").addEventListener("click", refreshState);
+    $("btn_policy").addEventListener("click", openPolicyModal);
+    $("btn_new_user").addEventListener("click", () => openUserModal(null));
+    $("modal_close").addEventListener("click", closeModal);
+
+    document.querySelectorAll(".tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll(".tab").forEach((b) => b.classList.remove("active"));
+        document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+        btn.classList.add("active");
+        $(`tab_${btn.dataset.tab}`).classList.add("active");
+      });
+    });
+
+    ["u_search", "u_filter_ou", "u_filter_group", "u_filter_status"].forEach((id) => {
+      $(id).addEventListener("input", renderUsers);
+      $(id).addEventListener("change", renderUsers);
+    });
+    $("g_show_system").addEventListener("change", renderGroups);
+
+    $("u_check_all").addEventListener("change", (ev) => {
+      const on = ev.target.checked;
+      document.querySelectorAll("#users_tbody input[type='checkbox']:not(:disabled)").forEach((chk) => {
+        chk.checked = on;
+        chk.dispatchEvent(new Event("change"));
+      });
+    });
+    $("btn_clear_sel").addEventListener("click", () => {
+      SELECTED_USERS.clear();
+      $("u_check_all").checked = false;
+      renderUsers();
+    });
+    document.querySelectorAll("[data-batch]").forEach((btn) => {
+      btn.addEventListener("click", () => runBatch(btn.dataset.batch));
+    });
+
+    $("btn_create_group").addEventListener("click", async () => {
+      try {
+        const res = await callBackend("create-group", {
+          name: $("g_new_name").value.trim(),
+          ou_rel: $("g_new_ou").value,
+          description: $("g_new_desc").value.trim(),
+        });
+        $("g_new_name").value = "";
+        $("g_new_desc").value = "";
+        showToast(res.message);
+        await refreshState();
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    $("btn_create_ou").addEventListener("click", async () => {
+      try {
+        const res = await callBackend("create-ou", {
+          name: $("ou_new_name").value.trim(),
+          parent_rel: $("ou_new_parent").value,
+          description: $("ou_new_desc").value.trim(),
+        });
+        $("ou_new_name").value = "";
+        $("ou_new_desc").value = "";
+        showToast(res.message);
+        await refreshState();
+      } catch (err) { showToast(err.message, true); }
+    });
+
+    $("btn_dl_template").addEventListener("click", () => {
+      downloadCsv("ad-users-template.csv", "username;given_name;surname;password;ou;groups;workstations\nj.doe;Jane;Doe;Corp2026!;OU=Users;Engineering;WKST-01\n");
+    });
+    $("bulk_file").addEventListener("change", (ev) => {
+      const f = ev.target.files?.[0];
+      if (!f) return;
+      const reader = new FileReader();
+      reader.onload = () => { $("bulk_text").value = String(reader.result || ""); };
+      reader.readAsText(f);
+    });
+    $("btn_bulk_preview").addEventListener("click", async () => {
+      try {
+        const res = await callBackend("preview-bulk", buildBulkPayload());
+        const s = res.summary || {};
+        $("bulk_summary").textContent = `Total: ${s.total} · Create: ${s.create} · Update: ${s.update} · Skip: ${s.skip} · Errors: ${s.error}`;
+        $("bulk_summary").classList.remove("is-hidden");
+        const tbody = $("bulk_preview_tbody");
+        tbody.innerHTML = "";
+        (res.rows || []).forEach((r) => {
+          tbody.appendChild(el("tr", {}, [
+            el("td", { text: String(r.row) }),
+            el("td", {}, [el("span", { class: `badge ${r.status === "error" ? "err" : (r.status === "create" ? "ok" : "warn")}`, text: r.status })]),
+            el("td", { text: r.username }),
+            el("td", { text: r.display_name }),
+            el("td", { text: r.ou_rel }),
+            el("td", { text: (r.groups || []).join(", ") }),
+            el("td", { text: (r.workstations || []).join(", ") }),
+            el("td", { text: (r.errors || []).join("; ") || r.pw_source }),
+          ]));
+        });
+        $("bulk_preview_wrap").classList.remove("is-hidden");
+        $("btn_bulk_run").disabled = (s.create || 0) + (s.update || 0) === 0;
+      } catch (err) { showToast(err.message, true); }
+    });
+    $("btn_bulk_run").addEventListener("click", async () => {
+      try {
+        const res = await callBackend("bulk-users", buildBulkPayload());
+        LAST_BULK_CREDS = res.created || [];
+        $("btn_bulk_dl_creds").classList.toggle("is-hidden", LAST_BULK_CREDS.length === 0);
+        showToast(res.message);
+        await refreshState();
+      } catch (err) { showToast(err.message, true); }
+    });
+    $("btn_bulk_dl_creds").addEventListener("click", () => {
+      const lines = ["username;display_name;password;ou;groups;workstations"];
+      LAST_BULK_CREDS.forEach((c) => {
+        lines.push(`${c.username};${c.display_name};${c.password};${c.ou_rel};${(c.groups || []).join("|")};${(c.workstations || []).join(",")}`);
+      });
+      downloadCsv("ad-created-credentials.csv", lines.join("\n") + "\n");
+    });
+  }
+
+  document.addEventListener("DOMContentLoaded", async () => {
+    bindEvents();
+    await loadLang(LANG);
+    await refreshState();
+  });
+})();

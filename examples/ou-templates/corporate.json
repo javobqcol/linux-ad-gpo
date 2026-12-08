@@ -1,0 +1,64 @@
+{
+  "profile": "corporate",
+  "description": "Neutral corporate office & engineering workstation OU/GPO template",
+  "ous": [
+    {"rel_dn": "OU=Floor1,OU=Workstations", "description": "Floor 1 Workstations"},
+    {"rel_dn": "OU=Engineering,OU=Users", "description": "Engineering Staff"},
+    {"rel_dn": "OU=Operations,OU=Users", "description": "Operations Staff"}
+  ],
+  "groups": [
+    {"name": "IT-Admins", "ou_rel": "OU=Groups", "description": "IT Administrators"},
+    {"name": "Engineering", "ou_rel": "OU=Groups", "description": "Engineering Team"},
+    {"name": "Operations", "ou_rel": "OU=Groups", "description": "Operations Team"}
+  ],
+  "demo_users": [
+    {"username": "j.doe", "password": "DemoUser2026!", "given_name": "Jane", "surname": "Doe", "ou_rel": "OU=Engineering,OU=Users", "groups": ["Engineering", "IT-Admins"], "description": "Demo IT Engineer"},
+    {"username": "m.smith", "password": "DemoUser2026!", "given_name": "Mark", "surname": "Smith", "ou_rel": "OU=Operations,OU=Users", "groups": ["Operations"], "description": "Demo Standard User"}
+  ],
+  "demo_gpos": [
+    {
+      "id": "demo-workstation-baseline",
+      "name": "Demo - Workstation Baseline (Machine)",
+      "scope": "machine",
+      "rules": {
+        "disable_baloo": true,
+        "kwin_low_effects": true,
+        "disable_sleep": true,
+        "screen_off_minutes": 15,
+        "flatpak_enabled": true,
+        "flatpak_remote_name": "flathub",
+        "flatpak_apps": [
+          {"id": "org.libreoffice.LibreOffice", "state": "install"}
+        ]
+      }
+    },
+    {
+      "id": "demo-standard-desktop",
+      "name": "Demo - Managed Desktop (User)",
+      "scope": "user",
+      "rules": {
+        "kiosk_unlocked_desktop": true,
+        "kiosk_menuedit": true,
+        "disable_discover": true,
+        "block_incognito": true,
+        "disable_doh": true
+      }
+    },
+    {
+      "id": "demo-it-unrestricted",
+      "name": "Demo - IT Admins Unrestricted (User)",
+      "scope": "user",
+      "rules": {
+        "kiosk_unlocked_desktop": false,
+        "kiosk_menuedit": false,
+        "disable_discover": false,
+        "block_incognito": false
+      }
+    }
+  ],
+  "demo_links": [
+    {"target_type": "ou", "target_id": "ou=workstations", "target_label": "OU=Workstations", "gpo_id": "demo-workstation-baseline"},
+    {"target_type": "ou", "target_id": "ou=users", "target_label": "OU=Users", "gpo_id": "demo-standard-desktop"},
+    {"target_type": "group", "target_id": "it-admins", "target_label": "IT-Admins", "gpo_id": "demo-it-unrestricted"}
+  ]
+}

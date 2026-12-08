@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Linux GPO Policies — linux-ad-gpo</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <h1 id="gpo_page_title" data-i18n="title">Linux Group Policy Console (GPO)</h1>
+      <div class="sub" data-i18n="subtitle">Create reusable Machine &amp; User GPOs and link them to OUs, Groups, Computers, or Users</div>
+    </div>
+    <div class="topbar-right">
+      <div class="lang-switch" aria-label="Language">
+        <button id="lang_en" type="button" data-lang="en">EN</button>
+        <button id="lang_es" type="button" data-lang="es">ES</button>
+      </div>
+      <button id="btn_seed_starter" class="btn sm" type="button" data-i18n="btn_seed_starter">Load Starter GPOs</button>
+      <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
+    </div>
+  </header>
+
+  <div class="grid">
+    <div class="card">
+      <h2>
+        <span data-i18n="gpo_list_title">GPO Objects</span>
+        <button id="btn_new_gpo" class="btn primary sm" type="button" data-i18n="btn_new_gpo">+ New GPO</button>
+      </h2>
+      <div id="gpo_list">...</div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>
+          <span data-i18n="editor_title">Policy Editor</span>
+          <div class="row-actions">
+            <button id="btn_del_gpo" class="btn danger sm" type="button" data-i18n="btn_del_gpo">Delete GPO</button>
+            <button id="btn_save_gpo" class="btn primary sm" type="button" data-i18n="btn_save_gpo">Save GPO</button>
+          </div>
+        </h2>
+        <div class="toolbar">
+          <div class="field">
+            <label for="gpo_name" data-i18n="gpo_name_label">GPO Name</label>
+            <input type="text" id="gpo_name" data-i18n-ph="gpo_name_ph" placeholder="e.g. Standard Desktop Baseline">
+          </div>
+          <div class="field">
+            <label for="gpo_scope" data-i18n="gpo_scope_label">Policy Scope</label>
+            <select id="gpo_scope">
+              <option value="user" data-i18n="scope_user">User Configuration</option>
+              <option value="machine" data-i18n="scope_machine">Machine Configuration</option>
+            </select>
+          </div>
+        </div>
+        <datalist id="wallpaper_datalist"></datalist>
+        <div id="rules_container"></div>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="links_title">Active GPO Links</h2>
+        <div class="toolbar">
+          <div class="field">
+            <label for="link_type" data-i18n="link_type">Target Type</label>
+            <select id="link_type">
+              <option value="ou" data-i18n="link_ou">Organizational Unit (OU)</option>
+              <option value="group" data-i18n="link_group">AD Group</option>
+              <option value="computer" data-i18n="link_computer">Specific Computer</option>
+              <option value="user" data-i18n="link_user">Specific User</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="link_target" data-i18n="link_target">Active Directory Target</label>
+            <select id="link_target"></select>
+          </div>
+          <div class="field">
+            <label for="link_gpo" data-i18n="link_gpo">Link GPO</label>
+            <select id="link_gpo"></select>
+          </div>
+          <button id="btn_add_link" class="btn primary" type="button" data-i18n="btn_add_link">Link</button>
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="col_target">AD Target</th>
+              <th data-i18n="col_gpo">Linked GPO</th>
+              <th data-i18n="col_state">Status</th>
+              <th data-i18n="col_actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="links_body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="inv_title">Fleet Inventory &amp; Agent Status</h2>
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="col_host">Host</th>
+              <th data-i18n="col_ip_mac">IP / MAC</th>
+              <th data-i18n="col_distro">Distro / Agent</th>
+              <th data-i18n="col_user_pol">Active User / Policies</th>
+              <th data-i18n="col_ext">Extensions</th>
+              <th data-i18n="col_updated">Last Sync</th>
+            </tr>
+          </thead>
+          <tbody id="inventory_body"></tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h2 data-i18n="ext_title">Registered Extensions (Contract v1)</h2>
+        <div id="extensions_container" class="ext-grid"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast"></div>
+</body>
+</html>

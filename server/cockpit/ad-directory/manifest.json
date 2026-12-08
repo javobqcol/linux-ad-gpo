@@ -1,0 +1,12 @@
+{
+  "version": 1,
+  "requires": {
+    "cockpit": "215"
+  },
+  "menu": {
+    "index": {
+      "label": "AD Directory",
+      "order": 40
+    }
+  }
+}

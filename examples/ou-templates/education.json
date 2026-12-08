@@ -1,0 +1,66 @@
+{
+  "profile": "education",
+  "description": "Optional education campus template (compatible with labwatch Extension #1)",
+  "ous": [
+    {"rel_dn": "OU=Lab1,OU=Workstations", "description": "Computer Lab 1"},
+    {"rel_dn": "OU=Lab2,OU=Workstations", "description": "Computer Lab 2"},
+    {"rel_dn": "OU=Staff,OU=Users", "description": "Teaching Staff"},
+    {"rel_dn": "OU=Learners,OU=Users", "description": "Learner Accounts"}
+  ],
+  "groups": [
+    {"name": "Teachers", "ou_rel": "OU=Groups", "description": "Faculty & Instructors"},
+    {"name": "Grade-10A", "ou_rel": "OU=Groups", "description": "Cohort 10A"}
+  ],
+  "demo_users": [
+    {"username": "prof.demo", "password": "DemoUser2026!", "given_name": "Alex", "surname": "Rivera", "ou_rel": "OU=Staff,OU=Users", "groups": ["Teachers"], "description": "Demo Instructor"},
+    {"username": "learner.demo", "password": "DemoUser2026!", "given_name": "Sam", "surname": "Taylor", "ou_rel": "OU=Learners,OU=Users", "groups": ["Grade-10A"], "description": "Demo Learner"}
+  ],
+  "demo_gpos": [
+    {
+      "id": "demo-lab-machines",
+      "name": "Demo - Lab Workstations (Machine)",
+      "scope": "machine",
+      "rules": {
+        "disable_tty": true,
+        "disable_baloo": true,
+        "kwin_low_effects": true,
+        "disable_faillock": true,
+        "disable_sleep": true,
+        "screen_off_minutes": 15
+      }
+    },
+    {
+      "id": "demo-learner-kiosk",
+      "name": "Demo - Managed Learner Desktop (User)",
+      "scope": "user",
+      "rules": {
+        "kiosk_unlocked_desktop": true,
+        "kiosk_configure_locked": true,
+        "kiosk_menuedit": true,
+        "disable_discover": true,
+        "block_systemsettings": true,
+        "block_incognito": true,
+        "safe_search": true,
+        "disable_doh": true
+      }
+    },
+    {
+      "id": "demo-staff-unrestricted",
+      "name": "Demo - Staff Unrestricted (User)",
+      "scope": "user",
+      "rules": {
+        "kiosk_unlocked_desktop": false,
+        "kiosk_configure_locked": false,
+        "kiosk_menuedit": false,
+        "disable_discover": false,
+        "block_systemsettings": false,
+        "block_incognito": false
+      }
+    }
+  ],
+  "demo_links": [
+    {"target_type": "ou", "target_id": "ou=workstations", "target_label": "OU=Workstations", "gpo_id": "demo-lab-machines"},
+    {"target_type": "ou", "target_id": "ou=learners,ou=users", "target_label": "OU=Learners,OU=Users", "gpo_id": "demo-learner-kiosk"},
+    {"target_type": "group", "target_id": "teachers", "target_label": "Teachers", "gpo_id": "demo-staff-unrestricted"}
+  ]
+}
