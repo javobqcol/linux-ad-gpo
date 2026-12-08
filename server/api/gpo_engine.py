@@ -22,6 +22,13 @@ from .ad_directory import ADPrincipal
 
 FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 
+# Allowed SDDM greeter layout presets (shipped by client/lib/01-base-sddm.sh).
+SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
+
+# Rules that only make sense machine-wide (login screen / boot). Ignored in user-scope
+# policies so the greeter configuration never flaps with whoever is logged in.
+MACHINE_ONLY_RULES: frozenset[str] = frozenset({"sddm_theme_style"})
+
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.
 DEPENDENT_GUARDS: dict[str, str] = {
     "desktop_wallpaper_path": "desktop_wallpaper",
@@ -228,7 +235,7 @@ def evaluate_gpo(
             prio = 100
         scope_rank = 0 if scope == "machine" else 1
         sort_key = (scope_rank, target_rank, ou_depth, prio, idx)
-        matched_entries.append((sort_key, gid, pol))
+        matched_entries.append((sort_key, gid, pol, scope))
 
     matched_entries.sort(key=lambda item: item[0])
 
@@ -239,7 +246,7 @@ def evaluate_gpo(
     applied_names: list[str] = []
     applied_ids: list[str] = []
 
-    for _key, gid, pol in matched_entries:
+    for _key, gid, pol, pol_scope in matched_entries:
         pol_rules = pol.get("rules") or {}
         if not isinstance(pol_rules, dict):
             continue
@@ -258,11 +265,18 @@ def evaluate_gpo(
             guard_key = DEPENDENT_GUARDS.get(rk)
             if guard_key and not pol_rules.get(guard_key):
                 continue
+            if rk in MACHINE_ONLY_RULES and pol_scope != "machine":
+                continue
 
             if rk == "logon_scripts_enabled":
                 merged_rules[rk] = bool(rv)
             elif rk == "flatpak_enabled":
                 merged_rules[rk] = bool(rv)
+            elif rk == "sddm_theme_style":
+                style = str(rv).strip().lower()
+                if style in SDDM_THEME_STYLES:
+                    merged_rules[rk] = style
+                # "" / unknown values = "not configured" -> inherit from lower-precedence GPOs
             elif rk == "shared_resources" and isinstance(rv, list):
                 _merge_shared_resources(merged_shares, rv)
             elif rk == "logon_scripts" and isinstance(rv, list):

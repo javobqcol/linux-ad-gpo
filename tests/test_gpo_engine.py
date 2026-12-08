@@ -169,6 +169,40 @@ class TestGpoEngine(unittest.TestCase):
         self.assertNotIn("screen_lock_timeout_minutes", res["rules"])
         self.assertNotIn("flatpak_remote_url", res["rules"])
 
+    def test_sddm_theme_style_validation_and_machine_only(self) -> None:
+        policies = {
+            "m-ou": {"name": "OU Light", "scope": "machine", "rules": {"sddm_theme_style": " LIGHT "}},
+            "m-host-bad": {"name": "Host Bad", "scope": "machine", "rules": {"sddm_theme_style": "neon"}},
+            "m-host-empty": {"name": "Host Empty", "scope": "machine", "rules": {"sddm_theme_style": ""}},
+            "u-user": {"name": "User Split", "scope": "user", "rules": {"sddm_theme_style": "split"}},
+        }
+        links = [
+            {"gpo_id": "m-ou", "target_type": "ou", "target_id": "workstations", "enabled": True},
+            {"gpo_id": "m-host-bad", "target_type": "computer", "target_id": "pc-01", "enabled": True},
+            {"gpo_id": "m-host-empty", "target_type": "computer", "target_id": "pc-01", "enabled": True},
+            {"gpo_id": "u-user", "target_type": "user", "target_id": "bob", "enabled": True},
+        ]
+        res = evaluate_gpo(
+            host="PC-01",
+            user="bob",
+            computer=ADPrincipal(name="pc-01", ancestor_ous=["ou=workstations"]),
+            user_principal=ADPrincipal(name="bob"),
+            policies=policies,
+            links=links,
+        )
+        # Normalized; invalid/empty host values inherit the OU value; user scope is ignored.
+        self.assertEqual(res["rules"]["sddm_theme_style"], "light")
+
+        res_none = evaluate_gpo(
+            host="PC-01",
+            user="bob",
+            computer=ADPrincipal(name="pc-01"),
+            user_principal=ADPrincipal(name="bob"),
+            policies={"u-user": policies["u-user"]},
+            links=[links[3]],
+        )
+        self.assertNotIn("sddm_theme_style", res_none["rules"])
+
     def test_shared_resources_and_logon_scripts_merge_and_override(self) -> None:
         policies = {
             "parent": {
