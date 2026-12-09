@@ -33,9 +33,9 @@ _Last updated: 2026-12-09_
 - **Action:** Link the Machine GPO to `OU=Workstations` (or to the computer `WKST-DEBIAN`), log out, and wait ≤30 s.
 - **Lesson:** Feeds R-02. The UI should make "GPO not linked" obvious, e.g. a "not linked" badge in the GPO list.
 
-### R-04 · Reverting when a GPO stops applying (agent)
+### R-04 · Reverting when a GPO stops applying (agent) — **agreed (ready to implement)**
 - **Observed (code):** When a GPO is unlinked or its rule is left "Not configured", the SDDM and lockscreen wallpapers stay in place (tattooing). Only an explicit **Disabled** restores the default. The SDDM theme style (1c), by contrast, does revert.
-- **Decision needed:** Consistent behavior across visual rules. Proposal: "not configured" = restore the deploy default, as 1c does.
+- **Agreed decision (2026-12-09):** Zero tattooing on agent-managed visual/system rules. Whenever no active GPO sets a value (effective "Not configured" or GPO unlinked), the agent always restores the deploy default, matching 1c.
 
 ### R-05 · Hito 6.1 step 1c — live test pending
 - Commit `a7c2c57`, server deployed. Test plan in the chat / PROJECT-STATUS. Run it after linking the GPO (R-03).
@@ -43,15 +43,21 @@ _Last updated: 2026-12-09_
 ### R-06 · Hito 6.1 step 1d — pending (do not start until R-05 is OK)
 - Optional GIF/video SDDM background with `SDDM_VIDEO=yes` in `client.conf` and a safe fallback to a still image.
 
-### R-07 · Cockpit UX pass (umbrella for R-01 + R-02 + R-03 lesson)
-- A single, agreed redesign of the `plasma-gpo` flow: create GPO → assign it → see the effective result. Discuss on paper first, code later.
+### R-07 · Cockpit UX pass (umbrella for R-01 + R-02 + R-03 lesson) — **agreed (ready to implement)**
+- Keep `plasma-gpo` clean and technical (the pro/advanced editor), but honest — 5 surgical changes without touching the engine:
+  1. **Starter GPOs (R-01):** show only in the empty state (`0` GPOs) with a confirmation listing what will be created. Once `gpo-wizard` exists, presets live there.
+  2. **Link visibility badge (R-03):** show `Unlinked` (amber) or `N links` (green) per GPO in the left list.
+  3. **Scope-aware assignment (R-02):** preselect the open GPO in the link form and filter valid targets by scope (Machine vs User).
+  4. **Honest links table (R-02):** rename title to *"Assignment (who it applies to)"* (move precedence to a small note) and flag any existing incompatible link in red with a warning.
+  5. **Effective result button (R-02):** pick host (+ optional user), query `/api/v1/gpo`, and display the winning rules.
 
-### R-08 · GPO Wizard for non-specialist admins (core, neutral)
-- **Audience:** the person "in charge of IT" in a small organization (school, office, NGO), not necessarily a specialist. It lives in the **core** with neutral language; the classic editor stays as "advanced mode".
+### R-08 · Optional GPO Wizard Cockpit plugin (`gpo-wizard`) — **agreed (design locked)**
+- **Architecture (2026-12-09):** Packaged as an **optional, self-contained Cockpit plugin** (`server/cockpit/gpo-wizard/`) inside `linux-ad-gpo` — zero extra daemon, port, or repo/schema drift. Power users can skip/remove it cleanly without affecting `plasma-gpo`; non-specialist admins enable it for guided creation of 100% standard GPOs and links via `:8760` `/api/v1/*`.
+- **Audience:** the person "in charge of IT" in a small organization (school, office, NGO), not necessarily a specialist. Neutral language in core; `plasma-gpo` remains the pro/advanced editor.
 - **Flow:** 1. Who (computers / people → auto scope) · 2. Which (AD tree filtered by scope + count) · 3. Plain-language statements, each with: Yes / Block / Don't care · 4. Human-readable summary + conflict warnings · 5. Name → **create + link in one step**.
-- **Presets:** optional, neutral in the core ("Shared computer", "Office computer", "Unrestricted"). Domain-specific presets (e.g. classroom) are contributed by extensions via the contract (to design: e.g. `extensions.d/` preset JSON).
+- **Extension-injectable presets:** Optional neutral presets in core ("Shared computer", "Office computer", "Unrestricted"). Extensions (e.g. `labwatch`, library, kiosk) can inject domain-specific presets into `gpo-wizard` via an optional `wizard_presets` entry in their `/etc/linux-ad-gpo/extensions.d/<ext>.json` manifest (EN/ES labels, scope, standard core rule keys, optional suggested OU).
 - **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
-- Open questions: step-by-step vs single page; hiding risky options behind "advanced".
+- **Open UI details (before coding):** step-by-step vs single page; which risky options stay hidden behind "advanced".
 
 ## Resolved
 _(empty)_
