@@ -163,6 +163,41 @@ def download_cached_wallpaper(config: AgentConfig, client: CoreApiClient, rel_na
     return str(dest), digest
 
 
+SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
+
+
+def apply_sddm_theme_style(theme_dir: str | Path, style: Any) -> bool:
+    """Apply the machine GPO ``sddm_theme_style`` to the neutral linux-ad-gpo SDDM theme.
+
+    Writes a ``theme.conf.user`` override (natively read by SDDM on top of ``theme.conf``)
+    so the install-time default in ``theme.conf`` stays untouched. When the rule is not
+    configured (missing / empty / unknown value) the override is removed and the greeter
+    falls back to the deploy default. Does nothing if the theme is not installed.
+    Returns True when the on-disk override changed (caller may restart the greeter).
+    """
+    tdir = Path(theme_dir)
+    if not (tdir / "theme.conf").is_file():
+        return False
+    override = tdir / "theme.conf.user"
+    norm = str(style or "").strip().lower()
+    if norm not in SDDM_THEME_STYLES:
+        if override.exists():
+            override.unlink(missing_ok=True)
+            return True
+        return False
+    content = f"# Managed by linux-ad-gpo (GPO sddm_theme_style). Do not edit.\n[General]\nthemeStyle={norm}\n"
+    try:
+        if override.is_file() and override.read_text(encoding="utf-8") == content:
+            return False
+    except OSError:
+        pass
+    tmp = override.with_name(f".{override.name}.{os.getpid()}.tmp")
+    tmp.write_text(content, encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, override)
+    return True
+
+
 def apply_lockscreen_wallpaper(rc_path: Path, wp_path: str, uid: int = 0, gid: int = 0) -> None:
     wp_uri = f"file://{wp_path}"
     rc_path.parent.mkdir(parents=True, exist_ok=True)

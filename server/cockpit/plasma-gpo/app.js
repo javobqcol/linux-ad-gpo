@@ -148,6 +148,35 @@
     return sel;
   }
 
+  // Enumerated rule select: "" = not configured (key removed -> inherit / deploy default).
+  function makeChoiceSelect(ruleKey, choices) {
+    const sel = el("select", {}, choices.map(([value, i18nKey]) => el("option", { value, text: t(i18nKey) })));
+    const cur = CURRENT_RULES[ruleKey];
+    sel.value = choices.some(([v]) => v && v === cur) ? cur : "";
+    sel.addEventListener("change", () => {
+      if (!sel.value) delete CURRENT_RULES[ruleKey];
+      else CURRENT_RULES[ruleKey] = sel.value;
+    });
+    return sel;
+  }
+
+  const SDDM_THEME_CHOICES = [
+    ["", "sddm_theme_unset"],
+    ["dark", "sddm_theme_dark"],
+    ["light", "sddm_theme_light"],
+    ["split", "sddm_theme_split"],
+  ];
+
+  function renderSddmThemeField() {
+    return el("div", { class: "toolbar" }, [
+      el("div", { class: "field" }, [
+        el("label", { text: t("fld_sddm_theme") }),
+        makeChoiceSelect("sddm_theme_style", SDDM_THEME_CHOICES),
+        el("small", { class: "hint", text: t("hint_sddm_theme") }),
+      ]),
+    ]);
+  }
+
   function makeTextField(label, ruleKey, placeholder = "", type = "text") {
     const inp = el("input", { type, value: CURRENT_RULES[ruleKey] ?? "", placeholder });
     inp.addEventListener("input", () => {
@@ -338,6 +367,7 @@
     WP_PICKERS = [];
     const cards = [];
     if (scope === "machine") {
+      sec.appendChild(renderSddmThemeField());
       cards.push(makeWallpaperPicker("fld_wp_sddm", "sddm_login_wallpaper", "sddm_login_wallpaper_path"));
     } else {
       cards.push(makeWallpaperPicker("fld_wp_desktop", "desktop_wallpaper", "desktop_wallpaper_path"));

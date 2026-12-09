@@ -37,6 +37,7 @@ class AgentConfig:
     run_dir: str = "/run/linux-ad-gpo"
     cache_dir: str = "/var/cache/linux-ad-gpo"
     backgrounds_dir: str = "/usr/local/share/backgrounds"
+    sddm_theme_dir: str = "/usr/share/sddm/themes/linux-ad-gpo"
     chrome_policy_dirs: list[str] = field(
         default_factory=lambda: [
             "/etc/opt/chrome/policies/managed",
@@ -104,4 +105,5 @@ class AgentConfig:
             run_dir=raw.get("RUN_DIR", "/run/linux-ad-gpo"),
             cache_dir=raw.get("CACHE_DIR", "/var/cache/linux-ad-gpo"),
             backgrounds_dir=raw.get("BACKGROUNDS_DIR", "/usr/local/share/backgrounds"),
+            sddm_theme_dir=raw.get("SDDM_THEME_DIR", "/usr/share/sddm/themes/linux-ad-gpo"),
         )

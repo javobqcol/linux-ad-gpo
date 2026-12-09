@@ -7,6 +7,7 @@ import importlib.util
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -73,6 +74,20 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertEqual(len(fp), 2)
         self.assertEqual(fp[0], {"id": "org.libreoffice.LibreOffice", "state": "install"})
         self.assertEqual(fp[1], {"id": "org.gimp.GIMP", "state": "absent"})
+
+    def test_plasma_gpo_sddm_theme_selector_matches_engine(self) -> None:
+        """Cockpit SDDM theme choices match the engine whitelist and are translated EN/ES."""
+        sys.path.insert(0, str(REPO_ROOT))
+        from server.api.gpo_engine import SDDM_THEME_STYLES
+
+        js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
+        self.assertIn('makeChoiceSelect("sddm_theme_style"', js)
+        for style in SDDM_THEME_STYLES:
+            self.assertIn(f'["{style}", "sddm_theme_{style}"]', js)
+        for lang in ("en", "es"):
+            d = json.loads((REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "i18n" / f"{lang}.json").read_text(encoding="utf-8"))
+            for key in ("fld_sddm_theme", "sddm_theme_unset", "hint_sddm_theme", *(f"sddm_theme_{s}" for s in SDDM_THEME_STYLES)):
+                self.assertTrue(d.get(key), f"{lang}:{key}")
 
     def test_plasma_gpo_wallpaper_preview_is_library_only(self) -> None:
         mod = _load_module("plasma_gpo_backend_wp", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")

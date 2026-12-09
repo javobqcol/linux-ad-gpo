@@ -31,6 +31,7 @@ from .shares import sync_shared_resources
 from .system_rules import (
     apply_lockscreen_wallpaper,
     apply_plasma_wallpaper,
+    apply_sddm_theme_style,
     apply_system_rules,
     download_cached_wallpaper,
 )
@@ -229,6 +230,10 @@ def run_full_sync(config: AgentConfig) -> int:
 
             apply_browser_policies(config, rules)
             powerdevil_content = apply_system_rules(rules)
+
+            # SDDM greeter layout preset (machine-only rule; unset -> deploy default)
+            if apply_sddm_theme_style(config.sddm_theme_dir, rules.get("sddm_theme_style")) and cur_uid < 1000:
+                subprocess.run(["systemctl", "try-restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
             # SDDM login wallpaper
             sddm_dest = Path(config.backgrounds_dir) / "sddm-login.jpg"

@@ -28,6 +28,7 @@ from agent.inventory_report import (  # noqa: E402
 )
 from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
 from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
+from agent.system_rules import apply_sddm_theme_style  # noqa: E402
 
 
 class TestClientAgentHooks(unittest.TestCase):
@@ -228,6 +229,31 @@ class TestClientAgentHooks(unittest.TestCase):
             # Only terminate-user was called on second pass, not systemctl stop/start sssd
             called_cmds = [c.args[0] for c in m_run.call_args_list]
             self.assertEqual(called_cmds, [["loginctl", "terminate-user", "464201105"]])
+
+    def test_sddm_theme_style_override_apply_and_revert(self) -> None:
+        """GPO sddm_theme_style writes theme.conf.user, is idempotent, and reverts to deploy default."""
+        theme_dir = self.base / "sddm-theme"
+        # Theme not installed -> no-op
+        self.assertFalse(apply_sddm_theme_style(theme_dir, "light"))
+        self.assertFalse((theme_dir / "theme.conf.user").exists())
+
+        theme_dir.mkdir()
+        base_conf = "[General]\nthemeStyle=dark\nbackground=/x.jpg\n"
+        (theme_dir / "theme.conf").write_text(base_conf, encoding="utf-8")
+        override = theme_dir / "theme.conf.user"
+
+        self.assertTrue(apply_sddm_theme_style(theme_dir, "Light"))
+        self.assertIn("themeStyle=light", override.read_text(encoding="utf-8"))
+        self.assertEqual(oct(override.stat().st_mode & 0o777), "0o644")
+        self.assertFalse(apply_sddm_theme_style(theme_dir, "light"))  # idempotent
+        self.assertTrue(apply_sddm_theme_style(theme_dir, "split"))
+        self.assertIn("themeStyle=split", override.read_text(encoding="utf-8"))
+
+        # Unknown value / not configured -> override removed, deploy default untouched
+        self.assertTrue(apply_sddm_theme_style(theme_dir, "neon"))
+        self.assertFalse(override.exists())
+        self.assertFalse(apply_sddm_theme_style(theme_dir, None))
+        self.assertEqual((theme_dir / "theme.conf").read_text(encoding="utf-8"), base_conf)
 
     def test_sddm_hw_state_detection_desktop_laptop_offline(self) -> None:
         """Detects ethernet, wifi+battery charging, and offline states for SDDM greeter."""
