@@ -8,3 +8,4 @@
 - **SDDM Theme Preset GPO:** Expose `sddm_theme_style` (`dark` | `light` | `split`) directly in Cockpit `plasma-gpo` to switch the SDDM greeter layout fleet-wide.
 - **GNOME Desktop Backend (`v2.1`):** Optional `client/agent/gnome_dconf.py` translating the existing desktop-agnostic GPO rules into per-user reversible `dconf` profiles + locks.
 - **Optional Network Infrastructure Modules:** `BIND9_DLZ` DNS backend option, Kea DHCPv4 + DDNS, FreeRADIUS 802.1X, and local Pacman/Flatpak cache mirrors.
+- **Printers (CUPS) GPO & Simple Native Quotas:** Machine-scope `printers` GPO deploying driverless IPP Everywhere queues via `lpadmin` (decoupled by URI — works whether CUPS runs on the DC, a dedicated print server, or a container, with zero tattooing on unlink) + optional central CUPS queue management using native `job-page-limit` / `job-quota-period` and AD group ACLs (`-u allow:@group`). Extensions like `labwatch` can pause/resume classroom printing via hooks.

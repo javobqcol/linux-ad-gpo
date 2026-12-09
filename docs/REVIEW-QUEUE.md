@@ -59,5 +59,9 @@ _Last updated: 2026-12-09_
 - **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
 - **Open UI details (before coding):** step-by-step vs single page; which risky options stay hidden behind "advanced".
 
+### R-09 · Group picker/typeahead in `ad-directory` user create/edit
+- **Observed:** Assigning a group to a user currently requires typing/knowing the exact group name.
+- **Agreed direction (2026-12-09):** Replace raw text entry with an instant search/typeahead combobox + removable chips backed by the real AD group list (scales cleanly from 5 to 5,000 groups, prevents typos). Optional enterprise follow-up: "Clone groups from existing user".
+
 ## Resolved
 _(empty)_
