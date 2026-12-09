@@ -2,9 +2,9 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-08
+- **Last updated:** 2026-12-09
 - **Active milestone:** Hito 6 — Optional extras (started). Hitos 0–5 done & verified live (core Hito 3 on all 4 KDE Plasma 6 distros against `v2-dc01` `10.10.0.10`; AD host quarantine with session kick + SSSD offline-cache wipe in `fdab605`; `labwatch` Hitos 4–5 live).
-- **Next agreed step:** Hito 6.1 — **SDDM Theme Preset GPO** (`sddm_theme_style` = `dark` | `light` | `split`): GPO engine rule + Cockpit `plasma-gpo` selector (EN/ES) + client agent apply + tests. Remaining Hito 6 items in priority order: AD `thumbnailPhoto` avatars → GRUB GPO → `dc02` Multi-DC HA → GNOME `dconf` backend → network modules (see [BACKLOG.md](BACKLOG.md)).
+- **Next agreed step:** Hito 6.1 — SDDM Theme Preset GPO: 1a engine rule (`eaef912`) ✔, 1b wallpaper picker (`651424c`) ✔ live, **1c Cockpit selector (No configurado/Oscuro/Claro/Dividido, EN/ES) + agent `theme.conf.user` override (`a7c2c57`, 33/33 tests, server deployed to `v2-dc01`) — awaiting live client test**; then **1d** optional GIF/video SDDM background (`SDDM_VIDEO=yes` in `client.conf`, safe fallback to still image). Remaining Hito 6 items in priority order: AD `thumbnailPhoto` avatars → GRUB GPO → `dc02` Multi-DC HA → GNOME `dconf` backend → network modules (see [BACKLOG.md](BACKLOG.md)).
 
 ---
 
