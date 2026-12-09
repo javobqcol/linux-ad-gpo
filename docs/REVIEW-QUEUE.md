@@ -43,5 +43,8 @@ _Last updated: 2026-12-09_
 ### R-06 · Hito 6.1 step 1d — pending (do not start until R-05 is OK)
 - Optional GIF/video SDDM background with `SDDM_VIDEO=yes` in `client.conf` and a safe fallback to a still image.
 
+### R-07 · Cockpit UX pass (umbrella for R-01 + R-02 + R-03 lesson)
+- A single, agreed redesign of the `plasma-gpo` flow: create GPO → assign it → see the effective result. Discuss on paper first, code later.
+
 ## Resolved
 _(empty)_
