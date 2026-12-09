@@ -46,5 +46,12 @@ _Last updated: 2026-12-09_
 ### R-07 · Cockpit UX pass (umbrella for R-01 + R-02 + R-03 lesson)
 - A single, agreed redesign of the `plasma-gpo` flow: create GPO → assign it → see the effective result. Discuss on paper first, code later.
 
+### R-08 · GPO Wizard for non-specialist admins (core, neutral)
+- **Audience:** the person "in charge of IT" in a small organization (school, office, NGO), not necessarily a specialist. It lives in the **core** with neutral language; the classic editor stays as "advanced mode".
+- **Flow:** 1. Who (computers / people → auto scope) · 2. Which (AD tree filtered by scope + count) · 3. Plain-language statements, each with: Yes / Block / Don't care · 4. Human-readable summary + conflict warnings · 5. Name → **create + link in one step**.
+- **Presets:** optional, neutral in the core ("Shared computer", "Office computer", "Unrestricted"). Domain-specific presets (e.g. classroom) are contributed by extensions via the contract (to design: e.g. `extensions.d/` preset JSON).
+- **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
+- Open questions: step-by-step vs single page; hiding risky options behind "advanced".
+
 ## Resolved
 _(empty)_
