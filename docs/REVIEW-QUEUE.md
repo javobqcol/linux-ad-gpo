@@ -70,6 +70,7 @@ _Last updated: 2026-12-09_
 - **UI cleanup:** Remove the two hardcoded quick buttons (`shared` and `software`) from the shares UI — they don't fit core neutrality or `labwatch`. Core GPOs should focus on *mounting* shares cleanly, not hardcoding server share presets.
 - **Write-permission check:** Investigate why `//dc01.ad.ucosa.com/shared` mounted at `/run/linux-ad-gpo/shares/<user>/shared` is readable but rejects writes despite `read only = no` in `smb.conf` (likely POSIX ownership on `/srv/samba/shared` and/or `mount.cifs` `uid`/`gid` options).
 - **Protocol direction (5-min design before coding):** Evaluate **Kerberized NFSv4 (`sec=krb5`)** as the recommended Linux-native share transport (zero `smb.conf` edits, reuses AD Kerberos) alongside SMB3 for existing/Windows shares, plus a GPO rule to allow/block local Samba `usershares`.
+- **Decoupled Samba shares (`include = /etc/samba/shares.conf`):** For small orgs serving SMB from the DC, keep `smb.conf` untouched and manage confined `/srv/samba/shares/<name>` entries via `/etc/samba/shares.d/*.conf` → `/etc/samba/shares.conf` + `smbcontrol all reload-config` (clean backups and painless migration to a dedicated fileserver later).
 
 ## Resolved
 _(empty)_
