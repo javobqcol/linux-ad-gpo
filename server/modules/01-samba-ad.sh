@@ -84,14 +84,12 @@ EOF_ZRAM
     ui_step "Creating neutral share directories (/srv/samba/*) and SYSVOL linux-gpo store"
     mkdir -p \
         /srv/samba/wallpapers \
-        /srv/samba/profiles \
         /srv/samba/shared \
         /srv/samba/software \
         "/var/lib/samba/sysvol/${DOMAIN}/linux-gpo/policies"
 
     chmod 0755 /srv/samba /srv/samba/wallpapers /srv/samba/software
-    chmod 0775 /srv/samba/shared
-    chmod 1770 /srv/samba/profiles
+    chmod 2775 /srv/samba/shared
     ui_ok "Share directories created"
 
     ui_step "Writing /etc/samba/smb.conf"
@@ -135,24 +133,15 @@ EOF_ZRAM
     guest ok = no
     valid users = @"Domain Users" @"Domain Computers"
 
-[profiles]
-    comment = User profiles and folder redirection
-    path = /srv/samba/profiles
-    read only = no
-    browseable = yes
-    guest ok = no
-    valid users = @"Domain Users"
-    invalid users = root
-    admin users = @"Domain Admins"
-    veto files = /.DS_Store/.Trashes/._*/
-    delete veto files = yes
-
 [shared]
     comment = Shared organization files
     path = /srv/samba/shared
     read only = no
     browseable = yes
+    guest ok = no
     valid users = @"Domain Users"
+    create mask = 0664
+    directory mask = 2775
 
 [software]
     comment = Domain software repository
@@ -193,6 +182,15 @@ EOF_RESOLV
 
     ui_run "Enabling and starting samba-ad-dc" systemctl enable --now samba-ad-dc
     sleep 3
+
+    # Grant Domain Users POSIX group ownership on /srv/samba/shared so writes succeed
+    local du_gid=""
+    du_gid=$(wbinfo --group-info="Domain Users" 2>/dev/null | cut -d: -f3 || true)
+    if [[ ! "$du_gid" =~ ^[0-9]+$ ]]; then
+        du_gid="100"
+    fi
+    chgrp -R "$du_gid" /srv/samba/shared 2>/dev/null || true
+    chmod 2775 /srv/samba/shared 2>/dev/null || true
 
     # Apply domain password policy preset (strict corporate vs relaxed)
     if [ "${AD_PWD_PROFILE:-strict}" = "relaxed" ]; then

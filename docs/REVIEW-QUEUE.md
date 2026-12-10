@@ -63,5 +63,13 @@ _Last updated: 2026-12-09_
 - **Observed:** Assigning a group to a user currently requires typing/knowing the exact group name.
 - **Agreed direction (2026-12-09):** Replace raw text entry with an instant search/typeahead combobox + removable chips backed by the real AD group list (scales cleanly from 5 to 5,000 groups, prevents typos). Optional enterprise follow-up: "Clone groups from existing user".
 
+### R-10 · Image fit/scaling modes for SDDM, desktop wallpaper, and lockscreen
+- **Need:** Alongside full revert-to-original on disable/unset (`R-04`), expose image scaling mode (*Fill*, *Fit*, *Center*, *Stretch*, *Tile*) consistently across SDDM, Plasma desktop wallpaper, and lockscreen.
+
+### R-11 · Network Shares UX & Protocol Rethink (Cockpit `plasma-gpo` + `shares.py`)
+- **UI cleanup:** Remove the two hardcoded quick buttons (`shared` and `software`) from the shares UI — they don't fit core neutrality or `labwatch`. Core GPOs should focus on *mounting* shares cleanly, not hardcoding server share presets.
+- **Write-permission check:** Investigate why `//dc01.ad.ucosa.com/shared` mounted at `/run/linux-ad-gpo/shares/<user>/shared` is readable but rejects writes despite `read only = no` in `smb.conf` (likely POSIX ownership on `/srv/samba/shared` and/or `mount.cifs` `uid`/`gid` options).
+- **Protocol direction (5-min design before coding):** Evaluate **Kerberized NFSv4 (`sec=krb5`)** as the recommended Linux-native share transport (zero `smb.conf` edits, reuses AD Kerberos) alongside SMB3 for existing/Windows shares, plus a GPO rule to allow/block local Samba `usershares`.
+
 ## Resolved
 _(empty)_
