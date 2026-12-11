@@ -105,5 +105,9 @@ _Last updated: 2026-12-09_
 - **Observed:** Moving a user from `OU=operation-users` to `OU=Users` prevented them from logging in afterwards.
 - **Suspects to inspect:** Check `ad-directory` move operation (did it alter `userAccountControl` or DN attributes?), SSSD `ad_access_filter` / `ldap_user_search_base` / stale cache, and whether `OU=Users` vs `CN=Users` caused a mismatch.
 
+### R-20 · `block_usb_storage` does not block removable USB mounting (Polkit)
+- **Observed (2026-12-11):** With a real removable USB drive on `WKST-DEBIAN`, `m.smith` can mount USB drives both when `block_usb_storage` is enabled and when it is disabled.
+- **Suspects to inspect:** Check key name (`block_usb_storage` vs what `kiosk.py` writes to `/run/linux-ad-gpo/state/<uid>.json`), `linux-ad-gpo-check-usb` exit code/permissions (Polkit runs as `polkitd`), and `49-linux-ad-gpo-usb.rules` execution on Debian 13.
+
 ## Resolved
 _(empty)_
