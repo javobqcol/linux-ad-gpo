@@ -80,5 +80,21 @@ _Last updated: 2026-12-09_
 - **Observed:** Samba AD is provisioned with RFC2307 support (`--use-rfc2307` / `idmap_ldb:use rfc2307 = yes`), but creating/editing users and groups in Cockpit `ad-directory` does not yet expose or auto-assign RFC2307 UNIX attributes.
 - **Direction:** Verify `--use-rfc2307` in `01-samba-ad.sh` and support optional/auto-assigned RFC2307 UNIX attributes (`uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell`) when creating/editing AD users and groups (essential for enterprise Linux/NFSv4 UID consistency), alongside the group picker (`R-09`) and user avatar (`thumbnailPhoto`, P1 backlog).
 
+### R-14 · Hide Discover & System Settings icons when disabled by GPO
+- **Observed:** When Discover or System Settings are blocked by policy, the execution block works, but their icons still show up in the menu/panel.
+- **Expected behavior:** Policy-disabled apps (Discover, System Settings, etc.) should also disappear from the launcher/menu (`Hidden=true` `.desktop` overrides + `kbuildsycoca6` refresh, and clean up pinned launchers where feasible).
+
+### R-15 · Policies appearing to require a full reboot instead of logout/live apply
+- **Observed:** Some policies appear to only take effect after a full machine reboot instead of live (≤30 s) or at most a user logout/login.
+- **Expected behavior:** Audit every GPO rule so none require a full reboot (only future boot-level rules like GRUB should). Document clearly per rule: *live (≤30 s)* vs *next logout/login*.
+
+### R-16 · Desktop wallpaper not reacting on Debian (`WKST-DEBIAN`)
+- **Observed:** On `WKST-DEBIAN`, other GPOs work, but wallpaper changes do not react at all.
+- **Suspect to check when diagnosing:** Plasma 6 live wallpaper apply (`qdbus6` / `qdbus` / `dbus-send` package availability on Debian 13, or cached wallpaper path/permissions).
+
+### R-17 · GPO verification matrix & semi-automated test harness
+- **Need:** Systematically verify every GPO rule one by one with clear expected behavior ("what to enable → what to expect").
+- **Direction:** Build a lightweight verification script/checklist that auto-checks all deterministic client state (XDG layers, guards, browser JSON, Polkit, SDDM `theme.conf.user`, shares) so manual testing only covers pure visual checks (wallpaper, SDDM, hidden icons, silent KRunner).
+
 ## Resolved
 _(empty)_
