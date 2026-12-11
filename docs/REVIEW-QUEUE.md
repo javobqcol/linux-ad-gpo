@@ -72,5 +72,13 @@ _Last updated: 2026-12-09_
 - **Protocol direction (5-min design before coding):** Evaluate **Kerberized NFSv4 (`sec=krb5`)** as the recommended Linux-native share transport (zero `smb.conf` edits, reuses AD Kerberos) alongside SMB3 for existing/Windows shares, plus a GPO rule to allow/block local Samba `usershares`.
 - **Decoupled Samba shares (`include = /etc/samba/shares.conf`):** For small orgs serving SMB from the DC, keep `smb.conf` untouched and manage confined `/srv/samba/shares/<name>` entries via `/etc/samba/shares.d/*.conf` → `/etc/samba/shares.conf` + `smbcontrol all reload-config` (clean backups and painless migration to a dedicated fileserver later).
 
+### R-12 · Suppress misleading "failed" notifications for policy-disabled tools (e.g. KRunner)
+- **Observed:** With `krunner` disabled by GPO, pressing `Alt+Space` shows a Plasma notification claiming *"KRunner failed"*, which is misleading — it was intentionally blocked by policy.
+- **Expected behavior:** Policy-disabled shortcuts/tools (like KRunner) must fail silently / not trigger at all (e.g. disabling the global shortcut / `run_command=false` in KDE restrictions and suppressing error popups for blocked guards), so users see nothing instead of a fake crash.
+
+### R-13 · RFC2307 UNIX attributes (`uidNumber`, `gidNumber`, `loginShell`, `unixHomeDirectory`) in `ad-directory`
+- **Observed:** Samba AD is provisioned with RFC2307 support (`--use-rfc2307` / `idmap_ldb:use rfc2307 = yes`), but creating/editing users and groups in Cockpit `ad-directory` does not yet expose or auto-assign RFC2307 UNIX attributes.
+- **Direction:** Verify `--use-rfc2307` in `01-samba-ad.sh` and support optional/auto-assigned RFC2307 UNIX attributes (`uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell`) when creating/editing AD users and groups (essential for enterprise Linux/NFSv4 UID consistency), alongside the group picker (`R-09`) and user avatar (`thumbnailPhoto`, P1 backlog).
+
 ## Resolved
 _(empty)_
