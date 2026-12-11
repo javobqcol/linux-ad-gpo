@@ -1,14 +1,27 @@
 # Future Ideas & Evaluation Backlog — `linux-ad-gpo`
 
-> Parking lot for useful ideas raised during testing so core milestones stay focused. Items here are evaluated and prioritized for v2.1 / Milestone 6+.
+> Prioritized parking lot for ideas beyond the active milestone and [REVIEW-QUEUE.md](REVIEW-QUEUE.md) (`P0` immediate fixes/UX). Items here are evaluated and agreed before implementation.
 
-- **User Profile Photos (`thumbnailPhoto` in AD):** Upload/crop user avatar photos in Cockpit `ad-directory` (stored in standard AD `thumbnailPhoto` attribute) and sync automatically to `~/.face.icon` / AccountsService so they appear in KDE Plasma 6, SDDM login, and extension portals.
+## P1 — High Impact (v2.1)
+
+- **Optional GPO Wizard Cockpit Plugin (`gpo-wizard`, see `R-08`):** Self-contained optional Cockpit tab for non-specialist admins with extension-injectable `wizard_presets` via `extensions.d/`.
+- **Image Fit / Scaling Modes (`R-10`):** Expose consistent image scaling (*Fill*, *Fit*, *Center*, *Stretch*, *Tile*) + full revert-to-default across SDDM, Plasma desktop wallpaper, and lockscreen.
+- **Decoupled Samba Shares & Kerberized NFSv4 (`R-11`):**
+  - Prefer native **Kerberized NFSv4 (`sec=krb5`/`krb5i`)** for Linux-to-Linux shares (no `smb.conf` mutation, kernel-native, reuses AD Kerberos) while keeping SMB3 support for mixed/existing shares.
+  - For small orgs serving SMB from the DC, keep `smb.conf` untouched using `include = /etc/samba/shares.conf` (generated from `/etc/samba/shares.d/*.conf` for confined `/srv/samba/shares/<name>`, clean backups, painless migration).
+- **Printers (CUPS) GPO & Simple Native Quotas:** Machine-scope `printers` GPO deploying driverless IPP Everywhere queues via `lpadmin` (decoupled by URI — works on DC, dedicated print server, or container, zero tattooing on unlink) + optional central CUPS queue management using native `job-page-limit` / `job-quota-period` and AD group ACLs (`-u allow:@group`).
+- **User Profile Photos (`thumbnailPhoto` in AD):** Upload/crop user avatar photos in Cockpit `ad-directory` (stored in standard AD `thumbnailPhoto`) and sync automatically to `~/.face.icon` / AccountsService for Plasma 6, SDDM, and extension portals.
+
+## P2 — Scale & Enterprise (v2.2)
+
+- **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g. `0`/hidden for kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig`).
 - **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
-- **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g., `0`/hidden for labs/kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig` regeneration).
-- **SDDM Theme Preset GPO:** Expose `sddm_theme_style` (`dark` | `light` | `split`) directly in Cockpit `plasma-gpo` to switch the SDDM greeter layout fleet-wide.
-- **GNOME Desktop Backend (`v2.1`):** Optional `client/agent/gnome_dconf.py` translating the existing desktop-agnostic GPO rules into per-user reversible `dconf` profiles + locks.
+- **Folder Redirection (Core GPO):** Basic Windows-style Folder Redirection (`Documents`, `Desktop`, etc. to network storage) as the reliable core default.
+- **GNOME Desktop Backend:** Optional `client/agent/gnome_dconf.py` translating the existing desktop-agnostic GPO rules into per-user reversible `dconf` profiles + locks.
+- **Samba `usershares` GPO:** Policy controlling whether desktop users are allowed to create local Samba `usershares` (e.g. from Dolphin).
+
+## P3 — Future / Optional (v3.0+)
+
+- **Selective Windows AD GPO Interop (SYSVOL):** Evaluate reading safe, portable Windows AD policies (e.g. drive/SMB mappings, browser policies, proxy, basic wallpaper/lock timeout) on Linux — with strict precedence: **`linux-ad-gpo` native policies always override Windows GPOs**.
+- **Optional Roaming Profiles (Core GPO):** Full roaming profile mode (kept strictly optional with clear caveats about network dependency).
 - **Optional Network Infrastructure Modules:** `BIND9_DLZ` DNS backend option, Kea DHCPv4 + DDNS, FreeRADIUS 802.1X, and local Pacman/Flatpak cache mirrors.
-- **Printers (CUPS) GPO & Simple Native Quotas:** Machine-scope `printers` GPO deploying driverless IPP Everywhere queues via `lpadmin` (decoupled by URI — works whether CUPS runs on the DC, a dedicated print server, or a container, with zero tattooing on unlink) + optional central CUPS queue management using native `job-page-limit` / `job-quota-period` and AD group ACLs (`-u allow:@group`). Extensions like `labwatch` can pause/resume classroom printing via hooks.
-- **Folder Redirection & Optional Roaming Profiles (Core GPO):** Basic Windows-style Folder Redirection (`Documents`, `Desktop`, etc. to network storage) as the reliable default, plus an optional Roaming Profiles mode (with clear caveats about network dependency).
-- **Kerberized NFSv4 (`sec=krb5`/`krb5i`) as Primary Linux Share Protocol + Samba `usershares` GPO:** Prefer native Kerberized NFSv4 for Linux-to-Linux shares (no `smb.conf` mutation, kernel-native, reuses AD Kerberos; Windows clients can optionally use Windows NFS client) while keeping SMB3 support for mixed/existing shares. Add a GPO rule controlling whether users can create local Samba `usershares` (e.g. from Dolphin).
-- **Selective Windows AD GPO Interop (SYSVOL):** Evaluate reading safe, portable Windows AD policies (e.g. drive/SMB mappings, wallpapers, basic restrictions) on Linux — with strict precedence: **`linux-ad-gpo` native policies always override Windows GPOs** when both exist.
