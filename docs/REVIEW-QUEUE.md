@@ -88,9 +88,10 @@ _Last updated: 2026-12-09_
 - **Observed:** Some policies appear to only take effect after a full machine reboot instead of live (≤30 s) or at most a user logout/login.
 - **Expected behavior:** Audit every GPO rule so none require a full reboot (only future boot-level rules like GRUB should). Document clearly per rule: *live (≤30 s)* vs *next logout/login*.
 
-### R-16 · Desktop wallpaper not reacting on Debian (`WKST-DEBIAN`)
-- **Observed:** On `WKST-DEBIAN`, other GPOs work, but wallpaper changes do not react at all.
-- **Suspect to check when diagnosing:** Plasma 6 live wallpaper apply (`qdbus6` / `qdbus` / `dbus-send` package availability on Debian 13, or cached wallpaper path/permissions).
+### R-16 · Desktop wallpaper blocked by our own Kiosk lock — **root cause found**
+- **Observed (2026-12-11):** With Kiosk policies disabled, `desktop_wallpaper` applies cleanly (even on Debian). With all Kiosk policies enabled (`kiosk_unlocked_desktop`, `kiosk_config_desktop`, `kiosk_configure_locked`), wallpaper changes stop applying.
+- **Root cause:** The agent enables Plasma Kiosk locks first, and then tries to change the wallpaper via `plasmashell` (`evaluateScript`) as the locked user — so Plasma's own Kiosk lock refuses the wallpaper write.
+- **Fix direction:** Apply/update the wallpaper configuration before enforcing the Kiosk lock (or write the managed wallpaper directly into the XDG overlay / `plasma-org.kde.plasma.desktop-appletsrc` outside the locked `evaluateScript` path). Also verified API security: remote requests without `X-API-Token` properly return `{"ok": false, "error": "unauthorized"}` (only loopback `127.0.0.1` bypasses).
 
 ### R-17 · GPO verification matrix & semi-automated test harness
 - **Need:** Systematically verify every GPO rule one by one with clear expected behavior ("what to enable → what to expect").
