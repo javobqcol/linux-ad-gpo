@@ -96,5 +96,13 @@ _Last updated: 2026-12-09_
 - **Need:** Systematically verify every GPO rule one by one with clear expected behavior ("what to enable → what to expect").
 - **Direction:** Build a lightweight verification script/checklist that auto-checks all deterministic client state (XDG layers, guards, browser JSON, Polkit, SDDM `theme.conf.user`, shares) so manual testing only covers pure visual checks (wallpaper, SDDM, hidden icons, silent KRunner).
 
+### R-18 · "Must change password at next logon" does not prompt on login
+- **Observed:** Changing a user's password in `ad-directory` and checking *"require password change at next logon"* has no visible effect when logging into the client.
+- **Suspects to inspect:** (1) verify `ad-directory` sets `pwdLastSet=0` / `--must-change-at-next-login` properly in AD; (2) check whether our custom Qt6 QML SDDM theme (`01-base-sddm.sh`) handles PAM `chauthtok` / expired-password change prompts; (3) verify SSSD/PAM account+password stack.
+
+### R-19 · User could not log in after moving between OUs (`operation-users` → `Users`)
+- **Observed:** Moving a user from `OU=operation-users` to `OU=Users` prevented them from logging in afterwards.
+- **Suspects to inspect:** Check `ad-directory` move operation (did it alter `userAccountControl` or DN attributes?), SSSD `ad_access_filter` / `ldap_user_search_base` / stale cache, and whether `OU=Users` vs `CN=Users` caused a mismatch.
+
 ## Resolved
 _(empty)_
