@@ -15,13 +15,6 @@ _Last updated: 2026-12-13_
 - **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
 - **Open UI details (before coding):** step-by-step vs single page; which risky options stay hidden behind "advanced".
 
-### R-09 · Group picker/typeahead in `ad-directory` user create/edit
-- **Observed:** Assigning a group to a user currently requires typing/knowing the exact group name.
-- **Agreed direction (2026-12-09):** Replace raw text entry with an instant search/typeahead combobox + removable chips backed by the real AD group list (scales cleanly from 5 to 5,000 groups, prevents typos). Optional enterprise follow-up: "Clone groups from existing user".
-
-### R-10 · Image fit/scaling modes for SDDM, desktop wallpaper, and lockscreen
-- **Need:** Alongside full revert-to-original on disable/unset (`R-04`), expose image scaling mode (*Fill*, *Fit*, *Center*, *Stretch*, *Tile*) consistently across SDDM, Plasma desktop wallpaper, and lockscreen.
-
 ### R-11 · Network Shares UX & Protocol Rethink (Cockpit `plasma-gpo` + `shares.py`)
 - **UI cleanup:** Remove the two hardcoded quick buttons (`shared` and `software`) from the shares UI — they don't fit core neutrality or `labwatch`. Core GPOs should focus on *mounting* shares cleanly, not hardcoding server share presets.
 - **Write-permission check:** Investigate why `//dc01.ad.ucosa.com/shared` mounted at `/run/linux-ad-gpo/shares/<user>/shared` is readable but rejects writes despite `read only = no` in `smb.conf` (likely POSIX ownership on `/srv/samba/shared` and/or `mount.cifs` `uid`/`gid` options).
@@ -47,6 +40,8 @@ _Last updated: 2026-12-13_
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 1. **Effective Result readable labels (`plasma-gpo`):** display localized human rule names from `i18n` alongside raw keys in the Effective Result table.
 2. **Password visibility toggle ("eye" icon):** add show/hide password eye button on SDDM login / password-change inputs and Cockpit `ad-directory` password fields.
+3. **Allowed Workstations picker/chips (`ad-directory`):** replace raw comma-separated workstation text entry with an instant AD computer search/typeahead + removable chips widget (same UX as `R-09` groups picker).
+4. **Wallpaper preview thumbnail scaling (`plasma-gpo`):** reflect `Center` and `Tile` modes visually inside the small 192×108 preview box (currently `object-fit: none` crops centered images inside the thumbnail).
 
 ## Resolved
 
@@ -54,6 +49,8 @@ _Last updated: 2026-12-13_
 - **R-04 · Zero-tattooing revert for wallpapers (`7a58bee`, verified live 2026-12-12):** SDDM (`sync_sddm_wallpaper`), lockscreen (reversible XDG `kscreenlockerrc` overlay + legacy tattoo cleanup), and desktop wallpaper (`revert_plasma_wallpaper`) all restore the pre-GPO default cleanly on Disabled, Not configured, or unlinked GPO.
 - **R-05 · Hito 6.1 step 1c SDDM theme presets (`a7c2c57`, verified live 2026-12-13):** Verified `split`, `light`, `dark`, and clean revert to deploy default on `v2-arch` against `dc01.ad.qlman.internal`.
 - **R-06 · Hito 6.1 step 1d SDDM video/GIF (dropped 2026-12-13):** Intentionally dropped to avoid SDDM-specific cosmetic QML debt ahead of `plasma-login-manager` / multi-DE (`GDM`). Replaced by portable wallpaper scaling (`R-10`) and DM abstraction in [BACKLOG.md](BACKLOG.md).
+- **R-09 · Group picker/typeahead & chips in `ad-directory` (`5da0f3b`, verified live 2026-12-13):** Replaced raw comma-separated group text input in user create/edit with an instant AD group search combobox + removable chips (`Enter`/`Esc`/`Backspace`) and replaced batch `+Group`/`-Group` `window.prompt` with a real AD group dropdown modal.
+- **R-10 · Portable image fit/scaling modes (`5da0f3b`, verified live 2026-12-13):** Added semantic `fill`/`fit`/`center`/`stretch`/`tile` modes across `gpo_engine.py` (with `DEPENDENT_GUARDS`), Cockpit `plasma-gpo`, SDDM `theme.conf.user` + `Main.qml` (`Image.fillMode`), lockscreen `kscreenlockerrc` (`FillMode[$i]`), and Plasma desktop wallpaper (`FillMode` apply + zero-tattooing revert). Verified live on `v2-arch` (SDDM + Plasma desktop).
 - **R-12 · Silent KRunner suppression & live restore (`7a58bee`, verified live 2026-12-12):** 3-layer contract approach — KDE Kiosk (`action/run_command[$i]=false`), silent freedesktop `.desktop` (`Exec=/bin/true`, `DBusActivatable=false`), and locale-independent live D-Bus `org.kde.kglobalaccel` (`allShortcutInfos` + `setForeignShortcut`) working identically on Plasma 6 Wayland (`kwin_wayland`) and X11 across Enabled / Disabled / Not configured.
 - **R-14 · Hide Discover & System Settings from application menu (`7a58bee`, verified live 2026-12-12):** Fixed Contract v1 `XDG_DATA_DIRS` loader in `02-gpo-agent.sh` to append `${_dir}/share` and added `org.kde.systemsettings.desktop` + `KRUNNER_APPS` hidden overlays + `kbuildsycoca6` refresh. Maintainer decision: intentionally do not hack user-pinned panel launchers in `appletsrc` to avoid fragile DE-specific coupling.
 - **R-16 · Desktop wallpaper apply under Kiosk lock (`7a58bee`, verified live 2026-12-12):** Snapshots original containments and writes `plasma-org.kde.plasma.desktop-appletsrc` + restarts `plasma-plasmashell.service` when desktop Kiosk locks are active, reverting cleanly when disabled/unset.
