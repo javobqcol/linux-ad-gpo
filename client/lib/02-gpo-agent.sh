@@ -133,7 +133,7 @@ if [ -n "${USER:-}" ] && [ -d /etc/linux-ad-gpo/xdg-layers.d ]; then
             _dir=$(printf "%s" "$_line" | sed "s|\${USER}|${USER}|g")
             [ -n "$_dir" ] || continue
             _gpo_cfg="${_gpo_cfg:+${_gpo_cfg}:}${_dir}"
-            _gpo_data="${_gpo_data:+${_gpo_data}:}${_dir}"
+            _gpo_data="${_gpo_data:+${_gpo_data}:}${_dir}/share"
         done < "$_f"
     done
     if [ -n "$_gpo_cfg" ]; then
@@ -184,9 +184,8 @@ cat > /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules << 'EOF_POLKIT'
 // linux-ad-gpo Contract v1 — neutral per-user USB storage policy
 // Extensions may place higher-priority rules in 20-<ext>-usb.rules.
 polkit.addRule(function(action, subject) {
-    if (action.id === "org.freedesktop.udisks2.filesystem-mount" ||
-        action.id === "org.freedesktop.udisks2.filesystem-mount-system" ||
-        action.id === "org.freedesktop.udisks2.filesystem-mount-other-seat") {
+    if (action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") === 0 ||
+        action.id.indexOf("org.freedesktop.udisks2.encrypted-unlock") === 0) {
         if (!subject.user || subject.user === "root") {
             return polkit.Result.NOT_HANDLED;
         }

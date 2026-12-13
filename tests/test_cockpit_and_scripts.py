@@ -138,6 +138,13 @@ class TestCockpitAndScripts(unittest.TestCase):
             )
             self.assertFalse(json.loads(res_rev.stdout)["enabled"])
 
+    def test_client_agent_installer_contract_v1_hooks(self) -> None:
+        """Verify Contract v1 XDG_DATA_DIRS (<dir>/share, R-14) and Polkit USB actions (R-20)."""
+        installer = (REPO_ROOT / "client" / "lib" / "02-gpo-agent.sh").read_text(encoding="utf-8")
+        self.assertIn('_gpo_data="${_gpo_data:+${_gpo_data}:}${_dir}/share"', installer)
+        self.assertIn('action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") === 0', installer)
+        self.assertIn('action.id.indexOf("org.freedesktop.udisks2.encrypted-unlock") === 0', installer)
+
 
 if __name__ == "__main__":
     unittest.main()

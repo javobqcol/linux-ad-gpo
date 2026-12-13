@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import configparser
 import hashlib
+import json
 import os
 import re
 import subprocess
@@ -16,6 +17,16 @@ from .config import AgentConfig
 
 SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
 ALLOWED_WP_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
+DESKTOP_CONTAINMENT_PLUGINS = frozenset({
+    "org.kde.plasma.folder",
+    "org.kde.desktopcontainment",
+    "org.kde.plasma.desktop",
+})
+KIOSK_DESKTOP_LOCK_RULES = (
+    "kiosk_unlocked_desktop",
+    "kiosk_configure_locked",
+    "kiosk_config_desktop",
+)
 
 
 def apply_system_rules(rules: dict[str, Any]) -> str | None:
@@ -246,14 +257,312 @@ def _detect_user_gui_env(uid: int) -> dict[str, str]:
     return extra
 
 
-def apply_plasma_wallpaper(config: AgentConfig, uid: int, gid: int, username: str, uhome: str, wp_path: str, wp_hash: str) -> None:
-    sig_file = Path(config.run_dir) / f"wp_applied_{uid}"
-    cur_sig = f"{wp_path}:{wp_hash}"
-    if sig_file.is_file() and sig_file.read_text(encoding="utf-8").strip() == cur_sig:
-        return
+def cleanup_cached_wallpapers(backgrounds_dir: str | Path, file_prefix: str) -> int:
+    """Remove cached GPO wallpapers matching ``<file_prefix>-*`` and return removed count."""
+    bg_dir = Path(backgrounds_dir)
+    if not bg_dir.is_dir():
+        return 0
+    removed = 0
+    for old_wp in bg_dir.glob(f"{file_prefix}-*"):
+        if old_wp.is_file():
+            try:
+                old_wp.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def sync_sddm_wallpaper(
+    backgrounds_dir: str | Path,
+    *,
+    enabled: bool,
+    wp_local: str = "",
+    wp_hash: str = "",
+) -> bool:
+    """Apply or revert SDDM login wallpaper without tattooing (R-04).
+
+    When ``enabled`` is True and ``wp_local`` exists, backs up any pre-existing non-GPO
+    ``sddm-login.jpg`` once to ``.sddm-login-default.jpg`` and installs the GPO image.
+    When ``enabled`` is False (disabled, not configured, or unlinked), restores
+    ``.sddm-login-default.jpg`` if present or removes the GPO-installed ``sddm-login.jpg``
+    so the SDDM theme falls back to its built-in gradient.
+    Returns True if ``sddm-login.jpg`` changed on disk.
+    """
+    bg_dir = Path(backgrounds_dir)
+    bg_dir.mkdir(parents=True, exist_ok=True)
+    sddm_dest = bg_dir / "sddm-login.jpg"
+    sddm_def = bg_dir / ".sddm-login-default.jpg"
+    sddm_marker = bg_dir / ".sddm-login-gpo.sha256"
+
+    if enabled and wp_local and Path(wp_local).is_file():
+        src_bytes = Path(wp_local).read_bytes()
+        target_hash = wp_hash or hashlib.sha256(src_bytes).hexdigest()
+        # Preserve any pre-existing non-GPO sddm-login.jpg before first overwrite
+        if sddm_dest.is_file() and not sddm_def.is_file() and not sddm_marker.is_file():
+            tmp_def = bg_dir / f".sddm-login-default.{os.getpid()}.tmp"
+            tmp_def.write_bytes(sddm_dest.read_bytes())
+            os.chmod(tmp_def, 0o644)
+            os.replace(tmp_def, sddm_def)
+        cur_h = hashlib.sha256(sddm_dest.read_bytes()).hexdigest() if sddm_dest.is_file() else ""
+        if cur_h != target_hash:
+            tmp_s = sddm_dest.with_name(f".sddm-login.{os.getpid()}.tmp")
+            tmp_s.write_bytes(src_bytes)
+            os.chmod(tmp_s, 0o644)
+            os.replace(tmp_s, sddm_dest)
+            sddm_marker.write_text(target_hash + "\n", encoding="utf-8")
+            os.chmod(sddm_marker, 0o644)
+            return True
+        if not sddm_marker.is_file():
+            sddm_marker.write_text(target_hash + "\n", encoding="utf-8")
+            os.chmod(sddm_marker, 0o644)
+        return False
+
+    # Disabled / not configured / GPO unlinked -> revert cleanly
+    removed_cache = cleanup_cached_wallpapers(bg_dir, "gpo-sddm")
+    had_gpo = sddm_marker.is_file() or removed_cache > 0
+    sddm_marker.unlink(missing_ok=True)
+
+    if sddm_def.is_file():
+        def_b = sddm_def.read_bytes()
+        if not sddm_dest.is_file() or sddm_dest.read_bytes() != def_b:
+            tmp_r = sddm_dest.with_name(f".sddm-login.{os.getpid()}.tmp")
+            tmp_r.write_bytes(def_b)
+            os.chmod(tmp_r, 0o644)
+            os.replace(tmp_r, sddm_dest)
+            return True
+        return False
+
+    if sddm_dest.is_file() and had_gpo:
+        sddm_dest.unlink(missing_ok=True)
+        return True
+    return False
+
+
+def clear_legacy_lockscreen_wallpaper(rc_path: Path, uid: int = 0, gid: int = 0) -> bool:
+    """Remove legacy GPO lockscreen wallpaper entries previously tattooed into kscreenlockerrc."""
+    if not rc_path.is_file():
+        return False
+    cfg = configparser.RawConfigParser()
+    cfg.optionxform = str
+    try:
+        cfg.read(rc_path, encoding="utf-8")
+    except Exception:
+        return False
+
+    sec_g, sec_w = "Greeter", "Greeter][Wallpaper][org.kde.image][General"
+    img = cfg.get(sec_w, "Image", fallback="") if cfg.has_section(sec_w) else ""
+    if "gpo-lockscreen-" not in img:
+        return False
+
+    cfg.remove_option(sec_w, "Image")
+    if not cfg.options(sec_w):
+        cfg.remove_section(sec_w)
+    if cfg.has_section(sec_g) and cfg.get(sec_g, "WallpaperPlugin", fallback="") == "org.kde.image":
+        cfg.remove_option(sec_g, "WallpaperPlugin")
+        if not cfg.options(sec_g):
+            cfg.remove_section(sec_g)
+
+    if not cfg.sections():
+        rc_path.unlink(missing_ok=True)
+        return True
+
+    tmp = rc_path.with_name(f".{rc_path.name}.{os.getpid()}.tmp")
+    with open(tmp, "w", encoding="utf-8") as fh:
+        cfg.write(fh, space_around_delimiters=False)
+    if os.geteuid() == 0:
+        try:
+            os.chown(tmp, uid, gid)
+        except OSError:
+            pass
+    os.chmod(tmp, 0o644 if uid == 0 else 0o600)
+    os.replace(tmp, rc_path)
+    return True
+
+
+def _find_desktop_containment_ids(lines: list[str]) -> list[str]:
+    desktop_ids: list[str] = []
+    cur_sec = ""
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur_sec = s
+            continue
+        m = re.match(r"^\[Containments\]\[(\d+)\]$", cur_sec)
+        if m and s.startswith("plugin="):
+            plug = s.split("=", 1)[1].strip()
+            if plug in DESKTOP_CONTAINMENT_PLUGINS:
+                cid = m.group(1)
+                if cid not in desktop_ids:
+                    desktop_ids.append(cid)
+    return desktop_ids
+
+
+def snapshot_appletsrc_wallpapers(appletsrc_path: str | Path) -> dict[str, dict[str, str | None]]:
+    """Capture original per-containment wallpaper plugin and image before GPO overwrites them."""
+    p = Path(appletsrc_path)
+    if not p.is_file():
+        return {}
+    lines = p.read_text(encoding="utf-8", errors="replace").splitlines()
+    desktop_ids = _find_desktop_containment_ids(lines)
+    if not desktop_ids:
+        return {}
+
+    snap: dict[str, dict[str, str | None]] = {
+        cid: {"wallpaper_plugin": None, "image": None} for cid in desktop_ids
+    }
+    cont_sec_map = {f"[Containments][{cid}]": cid for cid in desktop_ids}
+    wp_sec_map = {f"[Containments][{cid}][Wallpaper][org.kde.image][General]": cid for cid in desktop_ids}
+
+    cur_sec = ""
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            cur_sec = s
+            continue
+        if cur_sec in cont_sec_map and "=" in s:
+            k, v = s.split("=", 1)
+            if k.strip().lower() == "wallpaperplugin":
+                snap[cont_sec_map[cur_sec]]["wallpaper_plugin"] = v.strip()
+        elif cur_sec in wp_sec_map and s.startswith("Image="):
+            val = s.split("=", 1)[1].strip()
+            # Never snapshot an already-tattooed GPO wallpaper as the user's original
+            snap[wp_sec_map[cur_sec]]["image"] = None if "gpo-desktop-" in val else val
+    return snap
+
+
+def _appletsrc_has_gpo_wallpaper(appletsrc_path: str | Path) -> bool:
+    p = Path(appletsrc_path)
+    if not p.is_file():
+        return False
+    try:
+        for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
+            s = line.strip()
+            if s.startswith("Image=") and "gpo-desktop-" in s:
+                return True
+    except OSError:
+        pass
+    return False
+
+
+def update_appletsrc_wallpaper(
+    appletsrc_path: str | Path,
+    wp_uri: str | None,
+    uid: int,
+    gid: int,
+    *,
+    restore_map: dict[str, dict[str, str | None]] | None = None,
+) -> bool:
+    """Set or restore desktop containment wallpapers directly in plasma-org.kde.plasma.desktop-appletsrc.
+
+    When ``wp_uri`` is a non-empty string, sets ``org.kde.image`` + ``Image=<wp_uri>`` on all
+    desktop containments (works even when Kiosk locks reject D-Bus evaluateScript, R-16).
+    When ``wp_uri`` is None, restores each containment from ``restore_map`` (removing ``Image=``
+    so Plasma reverts to the distro default if no original image was set, R-04).
+    Returns True if the file was modified.
+    """
+    p = Path(appletsrc_path)
+    if not p.is_file():
+        return False
+    orig_text = p.read_text(encoding="utf-8", errors="replace")
+    lines = orig_text.splitlines()
+    desktop_ids = _find_desktop_containment_ids(lines)
+    if not desktop_ids:
+        return False
+
+    cont_sec_map = {f"[Containments][{cid}]": cid for cid in desktop_ids}
+    wp_sec_map = {f"[Containments][{cid}][Wallpaper][org.kde.image][General]": cid for cid in desktop_ids}
+
+    def _target_image(cid: str) -> str | None:
+        if wp_uri:
+            return wp_uri
+        info = (restore_map or {}).get(cid) or {}
+        val = info.get("image")
+        return str(val) if val else None
+
+    def _target_plugin(cid: str) -> str | None:
+        if wp_uri:
+            return "org.kde.image"
+        info = (restore_map or {}).get(cid) or {}
+        val = info.get("wallpaper_plugin")
+        return str(val) if val else None
+
+    seen_wp_sec: set[str] = set()
+    seen_wp_img: set[str] = set()
+    seen_cont_plug: set[str] = set()
+    out: list[str] = []
+    cur_sec = ""
+
+    def _flush_section_defaults(sec: str) -> None:
+        if sec in wp_sec_map and sec not in seen_wp_img:
+            tgt_img = _target_image(wp_sec_map[sec])
+            if tgt_img:
+                out.append(f"Image={tgt_img}")
+            seen_wp_img.add(sec)
+        if sec in cont_sec_map and sec not in seen_cont_plug:
+            tgt_plug = _target_plugin(cont_sec_map[sec])
+            if tgt_plug:
+                out.append(f"wallpaperplugin={tgt_plug}")
+            seen_cont_plug.add(sec)
+
+    for line in lines:
+        s = line.strip()
+        if s.startswith("[") and s.endswith("]"):
+            _flush_section_defaults(cur_sec)
+            cur_sec = s
+            if cur_sec in wp_sec_map:
+                seen_wp_sec.add(cur_sec)
+            out.append(line)
+            continue
+
+        if cur_sec in wp_sec_map and s.startswith("Image="):
+            tgt_img = _target_image(wp_sec_map[cur_sec])
+            if tgt_img:
+                out.append(f"Image={tgt_img}")
+            seen_wp_img.add(cur_sec)
+            continue
+
+        if cur_sec in cont_sec_map and "=" in s:
+            key_raw = s.split("=", 1)[0].strip()
+            if key_raw.lower() == "wallpaperplugin":
+                tgt_plug = _target_plugin(cont_sec_map[cur_sec])
+                if tgt_plug:
+                    out.append(f"{key_raw}={tgt_plug}")
+                else:
+                    out.append(line)
+                seen_cont_plug.add(cur_sec)
+                continue
+
+        out.append(line)
+
+    _flush_section_defaults(cur_sec)
+
+    for sec_hdr, cid in wp_sec_map.items():
+        if sec_hdr not in seen_wp_sec:
+            tgt_img = _target_image(cid)
+            if tgt_img:
+                out.append("")
+                out.append(sec_hdr)
+                out.append(f"Image={tgt_img}")
+
+    new_text = "\n".join(out) + "\n"
+    if new_text == orig_text:
+        return False
+
+    tmp = p.parent / f".{p.name}.{os.getpid()}.tmp"
+    tmp.write_text(new_text, encoding="utf-8")
+    if os.geteuid() == 0:
+        try:
+            os.chown(tmp, uid, gid)
+        except OSError:
+            pass
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, p)
+    return True
+
+
+def _build_user_gui_cmd(uid: int, gid: int, username: str, uhome: str) -> list[str]:
     bus_path = f"/run/user/{uid}/bus"
-    if not os.path.exists(bus_path):
-        return
     gui = _detect_user_gui_env(uid)
     env_args = [
         f"USER={username}", f"LOGNAME={username}", f"HOME={uhome}",
@@ -265,25 +574,122 @@ def apply_plasma_wallpaper(config: AgentConfig, uid: int, gid: int, username: st
             env_args.append(f"{k}={gui[k]}")
     if not gui.get("WAYLAND_DISPLAY") and not gui.get("DISPLAY"):
         env_args.append("QT_QPA_PLATFORM=offscreen")
+    return ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups", "env", *env_args]
 
-    base_cmd = ["setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups", "env", *env_args]
-    res = subprocess.run([*base_cmd, "plasma-apply-wallpaperimage", wp_path], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False)
-    if res.returncode == 0:
+
+def apply_plasma_wallpaper(
+    config: AgentConfig,
+    uid: int,
+    gid: int,
+    username: str,
+    uhome: str,
+    wp_path: str,
+    wp_hash: str,
+    *,
+    kiosk_locked: bool = False,
+) -> bool:
+    sig_file = Path(config.run_dir) / f"wp_applied_{uid}"
+    cur_sig = f"set:{wp_path}:{wp_hash}"
+    if sig_file.is_file() and sig_file.read_text(encoding="utf-8").strip() == cur_sig:
+        return False
+    bus_path = f"/run/user/{uid}/bus"
+    if not os.path.exists(bus_path):
+        return False
+
+    appletsrc = Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+    backup_file = Path(config.cache_dir) / f"desktop-wp-orig-{uid}.json"
+    if not backup_file.is_file() and appletsrc.is_file():
+        snap = snapshot_appletsrc_wallpapers(appletsrc)
+        if snap:
+            backup_file.parent.mkdir(parents=True, exist_ok=True)
+            tmp_b = backup_file.with_name(f".{backup_file.name}.{os.getpid()}.tmp")
+            tmp_b.write_text(json.dumps(snap, indent=2) + "\n", encoding="utf-8")
+            os.chmod(tmp_b, 0o644)
+            os.replace(tmp_b, backup_file)
+
+    base_cmd = _build_user_gui_cmd(uid, gid, username, uhome)
+    wp_uri = f"file://{wp_path}"
+
+    if not kiosk_locked:
+        res = subprocess.run(
+            [*base_cmd, "plasma-apply-wallpaperimage", wp_path],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+        )
+        if res.returncode == 0:
+            sig_file.parent.mkdir(parents=True, exist_ok=True)
+            sig_file.write_text(cur_sig, encoding="utf-8")
+            return True
+
+        js = (
+            'var ds = desktops(); for (var i = 0; i < ds.length; i++) {'
+            ' var d = ds[i]; d.wallpaperPlugin = "org.kde.image";'
+            ' d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];'
+            f' d.writeConfig("Image", "{wp_uri}"); }}'
+        )
+        res2 = subprocess.run(
+            [*base_cmd, "busctl", "--user", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", js],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+        )
+        if res2.returncode == 0:
+            sig_file.parent.mkdir(parents=True, exist_ok=True)
+            sig_file.write_text(cur_sig, encoding="utf-8")
+            return True
+
+    # Kiosk-safe path (R-16): stop plasmashell, patch appletsrc directly, restart plasmashell
+    if appletsrc.is_file():
+        subprocess.run(
+            [*base_cmd, "systemctl", "--user", "stop", "plasma-plasmashell.service"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+        )
+        update_appletsrc_wallpaper(appletsrc, wp_uri, uid, gid)
+        subprocess.run(
+            [*base_cmd, "systemctl", "--user", "start", "plasma-plasmashell.service"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+        )
         sig_file.parent.mkdir(parents=True, exist_ok=True)
         sig_file.write_text(cur_sig, encoding="utf-8")
-        return
+        return True
+    return False
 
-    wp_uri = f"file://{wp_path}"
-    js = (
-        'var ds = desktops(); for (var i = 0; i < ds.length; i++) {'
-        ' var d = ds[i]; d.wallpaperPlugin = "org.kde.image";'
-        ' d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];'
-        f' d.writeConfig("Image", "{wp_uri}"); }}'
-    )
-    res2 = subprocess.run(
-        [*base_cmd, "busctl", "--user", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", js],
+
+def revert_plasma_wallpaper(
+    config: AgentConfig,
+    uid: int,
+    gid: int,
+    username: str,
+    uhome: str,
+) -> bool:
+    """Restore original desktop wallpaper (or distro default) when desktop_wallpaper GPO is unset/disabled (R-04)."""
+    sig_file = Path(config.run_dir) / f"wp_applied_{uid}"
+    backup_file = Path(config.cache_dir) / f"desktop-wp-orig-{uid}.json"
+    appletsrc = Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+
+    had_sig = sig_file.is_file() and sig_file.read_text(encoding="utf-8", errors="ignore").strip().startswith("set:")
+    needs_revert = backup_file.is_file() or had_sig or _appletsrc_has_gpo_wallpaper(appletsrc)
+    if not needs_revert:
+        return False
+    if not os.path.exists(f"/run/user/{uid}/bus") or not appletsrc.is_file():
+        return False
+
+    restore_map: dict[str, dict[str, str | None]] = {}
+    if backup_file.is_file():
+        try:
+            loaded = json.loads(backup_file.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                restore_map = loaded
+        except Exception:
+            restore_map = {}
+
+    base_cmd = _build_user_gui_cmd(uid, gid, username, uhome)
+    subprocess.run(
+        [*base_cmd, "systemctl", "--user", "stop", "plasma-plasmashell.service"],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
     )
-    if res2.returncode == 0:
-        sig_file.parent.mkdir(parents=True, exist_ok=True)
-        sig_file.write_text(cur_sig, encoding="utf-8")
+    update_appletsrc_wallpaper(appletsrc, None, uid, gid, restore_map=restore_map)
+    subprocess.run(
+        [*base_cmd, "systemctl", "--user", "start", "plasma-plasmashell.service"],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+    )
+    backup_file.unlink(missing_ok=True)
+    sig_file.unlink(missing_ok=True)
+    return True

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import fcntl
-import hashlib
 import json
 import os
 import pwd
@@ -29,11 +28,15 @@ from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
 from .shares import sync_shared_resources
 from .system_rules import (
-    apply_lockscreen_wallpaper,
+    KIOSK_DESKTOP_LOCK_RULES,
     apply_plasma_wallpaper,
     apply_sddm_theme_style,
     apply_system_rules,
+    cleanup_cached_wallpapers,
+    clear_legacy_lockscreen_wallpaper,
     download_cached_wallpaper,
+    revert_plasma_wallpaper,
+    sync_sddm_wallpaper,
 )
 
 
@@ -190,6 +193,7 @@ def run_check_usb(config: AgentConfig, username: str) -> int:
 def run_full_sync(config: AgentConfig) -> int:
     run_dir = Path(config.run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
+    os.chmod(run_dir, 0o755)
     lock_fh = open(run_dir / "sync.lock", "w", encoding="utf-8")
     try:
         fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -235,31 +239,28 @@ def run_full_sync(config: AgentConfig) -> int:
             if apply_sddm_theme_style(config.sddm_theme_dir, rules.get("sddm_theme_style")) and cur_uid < 1000:
                 subprocess.run(["systemctl", "try-restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
-            # SDDM login wallpaper
-            sddm_dest = Path(config.backgrounds_dir) / "sddm-login.jpg"
-            sddm_def = Path(config.backgrounds_dir) / ".sddm-login-default.jpg"
-            if rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"):
-                wp_local, wp_hash = download_cached_wallpaper(config, client, str(rules["sddm_login_wallpaper_path"]), "gpo-sddm")
-                if wp_local:
-                    cur_h = hashlib.sha256(sddm_dest.read_bytes()).hexdigest() if sddm_dest.is_file() else ""
-                    if cur_h != wp_hash:
-                        tmp_s = sddm_dest.with_name(f".sddm-login.{os.getpid()}.tmp")
-                        tmp_s.write_bytes(Path(wp_local).read_bytes())
-                        os.chmod(tmp_s, 0o644)
-                        os.replace(tmp_s, sddm_dest)
-                        if cur_uid < 1000:
-                            subprocess.run(["systemctl", "restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-            elif rules.get("sddm_login_wallpaper") is False and sddm_def.is_file():
-                def_b = sddm_def.read_bytes()
-                if not sddm_dest.is_file() or sddm_dest.read_bytes() != def_b:
-                    sddm_dest.write_bytes(def_b)
+            # SDDM login wallpaper (zero tattooing on disabled / unset / unlinked, R-04)
+            sddm_enabled = bool(rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"))
+            sddm_wp_local, sddm_wp_hash = "", ""
+            if sddm_enabled:
+                sddm_wp_local, sddm_wp_hash = download_cached_wallpaper(
+                    config, client, str(rules["sddm_login_wallpaper_path"]), "gpo-sddm"
+                )
+            if (not sddm_enabled or sddm_wp_local) and sync_sddm_wallpaper(
+                config.backgrounds_dir,
+                enabled=sddm_enabled,
+                wp_local=sddm_wp_local,
+                wp_hash=sddm_wp_hash,
+            ) and cur_uid < 1000:
+                subprocess.run(["systemctl", "try-restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
-            # Lockscreen wallpaper
+            # Lockscreen wallpaper (reversible XDG overlay via kiosk.py; clean up any legacy tattoo, R-04)
             lock_wp = ""
             if rules.get("lockscreen_wallpaper") is True and rules.get("lockscreen_wallpaper_path"):
                 lock_wp, _ = download_cached_wallpaper(config, client, str(rules["lockscreen_wallpaper_path"]), "gpo-lockscreen")
-                if lock_wp:
-                    apply_lockscreen_wallpaper(Path("/etc/xdg/kscreenlockerrc"), lock_wp, 0, 0)
+            else:
+                cleanup_cached_wallpapers(config.backgrounds_dir, "gpo-lockscreen")
+            clear_legacy_lockscreen_wallpaper(Path("/etc/xdg/kscreenlockerrc"), 0, 0)
 
             # Trigger async Flatpak worker if Machine Flatpak spec changed
             if write_flatpak_desired_if_changed(config, rules):
@@ -273,9 +274,20 @@ def run_full_sync(config: AgentConfig) -> int:
                 except KeyError:
                     uhome, ugid = f"/home/{cur_user}", cur_uid
 
-                sync_kde_kiosk_and_guards(config, uid=cur_uid, gid=ugid, username=cur_user, rules=rules, pam_mode=False, rules_hash=rules_hash)
+                sync_kde_kiosk_and_guards(
+                    config,
+                    uid=cur_uid,
+                    gid=ugid,
+                    username=cur_user,
+                    rules=rules,
+                    pam_mode=False,
+                    rules_hash=rules_hash,
+                    lockscreen_wallpaper_path=lock_wp,
+                )
 
                 if os.path.isdir(uhome):
+                    clear_legacy_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", cur_uid, ugid)
+
                     if rules.get("disable_baloo") is True:
                         bp = Path(uhome) / ".config" / "baloofilerc"
                         bp.parent.mkdir(parents=True, exist_ok=True)
@@ -292,13 +304,17 @@ def run_full_sync(config: AgentConfig) -> int:
                             if os.geteuid() == 0:
                                 os.chown(pdp, cur_uid, ugid)
 
+                    kiosk_desktop_locked = any(rules.get(k) is True for k in KIOSK_DESKTOP_LOCK_RULES)
                     if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):
                         wp_local, wp_hash = download_cached_wallpaper(config, client, str(rules["desktop_wallpaper_path"]), "gpo-desktop")
                         if wp_local:
-                            apply_plasma_wallpaper(config, cur_uid, ugid, cur_user, uhome, wp_local, wp_hash)
-
-                    if lock_wp:
-                        apply_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", lock_wp, cur_uid, ugid)
+                            apply_plasma_wallpaper(
+                                config, cur_uid, ugid, cur_user, uhome, wp_local, wp_hash,
+                                kiosk_locked=kiosk_desktop_locked,
+                            )
+                    else:
+                        revert_plasma_wallpaper(config, cur_uid, ugid, cur_user, uhome)
+                        cleanup_cached_wallpapers(config.backgrounds_dir, "gpo-desktop")
 
                     sync_shared_resources(
                         config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,

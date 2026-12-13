@@ -28,7 +28,13 @@ from agent.inventory_report import (  # noqa: E402
 )
 from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
 from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
-from agent.system_rules import apply_sddm_theme_style  # noqa: E402
+from agent.system_rules import (  # noqa: E402
+    apply_plasma_wallpaper,
+    apply_sddm_theme_style,
+    clear_legacy_lockscreen_wallpaper,
+    revert_plasma_wallpaper,
+    sync_sddm_wallpaper,
+)
 
 
 class TestClientAgentHooks(unittest.TestCase):
@@ -94,7 +100,9 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertTrue(script.is_file())
         self.assertTrue(script.read_text(encoding="utf-8").startswith("#!/usr/bin/env bash\n"))
 
-        # USB state written & checked by Polkit helper
+        # USB state written with 0644 (world-readable for polkitd, R-20) & checked by Polkit helper
+        state_file = self.cfg.state_dir / f"{uid}.json"
+        self.assertEqual(oct(state_file.stat().st_mode & 0o777), "0o644")
         fake_pw = mock.Mock(pw_uid=uid, pw_gid=gid, pw_dir=str(self.base / "home" / user))
         with mock.patch("agent.sync.pwd.getpwnam", return_value=fake_pw):
             self.assertEqual(run_check_usb(self.cfg, user), 1)
@@ -289,6 +297,233 @@ class TestClientAgentHooks(unittest.TestCase):
         (eth / "operstate").write_text("up\n", encoding="utf-8")
         st_eth = detect_sddm_hw_state(net_dir, pwr_dir)
         self.assertEqual(st_eth["net_type"], "ethernet")
+
+    def test_silent_krunner_and_hidden_desktop_entries(self) -> None:
+        """R-12 & R-14: KRunner shortcuts are suppressed silently and Discover/Settings/KRunner .desktop entries are hidden."""
+        uid, gid, user = 20002, 20002, "msmith"
+        rules_on = {
+            "kiosk_run_command": True,
+            "disable_discover": True,
+            "block_systemsettings": True,
+        }
+        res = sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules=rules_on, pam_mode=False, rules_hash="k1"
+        )
+        self.assertTrue(res["block_krunner"])
+        self.assertTrue(res["shortcuts_changed"])
+
+        shortcuts = (self.cfg.xdg_base / user / "kglobalshortcutsrc").read_text(encoding="utf-8")
+        self.assertIn("[services][org.kde.krunner.desktop]", shortcuts)
+        self.assertIn("_launch[$i]=none\n", shortcuts)
+        self.assertIn("RunClipboard[$i]=none\n", shortcuts)
+
+        apps_dir = self.cfg.xdg_base / user / "share" / "applications"
+        krunner_desktop = (apps_dir / "org.kde.krunner.desktop").read_text(encoding="utf-8")
+        self.assertIn("Exec=/bin/true", krunner_desktop)
+        self.assertIn("DBusActivatable=false", krunner_desktop)
+        self.assertNotIn("TryExec=/nonexistent", krunner_desktop)
+        for desktop_name in ("org.kde.krunner.desktop", "org.kde.discover.desktop", "systemsettings.desktop", "org.kde.systemsettings.desktop"):
+            text = (apps_dir / desktop_name).read_text(encoding="utf-8")
+            self.assertIn("Hidden=true", text, desktop_name)
+            self.assertIn("NoDisplay=true", text, desktop_name)
+
+        # Live D-Bus shortcut clear + idempotency + zero-tattooing restore (Wayland & X11)
+        dbus_active = {
+            "_launch": [16777362, 150994993, 134217760],
+            "RunClipboard": [184549425],
+        }
+
+        def _fake_dbus_run(cmd, **kwargs):
+            m = mock.MagicMock(returncode=0, stdout="")
+            if "allShortcutInfos" in cmd:
+                m.stdout = json.dumps({
+                    "type": "a(ssssssaiai)",
+                    "data": [[
+                        ["RunClipboard", "Run command on clipboard contents", "org.kde.krunner.desktop", "KRunner", "default", "Default Context", list(dbus_active["RunClipboard"]), [184549425]],
+                        ["_launch", "KRunner", "org.kde.krunner.desktop", "KRunner", "default", "Default Context", list(dbus_active["_launch"]), [16777362, 150994993, 134217760]],
+                    ]],
+                })
+            elif "setForeignShortcut" in cmd:
+                idx = cmd.index("setForeignShortcut")
+                act_name = cmd[idx + 4]
+                n_keys = int(cmd[idx + 7])
+                dbus_active[act_name] = [int(k) for k in cmd[idx + 8 : idx + 8 + n_keys]]
+            return m
+
+        real_exists = os.path.exists
+
+        with mock.patch(
+            "agent.kiosk.os.path.exists",
+            side_effect=lambda p: True if str(p) == f"/run/user/{uid}/bus" else real_exists(p),
+        ), mock.patch("agent.kiosk.subprocess.run", side_effect=_fake_dbus_run) as m_dbus:
+            sync_kde_kiosk_and_guards(
+                self.cfg, uid=uid, gid=gid, username=user, rules={"kiosk_run_command": True}, pam_mode=False, rules_hash="k1b"
+            )
+            clear_calls = [c.args[0] for c in m_dbus.call_args_list if "setForeignShortcut" in c.args[0]]
+            self.assertEqual(len(clear_calls), 2)
+            self.assertEqual(dbus_active["_launch"], [])
+            self.assertEqual(dbus_active["RunClipboard"], [])
+
+            # Idempotent second run does not spam D-Bus
+            m_dbus.reset_mock()
+            sync_kde_kiosk_and_guards(
+                self.cfg, uid=uid, gid=gid, username=user, rules={"kiosk_run_command": True}, pam_mode=False, rules_hash="k1c"
+            )
+            self.assertFalse(any("setForeignShortcut" in c.args[0] for c in m_dbus.call_args_list))
+
+            # Revert -> shortcuts overlay & hidden .desktop removed, D-Bus defaults restored
+            m_dbus.reset_mock()
+            res_off = sync_kde_kiosk_and_guards(
+                self.cfg, uid=uid, gid=gid, username=user, rules={}, pam_mode=False, rules_hash="k2"
+            )
+            self.assertEqual(dbus_active["_launch"], [16777362, 150994993, 134217760])
+            self.assertEqual(dbus_active["RunClipboard"], [184549425])
+
+        self.assertFalse(res_off["block_krunner"])
+        self.assertTrue(res_off["shortcuts_changed"])
+        self.assertFalse((self.cfg.xdg_base / user / "kglobalshortcutsrc").exists())
+        self.assertFalse((apps_dir / "org.kde.krunner.desktop").exists())
+        self.assertFalse((apps_dir / "org.kde.discover.desktop").exists())
+        self.assertFalse((apps_dir / "systemsettings.desktop").exists())
+        self.assertFalse((Path(self.cfg.cache_dir) / f"krunner-shortcuts-blocked-{uid}").exists())
+
+    def test_sddm_wallpaper_apply_and_zero_tattooing_revert(self) -> None:
+        """R-04: SDDM wallpaper backs up pre-existing default or removes GPO image on disabled/unset."""
+        bg_dir = Path(self.cfg.backgrounds_dir)
+        bg_dir.mkdir(parents=True, exist_ok=True)
+        gpo_img = bg_dir / "gpo-sddm-111111111111.jpg"
+        gpo_img.write_bytes(b"GPO-IMG-1")
+
+        # Case A: fresh workstation (no default image -> theme gradient)
+        self.assertTrue(sync_sddm_wallpaper(bg_dir, enabled=True, wp_local=str(gpo_img)))
+        self.assertEqual((bg_dir / "sddm-login.jpg").read_bytes(), b"GPO-IMG-1")
+        self.assertFalse(sync_sddm_wallpaper(bg_dir, enabled=True, wp_local=str(gpo_img)))  # idempotent
+        # Unset/disabled -> removes GPO image so theme reverts to gradient
+        self.assertTrue(sync_sddm_wallpaper(bg_dir, enabled=False))
+        self.assertFalse((bg_dir / "sddm-login.jpg").exists())
+        self.assertFalse(gpo_img.exists())
+        self.assertFalse(sync_sddm_wallpaper(bg_dir, enabled=False))  # idempotent
+
+        # Case B: workstation had a pre-existing custom default sddm-login.jpg
+        (bg_dir / "sddm-login.jpg").write_bytes(b"ORIG-DEFAULT")
+        gpo_img2 = bg_dir / "gpo-sddm-222222222222.jpg"
+        gpo_img2.write_bytes(b"GPO-IMG-2")
+        self.assertTrue(sync_sddm_wallpaper(bg_dir, enabled=True, wp_local=str(gpo_img2)))
+        self.assertEqual((bg_dir / "sddm-login.jpg").read_bytes(), b"GPO-IMG-2")
+        self.assertTrue((bg_dir / ".sddm-login-default.jpg").is_file())
+        # Revert restores original bytes verbatim
+        self.assertTrue(sync_sddm_wallpaper(bg_dir, enabled=False))
+        self.assertEqual((bg_dir / "sddm-login.jpg").read_bytes(), b"ORIG-DEFAULT")
+
+        # Case C: legacy tattooed VM (gpo-sddm-* exists without marker/default)
+        (bg_dir / ".sddm-login-default.jpg").unlink(missing_ok=True)
+        (bg_dir / "sddm-login.jpg").write_bytes(b"LEGACY-GPO")
+        (bg_dir / "gpo-sddm-legacy.jpg").write_bytes(b"LEGACY-GPO")
+        self.assertTrue(sync_sddm_wallpaper(bg_dir, enabled=False))
+        self.assertFalse((bg_dir / "sddm-login.jpg").exists())
+
+    def test_lockscreen_wallpaper_xdg_overlay_and_legacy_cleanup(self) -> None:
+        """R-04: Lockscreen wallpaper lives in reversible XDG overlay and cleans up legacy tattoos."""
+        uid, gid, user = 20003, 20003, "alopez"
+        wp = "/usr/local/share/backgrounds/gpo-lockscreen-abcdef123456.jpg"
+        sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules={}, pam_mode=False, lockscreen_wallpaper_path=wp
+        )
+        lockrc = self.cfg.xdg_base / user / "kscreenlockerrc"
+        txt = lockrc.read_text(encoding="utf-8")
+        self.assertIn("WallpaperPlugin[$i]=org.kde.image", txt)
+        self.assertIn(f"Image[$i]=file://{wp}", txt)
+
+        # Unset -> overlay removed completely
+        sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules={}, pam_mode=False, lockscreen_wallpaper_path=""
+        )
+        self.assertFalse(lockrc.exists())
+
+        # Legacy tattooed user kscreenlockerrc is healed while preserving user [Daemon] settings
+        legacy_rc = self.base / "user-kscreenlockerrc"
+        legacy_rc.write_text(
+            "[Daemon]\nTimeout=5\n\n"
+            "[Greeter]\nWallpaperPlugin=org.kde.image\n\n"
+            "[Greeter][Wallpaper][org.kde.image][General]\n"
+            f"Image=file://{wp}\n",
+            encoding="utf-8",
+        )
+        self.assertTrue(clear_legacy_lockscreen_wallpaper(legacy_rc, uid=uid, gid=gid))
+        cleaned = legacy_rc.read_text(encoding="utf-8")
+        self.assertIn("Timeout=5", cleaned)
+        self.assertNotIn("gpo-lockscreen-", cleaned)
+        # Non-GPO user wallpaper is never touched
+        user_rc = self.base / "custom-kscreenlockerrc"
+        user_rc.write_text(
+            "[Greeter]\nWallpaperPlugin=org.kde.image\n\n"
+            "[Greeter][Wallpaper][org.kde.image][General]\nImage=file:///home/alopez/Pictures/family.jpg\n",
+            encoding="utf-8",
+        )
+        self.assertFalse(clear_legacy_lockscreen_wallpaper(user_rc, uid=uid, gid=gid))
+
+    def test_desktop_wallpaper_kiosk_apply_and_zero_tattooing_revert(self) -> None:
+        """R-16 & R-04: Desktop wallpaper applies under Kiosk via appletsrc + plasmashell restart and reverts cleanly."""
+        uid, gid, user = 20004, 20004, "msmith"
+        uhome = self.base / "home" / user
+        appletsrc = uhome / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+        appletsrc.parent.mkdir(parents=True, exist_ok=True)
+        appletsrc.write_text(
+            "[Containments][1]\n"
+            "plugin=org.kde.plasma.folder\n"
+            "wallpaperplugin=org.kde.image\n"
+            "\n"
+            "[Containments][1][Wallpaper][org.kde.image][General]\n"
+            "Image=file:///usr/share/wallpapers/Next/contents/images/1920x1080.png\n"
+            "\n"
+            "[Containments][2]\n"
+            "plugin=org.kde.panel\n"
+            "\n"
+            "[Containments][5]\n"
+            "plugin=org.kde.desktopcontainment\n"
+            "wallpaperplugin=org.kde.image\n",
+            encoding="utf-8",
+        )
+        wp_path = "/usr/local/share/backgrounds/gpo-desktop-deadbeef1234.jpg"
+
+        with mock.patch("agent.system_rules.os.path.exists", return_value=True), \
+             mock.patch("agent.system_rules._detect_user_gui_env", return_value={"WAYLAND_DISPLAY": "wayland-0"}), \
+             mock.patch("agent.system_rules.subprocess.run") as m_run:
+            # Apply with Kiosk active -> bypasses blocked plasma-apply-wallpaperimage, restarts plasmashell
+            applied = apply_plasma_wallpaper(
+                self.cfg, uid, gid, user, str(uhome), wp_path, "deadbeef1234", kiosk_locked=True
+            )
+            self.assertTrue(applied)
+            cmds = [c.args[0] for c in m_run.call_args_list]
+            self.assertTrue(any("stop" in c and "plasma-plasmashell.service" in c for c in cmds))
+            self.assertTrue(any("start" in c and "plasma-plasmashell.service" in c for c in cmds))
+            self.assertFalse(any("plasma-apply-wallpaperimage" in c for c in cmds))
+
+            updated_txt = appletsrc.read_text(encoding="utf-8")
+            self.assertEqual(updated_txt.count(f"Image=file://{wp_path}"), 2)
+            self.assertNotIn("[Containments][2][Wallpaper]", updated_txt)
+
+            # Second call is idempotent (no restart)
+            m_run.reset_mock()
+            self.assertFalse(
+                apply_plasma_wallpaper(
+                    self.cfg, uid, gid, user, str(uhome), wp_path, "deadbeef1234", kiosk_locked=True
+                )
+            )
+            self.assertEqual(m_run.call_count, 0)
+
+            # Revert -> containment 1 gets original wallpaper back, containment 5 has Image= removed (distro default)
+            reverted = revert_plasma_wallpaper(self.cfg, uid, gid, user, str(uhome))
+            self.assertTrue(reverted)
+            restored_txt = appletsrc.read_text(encoding="utf-8")
+            self.assertIn("Image=file:///usr/share/wallpapers/Next/contents/images/1920x1080.png", restored_txt)
+            self.assertNotIn("gpo-desktop-", restored_txt)
+            self.assertEqual(restored_txt.count("Image="), 1)
+
+            # Subsequent revert call is a no-op
+            m_run.reset_mock()
+            self.assertFalse(revert_plasma_wallpaper(self.cfg, uid, gid, user, str(uhome)))
+            self.assertEqual(m_run.call_count, 0)
 
 
 if __name__ == "__main__":

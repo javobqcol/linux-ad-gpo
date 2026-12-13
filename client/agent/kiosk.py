@@ -64,7 +64,164 @@ DISCOVER_AUTOSTART = (
     "org.kde.kdeconnect.daemon.desktop",
 )
 
-SYSSETTINGS_APPS = ("systemsettings.desktop", "kdesystemsettings.desktop")
+SYSSETTINGS_APPS = (
+    "systemsettings.desktop",
+    "kdesystemsettings.desktop",
+    "org.kde.systemsettings.desktop",
+)
+
+KRUNNER_APPS = (
+    "org.kde.krunner.desktop",
+    "krunner.desktop",
+)
+
+KRUNNER_SHORTCUTS_CONTENT = (
+    "[services][org.kde.krunner.desktop]\n"
+    "_launch[$i]=none\n"
+    "RunClipboard[$i]=none\n"
+    "\n"
+    "[org.kde.krunner.desktop]\n"
+    "_launch[$i]=none,none,KRunner\n"
+    "RunClipboard[$i]=none,none,Run command on clipboard contents\n"
+)
+
+KRUNNER_DBUS_COMPONENT_PATH = "/component/org_kde_krunner_desktop"
+
+
+def _query_krunner_shortcut_infos(base_cmd: list[str]) -> list[tuple[str, str, str, str, list[int], list[int]]]:
+    """Read (comp, act, comp_friendly, act_friendly, active_keys, default_keys) from KGlobalAccel."""
+    try:
+        q = subprocess.run(
+            base_cmd + [
+                "--json=short", "call", "org.kde.kglobalaccel",
+                KRUNNER_DBUS_COMPONENT_PATH, "org.kde.kglobalaccel.Component", "allShortcutInfos",
+            ],
+            capture_output=True, text=True, timeout=5, check=False,
+        )
+        if q.returncode != 0:
+            return []
+        data = json.loads(q.stdout or "{}").get("data") or []
+        raw_entries = data[0] if data and isinstance(data[0], list) else []
+    except Exception:
+        return []
+
+    out: list[tuple[str, str, str, str, list[int], list[int]]] = []
+    for entry in raw_entries:
+        if not isinstance(entry, list) or len(entry) < 8:
+            continue
+        act, act_f, comp, comp_f = str(entry[0]), str(entry[1]), str(entry[2]), str(entry[3])
+        active_keys = [int(k) for k in entry[6]] if isinstance(entry[6], list) else []
+        default_keys = [int(k) for k in entry[7]] if isinstance(entry[7], list) else []
+        if comp and act:
+            out.append((comp, act, comp_f, act_f, active_keys, default_keys))
+    return out
+
+
+def _sync_krunner_shortcuts_dbus(
+    config: AgentConfig,
+    *,
+    uid: int,
+    gid: int,
+    username: str,
+    udir: Path,
+    block_krunner: bool,
+) -> bool:
+    """Clear or restore KRunner global shortcuts live via org.kde.kglobalaccel D-Bus.
+
+    Queries ``allShortcutInfos`` dynamically (locale-independent, works on Plasma 6
+    Wayland ``kwin_wayland`` and X11) and snapshots original user keys before clearing
+    so reverting restores user customizations or KRunner defaults cleanly.
+    """
+    if uid < 1000 or not os.path.exists(f"/run/user/{uid}/bus"):
+        return False
+
+    cache_dir = Path(config.cache_dir)
+    persist_marker = cache_dir / f"krunner-shortcuts-blocked-{uid}"
+    runtime_marker = udir / ".krunner_dbus_blocked"
+    base_cmd = [
+        "setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups",
+        "env", f"USER={username}", f"XDG_RUNTIME_DIR=/run/user/{uid}",
+        f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
+        "busctl", "--user",
+    ]
+
+    if block_krunner:
+        if runtime_marker.is_file() and persist_marker.is_file():
+            return False
+        infos = _query_krunner_shortcut_infos(base_cmd)
+        if not infos:
+            return False
+        saved_keys: dict[str, list[int]] = {}
+        ok_any = False
+        for comp, act, comp_f, act_f, active_keys, default_keys in infos:
+            if active_keys:
+                saved_keys[act] = active_keys
+            elif default_keys:
+                saved_keys[act] = default_keys
+            try:
+                proc = subprocess.run(
+                    base_cmd + [
+                        "call", "org.kde.kglobalaccel", "/kglobalaccel",
+                        "org.kde.KGlobalAccel", "setForeignShortcut",
+                        "asai", "4", comp, act, comp_f, act_f, "0",
+                    ],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+                )
+                if proc.returncode == 0:
+                    ok_any = True
+            except Exception:
+                pass
+        if ok_any:
+            try:
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                if not persist_marker.is_file():
+                    persist_marker.write_text(json.dumps(saved_keys) + "\n", encoding="utf-8")
+                _write_text_if_changed(runtime_marker, "1\n", gid)
+            except OSError:
+                pass
+        return ok_any
+
+    runtime_marker.unlink(missing_ok=True)
+    if not persist_marker.is_file():
+        return False
+
+    saved_map: dict[str, list[int]] = {}
+    try:
+        raw_saved = json.loads(persist_marker.read_text(encoding="utf-8"))
+        if isinstance(raw_saved, dict):
+            saved_map = {str(k): [int(x) for x in v] for k, v in raw_saved.items() if isinstance(v, list)}
+    except Exception:
+        saved_map = {}
+
+    infos = _query_krunner_shortcut_infos(base_cmd)
+    if not infos:
+        return False
+
+    restored_any = False
+    for comp, act, comp_f, act_f, active_keys, default_keys in infos:
+        if active_keys:
+            restored_any = True
+            continue
+        target_keys = saved_map.get(act) or default_keys
+        if not target_keys:
+            continue
+        try:
+            r = subprocess.run(
+                base_cmd + [
+                    "call", "org.kde.kglobalaccel", "/kglobalaccel",
+                    "org.kde.KGlobalAccel", "setForeignShortcut",
+                    "asai", "4", comp, act, comp_f, act_f, str(len(target_keys)),
+                    *[str(k) for k in target_keys],
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
+            )
+            if r.returncode == 0:
+                restored_any = True
+        except Exception:
+            pass
+    if restored_any:
+        persist_marker.unlink(missing_ok=True)
+    return restored_any
 
 
 def _safe_chown(path: Path, uid: int, gid: int) -> None:
@@ -117,8 +274,8 @@ def write_user_policy_state(config: AgentConfig, uid: int, gid: int, username: s
     }
     tmp = state_dir / f".{uid}.{os.getpid()}.tmp"
     tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    _safe_chown(tmp, 0, gid)
-    os.chmod(tmp, 0o640)
+    _safe_chown(tmp, 0, 0)
+    os.chmod(tmp, 0o644)
     os.replace(tmp, target)
     return target
 
@@ -132,6 +289,7 @@ def sync_kde_kiosk_and_guards(
     rules: dict[str, Any],
     pam_mode: bool = False,
     rules_hash: str = "",
+    lockscreen_wallpaper_path: str = "",
 ) -> dict[str, bool]:
     """Render reversible XDG overlays, kscreenlockerrc, logon-scripts, and core execution guards."""
     base = config.xdg_base
@@ -160,19 +318,29 @@ def sync_kde_kiosk_and_guards(
     else:
         kdeglobals.unlink(missing_ok=True)
 
-    # 2. kscreenlockerrc
+    # 2. kscreenlockerrc (autolock/timeout + reversible lockscreen wallpaper overlay)
     lock_rc = udir / "kscreenlockerrc"
     lock_changed = False
     auto_lock = rules.get("screen_lock_autolock")
-    want_lock: str | None = None
+    lock_sections: list[str] = []
     if auto_lock is True:
         try:
             l_min = max(1, min(480, int(rules.get("screen_lock_timeout_minutes") or 10)))
         except (TypeError, ValueError):
             l_min = 10
-        want_lock = f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={l_min}\nLockOnResume[$i]=true\n"
+        lock_sections.append(f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={l_min}\nLockOnResume[$i]=true\n")
     elif auto_lock is False or rules.get("kiosk_lock_screen") is True:
-        want_lock = "[Daemon]\nAutolock[$i]=false\nLockOnResume[$i]=false\n"
+        lock_sections.append("[Daemon]\nAutolock[$i]=false\nLockOnResume[$i]=false\n")
+
+    if lockscreen_wallpaper_path:
+        lock_sections.append(
+            "[Greeter]\n"
+            "WallpaperPlugin[$i]=org.kde.image\n\n"
+            "[Greeter][Wallpaper][org.kde.image][General]\n"
+            f"Image[$i]=file://{lockscreen_wallpaper_path}\n"
+        )
+
+    want_lock: str | None = "\n".join(lock_sections) if lock_sections else None
 
     if want_lock is not None:
         lock_changed = _write_text_if_changed(lock_rc, want_lock, gid)
@@ -193,11 +361,34 @@ def sync_kde_kiosk_and_guards(
                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5, check=False,
             )
 
+    # 2b. Silent KRunner global shortcuts suppression (R-12: XDG overlay + live D-Bus for Wayland/X11)
+    shortcuts_rc = udir / "kglobalshortcutsrc"
+    block_krunner = rules.get("kiosk_run_command") is True
+    shortcuts_changed = False
+    if block_krunner:
+        shortcuts_changed = _write_text_if_changed(shortcuts_rc, KRUNNER_SHORTCUTS_CONTENT, gid)
+    elif shortcuts_rc.exists():
+        shortcuts_rc.unlink()
+        shortcuts_changed = True
+
+    if not pam_mode:
+        if _sync_krunner_shortcuts_dbus(
+            config, uid=uid, gid=gid, username=username, udir=udir, block_krunner=block_krunner
+        ):
+            shortcuts_changed = True
+
     # 3. Hidden .desktop overlays + Contract v1 execution guards (*.core)
     apps_dir = udir / "share" / "applications"
     autostart_dir = udir / "autostart"
 
-    def _toggle_desktop_hides(enabled: bool, filenames: tuple[str, ...], display_name: str, target_dir: Path) -> None:
+    def _toggle_desktop_hides(
+        enabled: bool,
+        filenames: tuple[str, ...],
+        display_name: str,
+        target_dir: Path,
+        *,
+        silent_exec: bool = False,
+    ) -> None:
         if enabled:
             (udir / "share").mkdir(parents=True, exist_ok=True)
             _safe_chown(udir / "share", 0, gid)
@@ -205,10 +396,16 @@ def sync_kde_kiosk_and_guards(
             target_dir.mkdir(parents=True, exist_ok=True)
             _safe_chown(target_dir, 0, gid)
             os.chmod(target_dir, 0o750)
-            hide_txt = (
-                f"[Desktop Entry]\nType=Application\nName={display_name}\n"
-                "Exec=/bin/false\nTryExec=/nonexistent\nHidden=true\nNoDisplay=true\n"
-            )
+            if silent_exec:
+                hide_txt = (
+                    f"[Desktop Entry]\nType=Application\nName={display_name}\n"
+                    "Exec=/bin/true\nDBusActivatable=false\nHidden=true\nNoDisplay=true\n"
+                )
+            else:
+                hide_txt = (
+                    f"[Desktop Entry]\nType=Application\nName={display_name}\n"
+                    "Exec=/bin/false\nTryExec=/nonexistent\nHidden=true\nNoDisplay=true\n"
+                )
             for df in filenames:
                 _write_text_if_changed(target_dir / df, hide_txt, gid)
         elif target_dir.is_dir():
@@ -223,6 +420,7 @@ def sync_kde_kiosk_and_guards(
     _toggle_desktop_hides(block_disc, DISCOVER_APPS, "Discover", apps_dir)
     _toggle_desktop_hides(block_disc, DISCOVER_AUTOSTART, "Discover", autostart_dir)
     _toggle_desktop_hides(block_ss, SYSSETTINGS_APPS, "System Settings", apps_dir)
+    _toggle_desktop_hides(block_krunner, KRUNNER_APPS, "KRunner", apps_dir, silent_exec=True)
 
     config.guards_base.mkdir(parents=True, exist_ok=True)
     os.chmod(config.guards_base, 0o755)
@@ -305,7 +503,7 @@ def sync_kde_kiosk_and_guards(
                         "env", f"HOME={pw.pw_dir}", f"USER={username}", "LANG=C.UTF-8",
                         f"XDG_RUNTIME_DIR=/run/user/{uid}",
                         f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
-                        f"XDG_DATA_DIRS={udir}/share:/usr/local/share:/usr/share",
+                        f"XDG_DATA_DIRS={udir}/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share",
                         f"XDG_CONFIG_DIRS={udir}:/etc/xdg",
                         "kbuildsycoca6", "--noincremental",
                     ],
@@ -317,7 +515,9 @@ def sync_kde_kiosk_and_guards(
     return {
         "kdeglobals": kdeglobals.is_file(),
         "lock_changed": lock_changed,
+        "shortcuts_changed": shortcuts_changed,
         "block_terminal": block_term,
         "block_discover": block_disc,
         "block_systemsettings": block_ss,
+        "block_krunner": block_krunner,
     }
