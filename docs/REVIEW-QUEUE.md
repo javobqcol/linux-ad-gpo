@@ -33,6 +33,10 @@ _Last updated: 2026-12-13_
 - **Context:** The architectural rule *"prioritize official OS/DE contracts and standards; avoid fragile hacks tied to a specific Plasma version"* was formalized on 2026-12-12 (starting with the `7a58bee` batch). Earlier client/server code (Hitos 1–5 and 6.1) predates this explicit review filter.
 - **Action (non-blocking, scheduled later):** Audit existing client agent modules (`kiosk.py`, `system_rules.py`, `browsers.py`, `shares.py`, `01-base-sddm.sh`, `02-gpo-agent.sh`) to identify any brittle DE-version-specific mutations or undocumented workarounds, document them, and decide whether to replace each with an official OS/DE/freedesktop contract or keep it with explicit justification.
 
+### R-22 · Cockpit Client Deployer & Version Manager plugin (`client-deploy`, design pending)
+- **Need:** A Cockpit plugin to onboard/deploy workstations over SSH, detect whether `linux-ad-gpo` is already installed and which `agent_version` it runs (cross-checking `/api/v1/inventory` and live SSH), and trigger `upgrade` when outdated.
+- **Architectural guardrails (before coding):** Thin UI wrapper over existing `client/deploy.sh` (zero duplicated install logic) + never persist SSH/AD passwords on disk (ephemeral stdin/env or dedicated DC deploy SSH key only).
+
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 1. **Effective Result readable labels (`plasma-gpo`):** display localized human rule names from `i18n` alongside raw keys in the Effective Result table.
 2. **Password visibility toggle ("eye" icon):** add show/hide password eye button on SDDM login / password-change inputs and Cockpit `ad-directory` password fields.
