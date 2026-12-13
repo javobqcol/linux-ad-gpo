@@ -5,7 +5,8 @@
 ## P1 — High Impact (v2.1)
 
 - **Optional GPO Wizard Cockpit Plugin (`gpo-wizard`, see `R-08`):** Self-contained optional Cockpit tab for non-specialist admins with extension-injectable `wizard_presets` via `extensions.d/`.
-- **Image Fit / Scaling Modes (`R-10`):** Expose consistent image scaling (*Fill*, *Fit*, *Center*, *Stretch*, *Tile*) + full revert-to-default across SDDM, Plasma desktop wallpaper, and lockscreen.
+- **Image Fit / Scaling Modes (`R-10`):** Expose consistent image scaling (*Fill*, *Fit*, *Center*, *Stretch*, *Tile*) + full revert-to-default across the login screen (any DM: SDDM, `plasma-login-manager`, GDM), Plasma desktop wallpaper, and lockscreen.
+- **Display Manager Abstraction (`plasma-login-manager` & GDM):** Keep login-screen GPOs (wallpaper, scaling, branding) and password-expiry handling DM-agnostic. Add native `/etc/plasmalogin.conf.d/` support once upstream KDE resolves `#515108` (hide user list / username+password input for AD fleets) and `plasma-login-manager#49` (`PAM_NEW_AUTHTOK_REQD`), and `/etc/dconf/db/gdm.d/` alongside the GNOME backend (GDM already handles `PAM_NEW_AUTHTOK_REQD` natively via PAM/SSSD).
 - **Decoupled Samba Shares & Kerberized NFSv4 (`R-11`):**
   - Prefer native **Kerberized NFSv4 (`sec=krb5`/`krb5i`)** for Linux-to-Linux shares (no `smb.conf` mutation, kernel-native, reuses AD Kerberos) while keeping SMB3 support for mixed/existing shares.
   - For small orgs serving SMB from the DC, keep `smb.conf` untouched using `include = /etc/samba/shares.conf` (generated from `/etc/samba/shares.d/*.conf` for confined `/srv/samba/shares/<name>`, clean backups, painless migration).

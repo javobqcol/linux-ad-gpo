@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-12
-- **Active milestone:** Hito 6 — Optional extras & review-queue hardening (in progress). Hitos 0–5 done & verified live; client agent hardening batch **R-04, R-12, R-14, R-16, R-20** verified live on Debian 13 (`7a58bee`, 38/38 tests passing).
+- **Last updated:** 2026-12-13
+- **Active milestone:** Hito 6 — Optional extras & review-queue hardening (in progress). Hitos 0–5 done & verified live; **R-05** (`a7c2c57`), **R-07 / R-01 / R-02 / R-03**, **R-18**, and **R-19** verified live on `dc01.ad.qlman.internal` + `v2-arch` (`8eec61c`, **44/44 tests passing**); **R-06** (SDDM video) dropped.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md)
-- **Next agreed step:** Continue through open items in [REVIEW-QUEUE.md](REVIEW-QUEUE.md) (`R-05` live test of 1c SDDM theme preset, `R-07` Cockpit `plasma-gpo` UX pass, `R-18` must-change-password prompt, `R-19` login after OU move, `R-08` optional `gpo-wizard` plugin) and remaining Hito 6 extras (`1d` optional SDDM video, AD `thumbnailPhoto` avatars, GRUB GPO, `dc02` Multi-DC HA, GNOME `dconf` backend, network modules — see [BACKLOG.md](BACKLOG.md)).
+- **Next agreed step:** Continue through remaining open items in [REVIEW-QUEUE.md](REVIEW-QUEUE.md) (`R-08` optional `gpo-wizard`, `R-09` group picker/typeahead in `ad-directory`, `R-10` portable wallpaper scaling modes across any DM/desktop/lockscreen, `R-11` network shares rethink, `R-13` RFC2307 UNIX attributes, `R-15` reboot audit, `R-17` verification harness, `R-21` pre-rule fragile-hack audit) and [BACKLOG.md](BACKLOG.md) (including `plasma-login-manager` & GDM DM abstraction).
 
 ---
 
