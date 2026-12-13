@@ -230,6 +230,16 @@ EOF_RESOLV
     fi
     ui_run "Enabling and restarting Chrony NTP" bash -c "systemctl enable chrony && systemctl restart chrony"
 
+    # Ensure Domain Users has a deterministic RFC2307 gidNumber (10000) for enterprise NFSv4/UNIX consistency
+    if ! ldbsearch -H /var/lib/samba/private/sam.ldb '(&(objectClass=group)(cn=Domain Users))' gidNumber 2>/dev/null | grep -qi '^gidNumber:'; then
+        local du_dn
+        du_dn=$(ldbsearch -H /var/lib/samba/private/sam.ldb '(&(objectClass=group)(cn=Domain Users))' dn 2>/dev/null | awk '/^dn: /{print substr($0,5); exit}')
+        if [ -n "$du_dn" ]; then
+            printf 'dn: %s\nchangetype: modify\nreplace: gidNumber\ngidNumber: 10000\n' "$du_dn" \
+                | ldbmodify -H /var/lib/samba/private/sam.ldb >> "$INSTALL_LOG" 2>&1 || true
+        fi
+    fi
+
     # Neutral baseline OUs (idempotent)
     ui_step "Creating neutral baseline OUs (Workstations, Users, Groups)"
     local ou_name

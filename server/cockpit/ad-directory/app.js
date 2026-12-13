@@ -238,9 +238,10 @@
         }));
       }
 
+      const subText = u.uid_number ? `${u.display_name} · UID ${u.uid_number}` : u.display_name;
       tbody.appendChild(el("tr", {}, [
         el("td", {}, [chk]),
-        el("td", {}, [el("strong", { text: u.username }), el("div", { class: "hint", text: u.display_name })]),
+        el("td", {}, [el("strong", { text: u.username }), el("div", { class: "hint", text: subText })]),
         el("td", { text: u.ou_rel }),
         el("td", {}, [grpWrap]),
         el("td", { text: wsText }),
@@ -273,8 +274,10 @@
           },
         }));
       }
+      const gNameCell = [el("strong", { text: g.name })];
+      if (g.gid_number) gNameCell.push(" ", el("span", { class: "pill", text: `GID ${g.gid_number}` }));
       tbody.appendChild(el("tr", {}, [
-        el("td", {}, [el("strong", { text: g.name })]),
+        el("td", {}, gNameCell),
         el("td", { text: g.ou_rel }),
         el("td", { text: g.description || "-" }),
         el("td", { text: `${g.member_count} (${(g.members || []).slice(0, 5).join(", ")}${g.member_count > 5 ? "…" : ""})` }),
@@ -374,6 +377,9 @@
     populateSelect($("bulk_default_group"), groupOptions(), t("bulk_none"));
     populateSelect($("g_new_ou"), ouOptions(false), "CN=Users");
     populateSelect($("ou_new_parent"), ouOptions(false), t("domain_root"));
+    if ($("g_new_gid") && STATE?.rfc2307?.next_gid) {
+      $("g_new_gid").placeholder = String(STATE.rfc2307.next_gid);
+    }
 
     renderPolicyBar();
     renderUsers();
@@ -498,6 +504,35 @@
     const inWs = el("input", { type: "text", value: (user?.workstations || []).join(", "), placeholder: "WKST-01, WKST-02" });
     const inMail = el("input", { type: "text", value: user?.mail || "" });
 
+    const rfc = STATE?.rfc2307 || { next_uid: 10000, domain_users_gid: 10000 };
+    const inUid = el("input", { type: "number", min: "1000", value: user?.uid_number ?? "", placeholder: String(rfc.next_uid) });
+    const inGid = el("input", { type: "number", min: "1000", value: user?.gid_number ?? "", placeholder: String(rfc.domain_users_gid) });
+    const inUnixHome = el("input", { type: "text", value: user?.unix_home || "", placeholder: `/home/${user?.username || "j.doe"}` });
+    const inShell = el("input", { type: "text", value: user?.login_shell || "", placeholder: "/bin/bash" });
+    const btnAutoUnix = el("button", {
+      class: "btn sm", type: "button", text: t("btn_auto_rfc2307"),
+      onclick: () => {
+        const uName = inUser.value.trim() || "user";
+        if (!inUid.value) inUid.value = String(rfc.next_uid);
+        if (!inGid.value) inGid.value = String(rfc.domain_users_gid);
+        if (!inUnixHome.value) inUnixHome.value = `/home/${uName}`;
+        if (!inShell.value) inShell.value = "/bin/bash";
+      },
+    });
+    const unixDetails = el("details", { class: "unix-details" }, [
+      el("summary", { text: t("sec_rfc2307") }),
+      el("div", { class: "unix-grid" }, [
+        el("label", {}, [t("fld_uid_number"), inUid]),
+        el("label", {}, [t("fld_gid_number"), inGid]),
+        el("label", {}, [t("fld_unix_home"), inUnixHome]),
+        el("label", {}, [t("fld_login_shell"), inShell]),
+      ]),
+      el("div", { class: "row-actions", style: "margin-top:8px;margin-bottom:0;" }, [btnAutoUnix]),
+    ]);
+    if (user?.uid_number || user?.gid_number || user?.unix_home || user?.login_shell) {
+      unixDetails.open = true;
+    }
+
     wrap.append(
       el("label", {}, [t("fld_username"), inUser]),
       el("label", {}, [t("fld_first_name"), inGiven]),
@@ -507,6 +542,7 @@
       el("label", {}, [t("fld_groups_picker"), grpPicker.element]),
       el("label", {}, [t("fld_allowed_ws"), inWs]),
       el("label", {}, [t("fld_email"), inMail]),
+      unixDetails,
     );
 
     openModal(isEdit ? `${t("btn_edit")}: ${user.username}` : t("btn_new_user"), wrap, [
@@ -522,6 +558,10 @@
             groups: grpPicker.getValues(),
             workstations: inWs.value.trim(),
             mail: inMail.value.trim(),
+            uid_number: inUid.value.trim(),
+            gid_number: inGid.value.trim(),
+            unix_home: inUnixHome.value.trim(),
+            login_shell: inShell.value.trim(),
           };
           if (!isEdit) {
             payload.password = inPw.value;
@@ -822,9 +862,11 @@
           name: $("g_new_name").value.trim(),
           ou_rel: $("g_new_ou").value,
           description: $("g_new_desc").value.trim(),
+          gid_number: $("g_new_gid")?.value.trim() || "",
         });
         $("g_new_name").value = "";
         $("g_new_desc").value = "";
+        if ($("g_new_gid")) $("g_new_gid").value = "";
         showToast(res.message);
         await refreshState();
       } catch (err) { showToast(err.message, true); }

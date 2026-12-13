@@ -130,6 +130,10 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .modal-foot { border-bottom: none; border-top: 1px solid var(--border); justify-content: flex-end; }
 .modal-body { padding: 14px 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
 .modal-body label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
+.unix-details { border: 1px solid var(--border); border-radius: 7px; padding: 8px 10px; background: #10161e; }
+.unix-details summary { cursor: pointer; font-size: 12px; font-weight: 600; color: #79c0ff; }
+.unix-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+@media (max-width: 520px) { .unix-grid { grid-template-columns: 1fr; } }
 .toast {
   position: fixed; bottom: 18px; right: 18px; background: #1f6feb; color: #fff;
   padding: 10px 16px; border-radius: 8px; font-weight: 600; opacity: 0;

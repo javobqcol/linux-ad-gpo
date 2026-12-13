@@ -54,6 +54,9 @@ USERNAME_RE = re.compile(r"^[a-zA-Z0-9._-]{1,20}$")
 GROUP_RE = re.compile(r"^[a-zA-Z0-9 ._-]{1,64}$")
 OU_NAME_RE = re.compile(r"^[a-zA-Z0-9 áéíóúÁÉÍÓÚñÑ._-]{1,64}$")
 WORKSTATION_RE = re.compile(r"^[a-zA-Z0-9_-]{1,15}$")
+UNIX_PATH_RE = re.compile(r"^/[a-zA-Z0-9._/@+-]+$")
+RFC2307_MIN_ID = 10000
+RFC2307_MAX_ID = 2147483647
 
 SIMPLE_WORDS = (
     "amber", "atlas", "birch", "cedar", "cloud", "coral", "delta", "ember",
@@ -278,6 +281,55 @@ def ldap_escape(val: str) -> str:
     return s
 
 
+def parse_rfc2307_id(raw, field_name: str = "ID") -> int | None:
+    if raw is None or str(raw).strip() == "":
+        return None
+    try:
+        val = int(str(raw).strip())
+    except ValueError as exc:
+        raise ValueError(f"Invalid {field_name}: must be an integer.") from exc
+    if val < 1000 or val > RFC2307_MAX_ID:
+        raise ValueError(f"Invalid {field_name}: must be between 1000 and {RFC2307_MAX_ID}.")
+    return val
+
+
+def validate_unix_path(raw: str | None, field_name: str) -> str:
+    val = (raw or "").strip()
+    if not val:
+        return ""
+    if not UNIX_PATH_RE.match(val) or ".." in val:
+        raise ValueError(f"Invalid {field_name}: '{val}' (must be an absolute POSIX path).")
+    return val
+
+
+def next_rfc2307_id(existing_ids, floor: int = RFC2307_MIN_ID) -> int:
+    used = {int(x) for x in existing_ids if isinstance(x, int) or (isinstance(x, str) and x.isdigit())}
+    cand = max(floor, (max(used) + 1) if used else floor)
+    while cand in used:
+        cand += 1
+    return cand
+
+
+def get_nis_domain(base_dn: str = "") -> str:
+    if os.path.exists("/etc/samba/smb.conf"):
+        with open("/etc/samba/smb.conf", "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                m = re.match(r"^\s*workgroup\s*=\s*(\S+)", line, re.IGNORECASE)
+                if m:
+                    return m.group(1).strip().lower()
+    dom = base_dn_to_domain(base_dn)
+    return dom.split(".", 1)[0] if dom else "domain"
+
+
+def compute_rfc2307_summary(users: list[dict], groups: list[dict]) -> dict:
+    user_uids = [u["uid_number"] for u in users if isinstance(u.get("uid_number"), int)]
+    group_gids = [g["gid_number"] for g in groups if isinstance(g.get("gid_number"), int)]
+    du_gid = next((g["gid_number"] for g in groups if g.get("name", "").lower() == "domain users" and isinstance(g.get("gid_number"), int)), None)
+    return {
+        "next_uid": next_rfc2307_id(user_uids),
+        "next_gid": next_rfc2307_id(group_gids),
+        "domain_users_gid": du_gid or RFC2307_MIN_ID,
+    }
 def normalize_workstations(raw) -> list[str]:
     if raw is None:
         return []
@@ -425,7 +477,11 @@ def query_directory_state() -> dict:
     users = []
     for r in ldb_search(
         "(&(objectCategory=person)(objectClass=user)(!(objectClass=computer)))",
-        ["dn", "sAMAccountName", "givenName", "sn", "displayName", "cn", "mail", "description", "userAccountControl", "userWorkstations", "memberOf", "pwdLastSet"],
+        [
+            "dn", "sAMAccountName", "givenName", "sn", "displayName", "cn", "mail", "description",
+            "userAccountControl", "userWorkstations", "memberOf", "pwdLastSet",
+            "uidNumber", "gidNumber", "unixHomeDirectory", "loginShell",
+        ],
         base_dn=base_dn,
     ):
         dn = (r.get("dn") or [""])[0]
@@ -443,6 +499,8 @@ def query_directory_state() -> dict:
         p_dn = parent_of_dn(dn)
         given = (r.get("givenname") or [""])[0]
         sn = (r.get("sn") or [""])[0]
+        raw_uid = (r.get("uidnumber") or [""])[0]
+        raw_gid = (r.get("gidnumber") or [""])[0]
         users.append({
             "dn": dn, "ou_dn": p_dn, "ou_rel": rel_dn(p_dn, base_dn), "username": sam,
             "given_name": given, "surname": sn,
@@ -450,13 +508,17 @@ def query_directory_state() -> dict:
             "mail": (r.get("mail") or [""])[0], "description": (r.get("description") or [""])[0],
             "enabled": not bool(uac & 2), "no_expiry": bool(uac & 65536),
             "pwd_must_change": (r.get("pwdlastset") or [""])[0] == "0",
+            "uid_number": int(raw_uid) if raw_uid.isdigit() else None,
+            "gid_number": int(raw_gid) if raw_gid.isdigit() else None,
+            "unix_home": (r.get("unixhomedirectory") or [""])[0],
+            "login_shell": (r.get("loginshell") or [""])[0],
             "workstations": workstations, "groups": member_of_cns,
             "protected": is_protected_user(sam),
         })
     users.sort(key=lambda u: (u["protected"], u["username"].lower()))
 
     groups = []
-    for r in ldb_search("(objectClass=group)", ["dn", "cn", "sAMAccountName", "description", "member"], base_dn=base_dn):
+    for r in ldb_search("(objectClass=group)", ["dn", "cn", "sAMAccountName", "description", "member", "gidNumber"], base_dn=base_dn):
         dn = (r.get("dn") or [""])[0]
         name = (r.get("cn") or r.get("samaccountname") or [""])[0]
         if not dn or not name:
@@ -464,9 +526,11 @@ def query_directory_state() -> dict:
         p_dn = parent_of_dn(dn)
         members = sorted([dn_to_sam.get(mdn.lower(), extract_cn(mdn)) for mdn in r.get("member", [])], key=str.lower)
         low = name.lower()
+        raw_ggid = (r.get("gidnumber") or [""])[0]
         groups.append({
             "dn": dn, "ou_dn": p_dn, "ou_rel": rel_dn(p_dn, base_dn), "name": name,
             "description": (r.get("description") or [""])[0],
+            "gid_number": int(raw_ggid) if raw_ggid.isdigit() else None,
             "members": members, "member_count": len(members),
             "is_system": low in SYSTEM_GROUP_NAMES or p_dn.lower().startswith("cn=builtin,"),
             "protected": is_protected_group(name),
@@ -488,6 +552,7 @@ def query_directory_state() -> dict:
     return {
         "samba_active": samba_active, "sam_ready": True, "domain": domain, "base_dn": base_dn,
         "password_policy": get_password_policy(),
+        "rfc2307": compute_rfc2307_summary(users, groups),
         "ous": ous, "users": users, "groups": groups, "computers": computers,
     }
 
@@ -631,6 +696,18 @@ def create_single_user(spec: dict, base_dn: str, existing_ous: list[dict], polic
             set_ldb_attr(dn, "displayName", display_name)
         if workstations:
             set_ldb_attr(dn, "userWorkstations", ",".join(workstations))
+        uid_num = parse_rfc2307_id(spec.get("uid_number"), "uidNumber")
+        gid_num = parse_rfc2307_id(spec.get("gid_number"), "gidNumber")
+        unix_home = validate_unix_path(spec.get("unix_home"), "unixHomeDirectory")
+        login_shell = validate_unix_path(spec.get("login_shell"), "loginShell")
+        if uid_num is not None:
+            set_ldb_attr(dn, "uidNumber", str(uid_num))
+        if gid_num is not None:
+            set_ldb_attr(dn, "gidNumber", str(gid_num))
+        if unix_home:
+            set_ldb_attr(dn, "unixHomeDirectory", unix_home)
+        if login_shell:
+            set_ldb_attr(dn, "loginShell", login_shell)
 
     for g in groups:
         if g.lower() == "domain users":
@@ -666,6 +743,18 @@ def update_single_user(spec: dict, base_dn: str, existing_ous: list[dict], auto_
     if "workstations" in spec:
         ws = normalize_workstations(spec.get("workstations"))
         set_ldb_attr(dn, "userWorkstations", ",".join(ws) if ws else None)
+    if "uid_number" in spec:
+        uid_num = parse_rfc2307_id(spec.get("uid_number"), "uidNumber")
+        set_ldb_attr(dn, "uidNumber", str(uid_num) if uid_num is not None else None)
+    if "gid_number" in spec:
+        gid_num = parse_rfc2307_id(spec.get("gid_number"), "gidNumber")
+        set_ldb_attr(dn, "gidNumber", str(gid_num) if gid_num is not None else None)
+    if "unix_home" in spec:
+        uh = validate_unix_path(spec.get("unix_home"), "unixHomeDirectory")
+        set_ldb_attr(dn, "unixHomeDirectory", uh or None)
+    if "login_shell" in spec:
+        ls = validate_unix_path(spec.get("login_shell"), "loginShell")
+        set_ldb_attr(dn, "loginShell", ls or None)
 
     if any(k in spec for k in ("ou_dn", "ou_rel", "ou")):
         target_ou = resolve_ou_rel(spec.get("ou_dn") or spec.get("ou_rel") or spec.get("ou") or "", base_dn, existing_ous)
@@ -1008,9 +1097,28 @@ def main() -> None:
                 cmd.append(f"--groupou={ou_rel}")
             if payload.get("description"):
                 cmd.append(f"--description={str(payload['description']).strip()}")
+            gid_num = parse_rfc2307_id(payload.get("gid_number"), "gidNumber")
+            if payload.get("auto_rfc2307") and gid_num is None:
+                gid_num = state["rfc2307"]["next_gid"]
+            if gid_num is not None:
+                cmd.append(f"--nis-domain={get_nis_domain(base_dn)}")
+                cmd.append(f"--gid-number={gid_num}")
             run_cmd(cmd, check=True)
-            audit_record("create_group", name, True, {"ou_rel": ou_rel})
-            ok({"message": f"Group '{name}' created."})
+            audit_record("create_group", name, True, {"ou_rel": ou_rel, "gid_number": gid_num})
+            ok({"message": f"Group '{name}' created.", "gid_number": gid_num})
+
+        elif action == "set-group-gid":
+            name = (payload.get("name") or "").strip()
+            if not name:
+                fail("Missing group name.")
+            gid_num = parse_rfc2307_id(payload.get("gid_number"), "gidNumber")
+            recs = ldb_search(f"(&(objectClass=group)(cn={ldap_escape(name)}))", ["dn"], base_dn=base_dn)
+            if not recs:
+                fail(f"Group '{name}' not found.")
+            gdn = (recs[0].get("dn") or [""])[0]
+            set_ldb_attr(gdn, "gidNumber", str(gid_num) if gid_num is not None else None)
+            audit_record("set_group_gid", name, True, {"gid_number": gid_num})
+            ok({"message": f"Updated UNIX GID on '{name}'.", "gid_number": gid_num})
 
         elif action == "delete-group":
             name = (payload.get("name") or "").strip()

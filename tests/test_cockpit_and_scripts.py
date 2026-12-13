@@ -237,6 +237,34 @@ class TestCockpitAndScripts(unittest.TestCase):
         for qml_mode in ("Image.PreserveAspectCrop", "Image.PreserveAspectFit", "Image.Pad", "Image.Stretch", "Image.Tile"):
             self.assertIn(qml_mode, sddm_sh)
 
+    def test_ad_directory_r13_rfc2307_helpers_and_provisioning(self) -> None:
+        """R-13: RFC2307 uidNumber/gidNumber/unixHomeDirectory/loginShell validators & Samba provisioning."""
+        mod = _load_module("ad_dir_backend_r13", REPO_ROOT / "server" / "cockpit" / "ad-directory" / "backend.py")
+        self.assertIsNone(mod.parse_rfc2307_id("", "uidNumber"))
+        self.assertEqual(mod.parse_rfc2307_id("10050", "uidNumber"), 10050)
+        with self.assertRaises(ValueError):
+            mod.parse_rfc2307_id("500", "uidNumber")
+        with self.assertRaises(ValueError):
+            mod.parse_rfc2307_id("abc", "uidNumber")
+
+        self.assertEqual(mod.validate_unix_path("/home/j.doe", "unixHomeDirectory"), "/home/j.doe")
+        self.assertEqual(mod.validate_unix_path("", "loginShell"), "")
+        with self.assertRaises(ValueError):
+            mod.validate_unix_path("relative/path", "unixHomeDirectory")
+        with self.assertRaises(ValueError):
+            mod.validate_unix_path("/home/../root", "unixHomeDirectory")
+
+        summary = mod.compute_rfc2307_summary(
+            [{"uid_number": 10000}, {"uid_number": 10005}, {"uid_number": None}],
+            [{"name": "Domain Users", "gid_number": 10000}, {"name": "IT", "gid_number": 10002}],
+        )
+        self.assertEqual(summary, {"next_uid": 10006, "next_gid": 10003, "domain_users_gid": 10000})
+
+        samba_sh = (REPO_ROOT / "server" / "modules" / "01-samba-ad.sh").read_text(encoding="utf-8")
+        self.assertIn("--use-rfc2307", samba_sh)
+        self.assertIn("idmap_ldb:use rfc2307 = yes", samba_sh)
+        self.assertIn("gidNumber: 10000", samba_sh)
+
 
 if __name__ == "__main__":
     unittest.main()
