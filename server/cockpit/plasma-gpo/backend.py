@@ -23,8 +23,9 @@ import unicodedata
 from pathlib import Path
 
 APP_ROOT = os.environ.get("LINUX_AD_GPO_APP_ROOT", "/opt/linux-ad-gpo")
-if os.path.isdir(os.path.join(APP_ROOT, "server", "api")) and APP_ROOT not in sys.path:
-    sys.path.insert(0, APP_ROOT)
+for _cand in (APP_ROOT, str(Path(__file__).resolve().parents[3])):
+    if os.path.isdir(os.path.join(_cand, "server", "api")) and _cand not in sys.path:
+        sys.path.insert(0, _cand)
 
 CONF_FILE = os.environ.get("LINUX_AD_GPO_CONF", "/etc/linux-ad-gpo/server.conf")
 SAM_LDB = "/var/lib/samba/private/sam.ldb"
@@ -362,7 +363,7 @@ def get_state() -> None:
         dn = (r.get("dn") or [""])[0]
         if name and name.lower() != "domain controllers" and dn:
             rdn = rel_dn(dn, base_dn)
-            ous.append({"id": rdn.lower(), "label": rdn})
+            ous.append({"id": rdn.lower(), "label": rdn, "_dn": dn.lower()})
 
     groups = []
     for r in ldb_query("(objectClass=group)", ["cn", "dn"], base_dn=base_dn):
@@ -372,6 +373,7 @@ def get_state() -> None:
             groups.append({"id": cn.lower(), "label": cn})
 
     computers = []
+    comp_dns: list[str] = []
     comp_enabled: dict[str, bool] = {}
     for r in ldb_query("(&(objectCategory=computer)(objectClass=computer))", ["cn", "dn", "userAccountControl"], base_dn=base_dn):
         cn = (r.get("cn") or [""])[0]
@@ -382,6 +384,7 @@ def get_state() -> None:
             uac = 0
         if cn and "ou=domain controllers" not in dn.lower():
             computers.append({"id": cn.lower(), "label": cn})
+            comp_dns.append(dn.lower())
             comp_enabled[cn.lower()] = not bool(uac & 0x0002)
 
     inv_items = read_inventory()
@@ -393,10 +396,19 @@ def get_state() -> None:
             item["ad_enabled"] = None
 
     users = []
-    for r in ldb_query("(&(objectClass=user)(!(objectClass=computer)))", ["sAMAccountName"], base_dn=base_dn):
+    user_dns: list[str] = []
+    for r in ldb_query("(&(objectClass=user)(!(objectClass=computer)))", ["sAMAccountName", "dn"], base_dn=base_dn):
         sam = (r.get("samaccountname") or [""])[0]
+        dn = (r.get("dn") or [""])[0]
         if sam and not sam.endswith("$") and not sam.lower().startswith("dns-") and sam.lower() not in SYS_USERS:
             users.append({"id": sam.lower(), "label": sam})
+            if dn:
+                user_dns.append(dn.lower())
+
+    for ou in ous:
+        suffix = "," + ou.pop("_dn")
+        ou["computer_count"] = sum(1 for d in comp_dns if d.endswith(suffix))
+        ou["user_count"] = sum(1 for d in user_dns if d.endswith(suffix))
 
     print(json.dumps({
         "ok": True,
@@ -539,21 +551,76 @@ def delete_gpo(gpo_id: str) -> None:
     print(json.dumps({"ok": True}))
 
 
+def is_link_scope_compatible(scope: str, target_type: str) -> bool:
+    """Return True if target_type can ever match a GPO of the given scope in gpo_engine._match_link."""
+    sc = str(scope or "user").strip().lower()
+    tt = str(target_type or "").strip().lower()
+    if sc == "machine":
+        return tt in ("ou", "group", "computer", "host", "machine")
+    return tt in ("ou", "group", "user")
+
+
 def add_link(payload_str: str) -> None:
     data = json.loads(payload_str)
+    gpo_id = str(data["gpo_id"]).strip()
+    target_type = str(data["target_type"]).strip().lower()
+    gpo_map = {g["id"]: g for g in list_gpos()}
+    gpo = gpo_map.get(gpo_id)
+    if gpo and not is_link_scope_compatible(gpo.get("scope", "user"), target_type):
+        print(json.dumps({
+            "ok": False,
+            "error": f"Incompatible scope: a '{gpo.get('scope')}' GPO cannot be linked to '{target_type}'.",
+        }))
+        return
     links = read_links()
     entry = {
         "id": f"lnk-{int(time.time() * 1000)}",
-        "target_type": str(data["target_type"]).strip().lower(),
+        "target_type": target_type,
         "target_id": str(data["target_id"]).strip().lower(),
         "target_label": str(data.get("target_label") or data["target_id"]).strip(),
-        "gpo_id": str(data["gpo_id"]).strip(),
+        "gpo_id": gpo_id,
         "enabled": True,
     }
     links.append(entry)
     write_json_atomic(LINKS_FILE, links)
     audit_record("add_link", entry["gpo_id"], True, {"target_type": entry["target_type"], "target_id": entry["target_id"]})
     print(json.dumps({"ok": True}))
+
+
+def evaluate_effective(payload_str: str) -> dict:
+    """Dry-run effective GPO evaluation for a host (+ optional user) using server.api.gpo_engine."""
+    from server.api.ad_directory import ADDirectory
+    from server.api.gpo_engine import evaluate_from_sysvol
+
+    data = json.loads(payload_str or "{}")
+    host = re.sub(r"[^A-Za-z0-9._-]", "", str(data.get("host") or "").strip()).split(".", 1)[0]
+    user = str(data.get("user") or "").strip()
+    if not host:
+        return {"ok": False, "error": "Select a computer to evaluate."}
+    directory = ADDirectory(sam_ldb_path=SAM_LDB, domain=DOMAIN, cache_ttl=0.0)
+    comp = directory.resolve_computer(host)
+    u_prin = directory.resolve_user(user)
+    res = evaluate_from_sysvol(
+        sysvol_gpo_dir=BASE_DIR,
+        host=host,
+        user=user,
+        computer=comp,
+        user_principal=u_prin,
+    )
+    res["computer"] = {
+        "name": comp.name,
+        "dn": comp.dn,
+        "ancestor_ous": list(comp.ancestor_ous),
+        "groups": sorted(comp.groups),
+        "enabled": comp.enabled,
+    }
+    res["user_principal"] = {
+        "name": u_prin.name,
+        "dn": u_prin.dn,
+        "ancestor_ous": list(u_prin.ancestor_ous),
+        "groups": sorted(u_prin.groups),
+    }
+    return res
 
 
 def toggle_link(link_id: str) -> None:
@@ -698,5 +765,7 @@ if __name__ == "__main__":
         upload_wallpaper()
     elif cmd == "read_wallpaper":
         print(json.dumps(wallpaper_data(sys.argv[2] if len(sys.argv) > 2 else "")))
+    elif cmd == "evaluate":
+        print(json.dumps(evaluate_effective(sys.argv[2] if len(sys.argv) > 2 else "{}"), ensure_ascii=False))
     else:
         print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))

@@ -62,6 +62,8 @@
   "bulk_auto_create": "Crear automáticamente OUs y grupos faltantes",
   "bulk_no_expiry": "Contraseña sin vencimiento",
   "bulk_must_change": "Exigir cambio de clave al próximo inicio",
+  "pwd_must_change_badge": "Cambiar clave",
+  "hint_must_change_sddm": "Quita 'sin vencimiento' para que AD exija nueva clave en el próximo inicio de sesión (soportado en SDDM vía API Core y en GDM/TTY/SSH vía PAM).",
   "btn_preview": "Vista previa (validar)",
   "btn_run_bulk": "Ejecutar importación",
   "btn_dl_creds": "Descargar credenciales creadas (.csv)",

@@ -164,6 +164,9 @@ domains = ${DOMAIN}
 config_file_version = 2
 services = nss, pam
 
+[pam]
+pam_id_timeout = 5
+
 [domain/${DOMAIN}]
 ad_domain = ${DOMAIN}
 ad_server = ${DC_SERVERS}
@@ -172,6 +175,8 @@ krb5_realm = ${REALM}
 realmd_tags = manages-system joined-with-samba
 cache_credentials = True
 id_provider = ad
+auth_provider = ad
+chpass_provider = ad
 krb5_store_password_if_offline = True
 default_shell = /bin/bash
 ldap_id_mapping = True
@@ -179,6 +184,7 @@ use_fully_qualified_names = False
 fallback_homedir = /home/%u
 access_provider = ad
 ad_gpo_access_control = permissive
+entry_cache_user_timeout = 60
 dyndns_update = True
 dyndns_refresh_interval = 43200
 dyndns_update_ptr = True
@@ -223,6 +229,10 @@ if has_sss:
             line = re.sub(r"\[success=1\b", "[success=2", line)
         elif s.startswith("auth") and "pam_sss.so" in s and "sufficient" in s:
             line = "auth       [success=1 default=bad]     pam_sss.so           forward_pass"
+        elif s.startswith("password") and "pam_unix.so" in s and "required" in s:
+            line = line.replace("required", "sufficient", 1)
+        elif s.startswith("password") and "pam_sss.so" in s:
+            line = "password   required                    pam_sss.so"
         out.append(line)
 else:
     for line in lines:
@@ -244,8 +254,8 @@ else:
             a_acct = True
             continue
         if not a_pass and s.startswith("password") and "pam_unix.so" in s:
-            out.append(line)
-            out.append("password   sufficient                  pam_sss.so use_authtok")
+            out.append(line.replace("required", "sufficient", 1) if "required" in s else line)
+            out.append("password   required                    pam_sss.so")
             a_pass = True
             continue
         if not a_sess and s.startswith("session") and "pam_unix.so" in s:

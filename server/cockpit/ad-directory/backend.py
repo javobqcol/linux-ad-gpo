@@ -24,6 +24,7 @@ from pathlib import Path
 
 SAM_LDB = "/var/lib/samba/private/sam.ldb"
 AUDIT_LOG = "/var/log/linux-ad-gpo/audit.jsonl"
+UF_DONT_EXPIRE_PASSWD = 0x10000
 
 PROTECTED_USERS = frozenset({"administrator", "guest", "krbtgt"})
 
@@ -501,9 +502,36 @@ def find_user_dn(username: str, base_dn: str) -> tuple[str | None, list[str]]:
     return (recs[0].get("dn") or [None])[0], recs[0].get("memberof", [])
 
 
+def clear_dont_expire_passwd(username: str, base_dn: str) -> bool:
+    """Clear UF_DONT_EXPIRE_PASSWD (0x10000) so pwdLastSet=0 is enforced by AD KDC.
+
+    Samba's `samba-tool user setpassword --must-change-at-next-login` sets pwdLastSet=0
+    but leaves UF_DONT_EXPIRE_PASSWD intact, which causes AD/Kerberos to ignore pwdLastSet=0.
+    Unlike `setexpiry --days`, clearing only bit 0x10000 never sets accountExpires.
+    """
+    recs = ldb_search(
+        f"(&(objectClass=user)(!(objectClass=computer))(sAMAccountName={ldap_escape(username)}))",
+        ["dn", "userAccountControl"],
+        base_dn=base_dn,
+    )
+    if not recs:
+        return False
+    dn = (recs[0].get("dn") or [""])[0]
+    if not dn:
+        return False
+    try:
+        uac = int((recs[0].get("useraccountcontrol") or ["0"])[0] or "0")
+    except ValueError:
+        return False
+    if uac & UF_DONT_EXPIRE_PASSWD:
+        set_ldb_attr(dn, "userAccountControl", str(uac & ~UF_DONT_EXPIRE_PASSWD))
+        return True
+    return False
+
+
 def resolve_ou_rel(ou_input: str, base_dn: str, existing_ous: list[dict]) -> str:
     raw = (ou_input or "").strip()
-    if not raw or raw.upper() in ("CN=USERS", "USERS", "DEFAULT"):
+    if not raw or raw.upper() in ("CN=USERS", "DEFAULT"):
         return ""
     if base_dn and raw.lower().endswith("," + base_dn.lower()):
         return rel_dn(raw, base_dn)
@@ -512,6 +540,8 @@ def resolve_ou_rel(ou_input: str, base_dn: str, existing_ous: list[dict]) -> str
     for o in existing_ous:
         if o["name"].lower() == raw.lower() or o["rel_dn"].lower() == raw.lower():
             return o["rel_dn"]
+    if raw.upper() == "USERS":
+        return ""
     if "/" in raw:
         parts = [p.strip() for p in raw.split("/") if p.strip()]
         return ",".join(f"OU={p}" for p in reversed(parts))
@@ -589,7 +619,9 @@ def create_single_user(spec: dict, base_dn: str, existing_ous: list[dict], polic
         err = (proc.stderr or proc.stdout or "").replace(password, "***").strip()
         raise RuntimeError(err or f"Could not create user {username}")
 
-    if no_expiry and not must_change:
+    if must_change:
+        clear_dont_expire_passwd(username, base_dn)
+    elif no_expiry:
         run_cmd(["samba-tool", "user", "setexpiry", username, "--noexpiry"])
 
     dn, _ = find_user_dn(username, base_dn)
@@ -836,7 +868,9 @@ def main() -> None:
             proc = run_cmd(cmd)
             if proc.returncode != 0:
                 fail(f"Password reset failed: {(proc.stderr or proc.stdout or '').replace(pw, '***').strip()}")
-            if payload.get("no_expiry") and not payload.get("must_change"):
+            if payload.get("must_change"):
+                clear_dont_expire_passwd(username, base_dn)
+            elif payload.get("no_expiry"):
                 run_cmd(["samba-tool", "user", "setexpiry", username, "--noexpiry"])
             audit_record("reset_password", username, True)
             ok({"username": username, "password": pw, "message": f"Password updated for '{username}'."})
@@ -952,6 +986,8 @@ def main() -> None:
                         proc = run_cmd(cmd)
                         if proc.returncode != 0:
                             raise RuntimeError((proc.stderr or proc.stdout or "").replace(pw, "***").strip())
+                        if payload.get("must_change"):
+                            clear_dont_expire_passwd(uname, base_dn)
                         creds.append({"username": uname, "password": pw})
                     else:
                         raise ValueError(f"Unknown batch op: {op}")

@@ -62,6 +62,8 @@
   "bulk_auto_create": "Auto-create missing OUs and groups",
   "bulk_no_expiry": "Password never expires",
   "bulk_must_change": "Require password change at next logon",
+  "pwd_must_change_badge": "Change pwd",
+  "hint_must_change_sddm": "Clears 'password never expires' so AD requires a new password at the next domain logon (supported on SDDM via Core API, GDM/TTY/SSH via PAM).",
   "btn_preview": "Preview & Validate",
   "btn_run_bulk": "Run Import",
   "btn_dl_creds": "Download Created Credentials (.csv)",

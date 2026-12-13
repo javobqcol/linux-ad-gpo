@@ -21,6 +21,7 @@ from .config import ServerConfig
 from .extensions import ExtensionRegistry
 from .gpo_engine import evaluate_from_sysvol
 from .inventory import InventoryStore
+from .password_service import PasswordService
 from .tokens import TokenStore, role_satisfies
 from .wallpapers import WallpaperStore
 
@@ -47,6 +48,7 @@ class ApiContext:
         wallpapers: WallpaperStore | None = None,
         extensions: ExtensionRegistry | None = None,
         audit: AuditLogger | None = None,
+        password_service: PasswordService | None = None,
         allow_loopback_admin: bool = True,
     ) -> None:
         self.config = config
@@ -56,6 +58,7 @@ class ApiContext:
         self.wallpapers = wallpapers or WallpaperStore(config.wallpapers_dir, config.thumb_cache_dir)
         self.extensions = extensions or ExtensionRegistry(config.extensions_dir)
         self.audit = audit or AuditLogger(config.audit_log_path)
+        self.password_service = password_service or PasswordService(self.directory, domain=config.domain)
         self.allow_loopback_admin = allow_loopback_admin
 
     def samba_active(self) -> bool:
@@ -291,6 +294,41 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                 details={"active_user": rec.get("active_user", ""), "mac": rec.get("mac", "")},
             )
             self._send_json({"ok": True, "host": rec["host"], "mac": rec["mac"]})
+            return
+
+        if path == "/api/v1/password/preflight":
+            data = self._read_json_body()
+            if data is None:
+                return
+            payload, code = ctx.password_service.preflight(
+                username=str(data.get("username") or ""),
+                password=str(data.get("password") or ""),
+                peer_ip=self._peer_ip(),
+            )
+            self._send_json(payload, code)
+            return
+
+        if path == "/api/v1/password/change":
+            data = self._read_json_body()
+            if data is None:
+                return
+            peer = self._peer_ip()
+            payload, code = ctx.password_service.change_password(
+                username=str(data.get("username") or ""),
+                current_password=str(data.get("current_password") or ""),
+                new_password=str(data.get("new_password") or ""),
+                peer_ip=peer,
+            )
+            ctx.audit.record(
+                action="password.change",
+                actor=str(payload.get("username") or data.get("username") or "unknown"),
+                role="user",
+                target=str(payload.get("username") or data.get("username") or ""),
+                ok=bool(payload.get("ok")),
+                source_ip=peer,
+                details={"status_code": code},
+            )
+            self._send_json(payload, code)
             return
 
         self._send_json({"ok": False, "error": "not_found"}, 404)

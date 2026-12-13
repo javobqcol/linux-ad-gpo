@@ -504,6 +504,22 @@
     }
   }
 
+  function isLinkScopeCompatible(scope, targetType) {
+    const sc = String(scope || "user").toLowerCase();
+    const tt = String(targetType || "").toLowerCase();
+    if (sc === "machine") return ["ou", "group", "computer", "host", "machine"].includes(tt);
+    return ["ou", "group", "user"].includes(tt);
+  }
+
+  function getOuScopeWarning(scope, targetId) {
+    const tid = String(targetId || "").toLowerCase();
+    const ou = (STATE?.tree?.ou || []).find((o) => o.id === tid);
+    if (!ou || typeof ou.computer_count !== "number" || typeof ou.user_count !== "number") return "";
+    if (scope === "machine" && ou.computer_count === 0 && ou.user_count > 0) return t("warn_ou_users_only");
+    if (scope === "user" && ou.user_count === 0 && ou.computer_count > 0) return t("warn_ou_computers_only");
+    return "";
+  }
+
   function selectGpo(gpo) {
     CURRENT_GPO_ID = gpo ? gpo.id : null;
     $("gpo_name").value = gpo ? gpo.name : "";
@@ -511,51 +527,135 @@
     CURRENT_RULES = gpo ? JSON.parse(JSON.stringify(gpo.rules || {})) : {};
     renderGpoList();
     renderEditor();
+    if (CURRENT_GPO_ID && $("link_gpo")) {
+      const hasOpt = Array.from($("link_gpo").options).some((o) => o.value === CURRENT_GPO_ID);
+      if (hasOpt) {
+        $("link_gpo").value = CURRENT_GPO_ID;
+        syncLinkFormForSelectedGpo();
+      }
+    }
   }
 
   function renderGpoList() {
     const wrap = $("gpo_list");
     wrap.innerHTML = "";
     const gpos = STATE?.gpos || [];
+    const links = STATE?.links || [];
+    if ($("btn_seed_starter")) {
+      $("btn_seed_starter").classList.toggle("is-hidden", gpos.length > 0);
+    }
     if (!gpos.length) {
       wrap.appendChild(el("p", { class: "hint", text: t("gpo_empty_hint") }));
       return;
     }
     gpos.forEach((g) => {
       const scopeLabel = g.scope === "machine" ? t("scope_tag_machine") : t("scope_tag_user");
+      const gLinks = links.filter((l) => l.gpo_id === g.id);
+      const activeCompat = gLinks.filter((l) => l.enabled !== false && isLinkScopeCompatible(g.scope, l.target_type)).length;
+      const incompatCount = gLinks.filter((l) => !isLinkScopeCompatible(g.scope, l.target_type)).length;
+      let linkBadge;
+      if (activeCompat > 0) {
+        const txt = activeCompat === 1 ? t("badge_links_one") : t("badge_links_many", { n: activeCompat });
+        linkBadge = el("span", { class: "badge ok", text: txt });
+      } else if (incompatCount > 0) {
+        linkBadge = el("span", { class: "badge err", text: t("badge_link_incompat_short") });
+      } else {
+        linkBadge = el("span", { class: "badge warn", text: t("badge_unlinked") });
+      }
       const item = el("div", {
         class: `gpo-item${g.id === CURRENT_GPO_ID ? " active" : ""}`,
         onclick: () => selectGpo(g),
       }, [
-        el("div", { text: g.name }),
+        el("div", { class: "gpo-item-head" }, [
+          el("div", { class: "gpo-item-name", text: g.name }),
+          linkBadge,
+        ]),
         el("div", { class: "scope-tag", text: `${scopeLabel} · ${g.id}` }),
       ]);
       wrap.appendChild(item);
     });
   }
 
-  function populateLinkTargets() {
+  function getSelectedLinkGpoScope() {
+    const gSel = $("link_gpo");
+    const gpo = (STATE?.gpos || []).find((g) => g.id === gSel?.value);
+    return gpo ? (gpo.scope || "user") : "user";
+  }
+
+  function syncLinkFormForSelectedGpo() {
+    const scope = getSelectedLinkGpoScope();
+    const selType = $("link_type");
+    const prevType = selType.value;
+    const allowed = scope === "machine"
+      ? [["ou", "link_ou"], ["group", "link_group"], ["computer", "link_computer"]]
+      : [["ou", "link_ou"], ["group", "link_group"], ["user", "link_user"]];
+    selType.innerHTML = "";
+    allowed.forEach(([val, i18nKey]) => selType.appendChild(el("option", { value: val, text: t(i18nKey) })));
+    selType.value = allowed.some(([val]) => val === prevType) ? prevType : "ou";
+    populateLinkTargets(scope);
+  }
+
+  function populateLinkTargets(scopeOverride = null) {
+    const scope = scopeOverride || getSelectedLinkGpoScope();
     const ttype = $("link_type").value;
     const sel = $("link_target");
     sel.innerHTML = "";
     const items = (STATE?.tree || {})[ttype] || [];
-    items.forEach((it) => sel.appendChild(el("option", { value: it.id, text: it.label })));
+    items.forEach((it) => {
+      let displayText = it.label;
+      if (ttype === "ou" && typeof it.computer_count === "number" && typeof it.user_count === "number") {
+        const cnt = scope === "machine" ? it.computer_count : it.user_count;
+        const unit = scope === "machine" ? t("unit_computers") : t("unit_users");
+        displayText = `${it.label} (${cnt} ${unit})`;
+      }
+      const opt = el("option", { value: it.id, text: displayText });
+      opt.dataset.rawLabel = it.label;
+      sel.appendChild(opt);
+    });
   }
 
   function renderLinks() {
-    const gpoMap = Object.fromEntries((STATE?.gpos || []).map((g) => [g.id, g.name]));
+    const gpos = STATE?.gpos || [];
+    const gpoMap = Object.fromEntries(gpos.map((g) => [g.id, g]));
     const selGpo = $("link_gpo");
+    const prevGpo = selGpo.value;
     selGpo.innerHTML = "";
-    (STATE?.gpos || []).forEach((g) => selGpo.appendChild(el("option", { value: g.id, text: `${g.name} (${g.scope})` })));
+    gpos.forEach((g) => {
+      const scopeTag = g.scope === "machine" ? t("scope_tag_machine") : t("scope_tag_user");
+      selGpo.appendChild(el("option", { value: g.id, text: `${g.name} (${scopeTag})` }));
+    });
+    if (CURRENT_GPO_ID && gpoMap[CURRENT_GPO_ID]) selGpo.value = CURRENT_GPO_ID;
+    else if (prevGpo && gpoMap[prevGpo]) selGpo.value = prevGpo;
+    syncLinkFormForSelectedGpo();
 
     const tbody = $("links_body");
     tbody.innerHTML = "";
     (STATE?.links || []).forEach((lnk) => {
       const enabled = lnk.enabled !== false;
-      tbody.appendChild(el("tr", {}, [
+      const gpo = gpoMap[lnk.gpo_id] || null;
+      const incompat = !gpo || !isLinkScopeCompatible(gpo.scope, lnk.target_type);
+      const ouWarn = (!incompat && gpo && lnk.target_type === "ou") ? getOuScopeWarning(gpo.scope, lnk.target_id) : "";
+
+      const statusNodes = [];
+      if (!gpo) {
+        statusNodes.push(el("span", { class: "badge err", text: t("badge_missing_gpo") }));
+      } else if (incompat) {
+        statusNodes.push(el("span", { class: "badge err", text: t("badge_incompat_scope") }));
+      } else {
+        statusNodes.push(el("span", { class: `badge ${enabled ? "ok" : "err"}`, text: enabled ? t("enabled") : t("disabled") }));
+        if (ouWarn) {
+          statusNodes.push(" ", el("span", { class: "badge warn", text: ouWarn }));
+        }
+      }
+
+      const gpoCellText = gpo
+        ? `${gpo.name} (${gpo.scope === "machine" ? t("scope_tag_machine") : t("scope_tag_user")})`
+        : lnk.gpo_id;
+
+      tbody.appendChild(el("tr", { class: incompat ? "row-incompat" : "" }, [
         el("td", { text: `[${lnk.target_type}] ${lnk.target_label || lnk.target_id}` }),
-        el("td", { text: gpoMap[lnk.gpo_id] || lnk.gpo_id }),
-        el("td", {}, [el("span", { class: `badge ${enabled ? "ok" : "err"}`, text: enabled ? t("enabled") : t("disabled") })]),
+        el("td", { text: gpoCellText }),
+        el("td", {}, statusNodes),
         el("td", {}, [el("div", { class: "row-actions" }, [
           el("button", {
             class: "btn sm", type: "button", text: t("btn_toggle"),
@@ -568,6 +668,75 @@
         ])]),
       ]));
     });
+  }
+
+  function populateEffectiveSelectors() {
+    const selHost = $("eff_host");
+    const selUser = $("eff_user");
+    if (!selHost || !selUser) return;
+    const prevHost = selHost.value;
+    const prevUser = selUser.value;
+
+    const hostsMap = new Map();
+    (STATE?.tree?.computer || []).forEach((c) => hostsMap.set(c.id.toLowerCase(), c.label));
+    (STATE?.inventory || []).forEach((h) => {
+      const name = String(h.host || "").trim();
+      if (name && !hostsMap.has(name.toLowerCase())) hostsMap.set(name.toLowerCase(), name);
+    });
+    const hosts = Array.from(hostsMap.values()).sort((a, b) => a.localeCompare(b));
+
+    selHost.innerHTML = "";
+    hosts.forEach((h) => selHost.appendChild(el("option", { value: h, text: h })));
+    if (prevHost && hosts.includes(prevHost)) selHost.value = prevHost;
+
+    selUser.innerHTML = "";
+    selUser.appendChild(el("option", { value: "", text: t("eff_no_user") }));
+    (STATE?.tree?.user || []).forEach((u) => selUser.appendChild(el("option", { value: u.label, text: u.label })));
+    if (prevUser && Array.from(selUser.options).some((o) => o.value === prevUser)) selUser.value = prevUser;
+  }
+
+  function renderEffectiveResult(res) {
+    const out = $("effective_output");
+    out.innerHTML = "";
+    const comp = res.computer || {};
+    const usr = res.user_principal || {};
+    const meta = el("div", { class: "eff-meta" }, [
+      el("div", {
+        text: `${t("eff_host_label")}: ${res.host} · OUs: ${(comp.ancestor_ous || []).join(" → ") || "-"} · Groups: ${(comp.groups || []).join(", ") || "-"}`,
+      }),
+    ]);
+    if (res.user) {
+      meta.appendChild(el("div", {
+        text: `${t("eff_user_label")}: ${res.user} · OUs: ${(usr.ancestor_ous || []).join(" → ") || "-"} · Groups: ${(usr.groups || []).join(", ") || "-"}`,
+      }));
+    }
+    out.appendChild(meta);
+
+    const policies = res.policies || [];
+    const polWrap = el("div", { class: "eff-policies" });
+    if (policies.length) {
+      policies.forEach((p, idx) => polWrap.appendChild(el("span", { class: "badge ok", text: `${idx + 1}. ${p}` })));
+    } else {
+      polWrap.appendChild(el("span", { class: "badge warn", text: t("eff_no_policies") }));
+    }
+    out.appendChild(polWrap);
+
+    const rules = res.rules || {};
+    const keys = Object.keys(rules).sort();
+    if (!keys.length) {
+      out.appendChild(el("p", { class: "hint", text: t("eff_no_rules") }));
+      return;
+    }
+    const tbody = el("tbody");
+    keys.forEach((k) => {
+      const v = rules[k];
+      const formatted = (typeof v === "object" && v !== null) ? JSON.stringify(v) : String(v);
+      tbody.appendChild(el("tr", {}, [el("td", { text: k }), el("td", { text: formatted })]));
+    });
+    out.appendChild(el("table", { class: "eff-rules-table" }, [
+      el("thead", {}, [el("tr", {}, [el("th", { text: t("eff_col_rule") }), el("th", { text: t("eff_col_value") })])]),
+      tbody,
+    ]));
   }
 
   function renderInventory() {
@@ -658,8 +827,8 @@
     }
     renderGpoList();
     renderEditor();
-    populateLinkTargets();
     renderLinks();
+    populateEffectiveSelectors();
     renderInventory();
     renderExtensions();
   }
@@ -682,9 +851,23 @@
     $("btn_refresh").addEventListener("click", refreshState);
     $("btn_retry_admin").addEventListener("click", refreshState);
     $("gpo_scope").addEventListener("change", renderEditor);
-    $("link_type").addEventListener("change", populateLinkTargets);
+    $("link_gpo").addEventListener("change", syncLinkFormForSelectedGpo);
+    $("link_type").addEventListener("change", () => populateLinkTargets());
+    $("btn_toggle_effective").addEventListener("click", () => {
+      $("effective_panel").classList.toggle("is-hidden");
+    });
+    $("btn_run_effective").addEventListener("click", async () => {
+      const host = $("eff_host").value;
+      const user = $("eff_user").value;
+      if (!host) { showToast(t("eff_select_host"), true); return; }
+      try {
+        const res = await runBackend(["evaluate", JSON.stringify({ host, user })]);
+        renderEffectiveResult(res);
+      } catch (err) { showToast(err.message, true); }
+    });
     $("btn_new_gpo").addEventListener("click", () => selectGpo(null));
     $("btn_seed_starter").addEventListener("click", async () => {
+      if (!window.confirm(t("msg_confirm_seed_starter"))) return;
       try {
         await runBackend(["seed_starter"]);
         showToast(t("msg_starter_loaded"));
@@ -719,11 +902,12 @@
       const tSel = $("link_target");
       const gSel = $("link_gpo");
       if (!tSel.value || !gSel.value) return;
+      const opt = tSel.options[tSel.selectedIndex];
       try {
         await runBackend(["add_link", JSON.stringify({
           target_type: $("link_type").value,
           target_id: tSel.value,
-          target_label: tSel.options[tSel.selectedIndex]?.text || tSel.value,
+          target_label: opt?.dataset?.rawLabel || opt?.text || tSel.value,
           gpo_id: gSel.value,
         })]);
         showToast(t("msg_gpo_linked"));

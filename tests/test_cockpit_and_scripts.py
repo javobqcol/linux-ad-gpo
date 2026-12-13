@@ -145,6 +145,80 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn('action.id.indexOf("org.freedesktop.udisks2.filesystem-mount") === 0', installer)
         self.assertIn('action.id.indexOf("org.freedesktop.udisks2.encrypted-unlock") === 0', installer)
 
+    def test_plasma_gpo_r07_scope_compatibility_and_dry_run(self) -> None:
+        """R-07: scope compatibility check, link rejection on mismatch, and dry-run evaluation."""
+        mod = _load_module("plasma_gpo_backend_r07", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        self.assertTrue(mod.is_link_scope_compatible("machine", "ou"))
+        self.assertTrue(mod.is_link_scope_compatible("machine", "group"))
+        self.assertTrue(mod.is_link_scope_compatible("machine", "computer"))
+        self.assertFalse(mod.is_link_scope_compatible("machine", "user"))
+        self.assertTrue(mod.is_link_scope_compatible("user", "ou"))
+        self.assertTrue(mod.is_link_scope_compatible("user", "group"))
+        self.assertTrue(mod.is_link_scope_compatible("user", "user"))
+        self.assertFalse(mod.is_link_scope_compatible("user", "computer"))
+
+        with tempfile.TemporaryDirectory() as td:
+            mod.BASE_DIR = td
+            mod.POLICIES_DIR = str(Path(td) / "policies")
+            mod.LINKS_FILE = str(Path(td) / "links.json")
+            mod.SAM_LDB = str(Path(td) / "missing-sam.ldb")
+            Path(mod.POLICIES_DIR).mkdir()
+            (Path(mod.POLICIES_DIR) / "m1.json").write_text(
+                json.dumps({"name": "Machine Base", "scope": "machine", "rules": {"disable_baloo": True}}),
+                encoding="utf-8",
+            )
+            (Path(mod.LINKS_FILE)).write_text(
+                json.dumps([{"id": "l1", "target_type": "computer", "target_id": "wkst-01", "gpo_id": "m1", "enabled": True}]),
+                encoding="utf-8",
+            )
+            res = mod.evaluate_effective(json.dumps({"host": "WKST-01", "user": ""}))
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["policies"], ["Machine Base"])
+            self.assertEqual(res["rules"].get("disable_baloo"), True)
+
+            err = mod.evaluate_effective(json.dumps({"host": ""}))
+            self.assertFalse(err["ok"])
+
+    def test_ad_directory_r18_clear_dont_expire_passwd(self) -> None:
+        """R-18: clearing UF_DONT_EXPIRE_PASSWD (0x10000) preserves all other UAC bits."""
+        mod = _load_module("ad_dir_backend_r18", REPO_ROOT / "server" / "cockpit" / "ad-directory" / "backend.py")
+        captured: list[tuple[str, str, str | None]] = []
+
+        def fake_search(ldap_filter, attrs, base_dn=None, scope=None):
+            return [{"dn": ["CN=Jane Doe,OU=Users,DC=ad,DC=example,DC=internal"], "useraccountcontrol": ["66048"]}]
+
+        def fake_set(dn, attr, value):
+            captured.append((dn, attr, value))
+
+        mod.ldb_search = fake_search
+        mod.set_ldb_attr = fake_set
+        changed = mod.clear_dont_expire_passwd("j.doe", "DC=ad,DC=example,DC=internal")
+        self.assertTrue(changed)
+        self.assertEqual(captured, [("CN=Jane Doe,OU=Users,DC=ad,DC=example,DC=internal", "userAccountControl", "512")])
+
+    def test_ad_directory_r19_resolve_ou_prefers_real_ou_users(self) -> None:
+        """R-19: 'Users' resolves to OU=Users when OU=Users exists, not CN=Users."""
+        mod = _load_module("ad_dir_backend_r19", REPO_ROOT / "server" / "cockpit" / "ad-directory" / "backend.py")
+        existing = [{"name": "Users", "rel_dn": "OU=Users"}, {"name": "Operations", "rel_dn": "OU=Operations,OU=Users"}]
+        base = "DC=ad,DC=example,DC=internal"
+        self.assertEqual(mod.resolve_ou_rel("Users", base, existing), "OU=Users")
+        self.assertEqual(mod.resolve_ou_rel("OU=Users", base, existing), "OU=Users")
+        self.assertEqual(mod.resolve_ou_rel("CN=Users", base, existing), "")
+        self.assertEqual(mod.resolve_ou_rel("Users", base, []), "")
+
+    def test_client_auth_r18_r19_contracts(self) -> None:
+        """R-18 & R-19: SDDM preflight/change flow + onInformationMessage, SSSD chpass/entry_cache_user_timeout, Arch PAM chauthtok."""
+        sddm_sh = (REPO_ROOT / "client" / "lib" / "01-base-sddm.sh").read_text(encoding="utf-8")
+        self.assertIn("function onInformationMessage(message)", sddm_sh)
+        self.assertIn("/api/v1/password/preflight", sddm_sh)
+        self.assertIn("/api/v1/password/change", sddm_sh)
+        self.assertIn("Change Password & Sign In", sddm_sh)
+
+        join_sh = (REPO_ROOT / "client" / "lib" / "00-ad-join.sh").read_text(encoding="utf-8")
+        self.assertIn("chpass_provider = ad", join_sh)
+        self.assertIn("entry_cache_user_timeout = 60", join_sh)
+        self.assertIn("password   required                    pam_sss.so", join_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

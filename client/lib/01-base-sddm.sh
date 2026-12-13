@@ -284,6 +284,7 @@ Rectangle {
     property string orgName: config.orgName || "Enterprise Linux"
     property string domainName: config.domainName || ""
     property string healthUrl: config.healthUrl || ""
+    property string apiBaseUrl: healthUrl ? healthUrl.replace(/\/api\/v1\/health\/?$/, "") : ""
     property string themeStyle: (config.themeStyle || "dark").toLowerCase()
     property bool isLight: themeStyle === "light"
     property bool isSplit: themeStyle === "split"
@@ -294,6 +295,13 @@ Rectangle {
     property int batteryPct: 100
     property bool batteryCharging: false
     property string statusMsg: ""
+    property bool statusOk: false
+    property string pamMsg: ""
+    property bool changeMode: false
+    property bool busy: false
+    property string pendingUser: ""
+    property string pendingCurrentPass: ""
+    property string policyHint: ""
     property int currentSessionIndex: sessionModel ? Math.max(0, sessionModel.lastIndex) : 0
 
     property color pillBg: isLight ? "#d9ffffff" : "#b80f172a"
@@ -574,6 +582,8 @@ Rectangle {
 
             TextField {
                 id: userInput
+                visible: !root.changeMode
+                enabled: !root.busy
                 Layout.fillWidth: true
                 Layout.topMargin: 6
                 placeholderText: "Username"
@@ -596,6 +606,8 @@ Rectangle {
 
             TextField {
                 id: passInput
+                visible: !root.changeMode
+                enabled: !root.busy
                 Layout.fillWidth: true
                 placeholderText: "Password"
                 placeholderTextColor: root.placeholderFg
@@ -616,10 +628,12 @@ Rectangle {
             }
 
             Button {
+                visible: !root.changeMode
+                enabled: !root.busy
                 Layout.fillWidth: true
                 Layout.topMargin: 4
                 height: 40
-                text: "Sign In"
+                text: root.busy ? "Signing In..." : "Sign In"
                 onClicked: doLogin()
                 background: Rectangle {
                     radius: 8
@@ -636,9 +650,123 @@ Rectangle {
             }
 
             Label {
+                visible: root.changeMode
+                text: "Password change required for " + root.pendingUser
+                color: root.cardFg
+                font.pixelSize: 13
+                font.weight: Font.DemiBold
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            Label {
+                visible: root.changeMode && root.policyHint.length > 0
+                text: root.policyHint
+                color: root.pillMuted
+                font.pixelSize: 11
+                wrapMode: Text.WordWrap
+                Layout.fillWidth: true
+                horizontalAlignment: Text.AlignHCenter
+            }
+
+            TextField {
+                id: newPassInput
+                visible: root.changeMode
+                enabled: !root.busy
+                Layout.fillWidth: true
+                placeholderText: "New password"
+                placeholderTextColor: root.placeholderFg
+                echoMode: TextInput.Password
+                color: root.inputFg
+                font.pixelSize: 14
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 10
+                bottomPadding: 10
+                background: Rectangle {
+                    radius: 8
+                    color: root.inputBg
+                    border.color: newPassInput.activeFocus ? "#3b82f6" : root.inputBorder
+                    border.width: newPassInput.activeFocus ? 1.5 : 1
+                }
+                onAccepted: confirmPassInput.forceActiveFocus()
+            }
+
+            TextField {
+                id: confirmPassInput
+                visible: root.changeMode
+                enabled: !root.busy
+                Layout.fillWidth: true
+                placeholderText: "Confirm new password"
+                placeholderTextColor: root.placeholderFg
+                echoMode: TextInput.Password
+                color: root.inputFg
+                font.pixelSize: 14
+                leftPadding: 12
+                rightPadding: 12
+                topPadding: 10
+                bottomPadding: 10
+                background: Rectangle {
+                    radius: 8
+                    color: root.inputBg
+                    border.color: confirmPassInput.activeFocus ? "#3b82f6" : root.inputBorder
+                    border.width: confirmPassInput.activeFocus ? 1.5 : 1
+                }
+                onAccepted: doPasswordChange()
+            }
+
+            Button {
+                visible: root.changeMode
+                enabled: !root.busy
+                Layout.fillWidth: true
+                Layout.topMargin: 4
+                height: 40
+                text: root.busy ? "Updating..." : "Change Password & Sign In"
+                onClicked: doPasswordChange()
+                background: Rectangle {
+                    radius: 8
+                    color: parent.down ? "#1d4ed8" : (parent.hovered ? "#3b82f6" : "#2563eb")
+                }
+                contentItem: Label {
+                    text: parent.text
+                    color: "#ffffff"
+                    font.pixelSize: 14
+                    font.weight: Font.Medium
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+
+            Button {
+                visible: root.changeMode
+                enabled: !root.busy
+                Layout.fillWidth: true
+                height: 34
+                text: "Cancel"
+                onClicked: cancelPasswordChange()
+                background: Rectangle {
+                    radius: 8
+                    color: parent.hovered ? root.inputBorder : "transparent"
+                    border.color: root.inputBorder
+                    border.width: 1
+                }
+                contentItem: Label {
+                    text: parent.text
+                    color: root.cardFg
+                    font.pixelSize: 13
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+
+            Label {
                 visible: root.statusMsg.length > 0
                 text: root.statusMsg
-                color: root.isLight ? "#dc2626" : "#fca5a5"
+                color: root.statusOk
+                       ? (root.isLight ? "#15803d" : "#86efac")
+                       : (root.isLight ? "#dc2626" : "#fca5a5")
                 font.pixelSize: 12
                 wrapMode: Text.WordWrap
                 Layout.fillWidth: true
@@ -718,15 +846,163 @@ Rectangle {
         }
     }
 
-    function doLogin() {
+    property var activeXhr: null
+
+    Timer {
+        id: preflightTimeout
+        interval: 4000
+        repeat: false
+        onTriggered: {
+            if (root.activeXhr) {
+                try { root.activeXhr.abort(); } catch (e) {}
+                root.activeXhr = null;
+            }
+            if (root.busy && !root.changeMode) {
+                root.busy = false;
+                sddm.login(userInput.text.trim(), passInput.text, root.currentSessionIndex);
+            }
+        }
+    }
+
+    function cancelPasswordChange() {
+        root.changeMode = false;
+        root.busy = false;
+        root.pendingUser = "";
+        root.pendingCurrentPass = "";
+        root.policyHint = "";
         root.statusMsg = "";
-        sddm.login(userInput.text.trim(), passInput.text, root.currentSessionIndex);
+        root.statusOk = false;
+        newPassInput.text = "";
+        confirmPassInput.text = "";
+        passInput.text = "";
+        userInput.forceActiveFocus();
+    }
+
+    function doLogin() {
+        var u = userInput.text.trim();
+        var p = passInput.text;
+        if (!u || !p || root.busy) return;
+        root.pamMsg = "";
+        root.statusMsg = "";
+        root.statusOk = false;
+
+        if (!root.serverOnline || !root.apiBaseUrl) {
+            sddm.login(u, p, root.currentSessionIndex);
+            return;
+        }
+
+        root.busy = true;
+        var xhr = new XMLHttpRequest();
+        root.activeXhr = xhr;
+        preflightTimeout.restart();
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            preflightTimeout.stop();
+            root.activeXhr = null;
+            root.busy = false;
+            if (xhr.status === 200 && xhr.responseText) {
+                try {
+                    var res = JSON.parse(xhr.responseText);
+                    if (res.status === "password_change_required") {
+                        root.pendingUser = u;
+                        root.pendingCurrentPass = p;
+                        var pol = res.policy || {};
+                        var minLen = pol.min_length || 8;
+                        root.policyHint = "Minimum " + minLen + " characters" + (pol.complexity === "on" ? " · Complexity required" : "");
+                        newPassInput.text = "";
+                        confirmPassInput.text = "";
+                        root.changeMode = true;
+                        newPassInput.forceActiveFocus();
+                        return;
+                    }
+                } catch (e) {}
+            }
+            sddm.login(u, p, root.currentSessionIndex);
+        };
+        xhr.open("POST", root.apiBaseUrl + "/api/v1/password/preflight", true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({ username: u, password: p }));
+    }
+
+    function doPasswordChange() {
+        if (root.busy) return;
+        var np = newPassInput.text;
+        var cp = confirmPassInput.text;
+        root.statusOk = false;
+        if (!np || !cp) {
+            root.statusMsg = "Please enter and confirm your new password.";
+            return;
+        }
+        if (np !== cp) {
+            root.statusMsg = "Passwords do not match.";
+            confirmPassInput.text = "";
+            confirmPassInput.forceActiveFocus();
+            return;
+        }
+        if (np === root.pendingCurrentPass) {
+            root.statusMsg = "New password must be different from the current password.";
+            newPassInput.text = "";
+            confirmPassInput.text = "";
+            newPassInput.forceActiveFocus();
+            return;
+        }
+
+        root.busy = true;
+        root.statusMsg = "";
+        var xhr = new XMLHttpRequest();
+        xhr.onreadystatechange = function() {
+            if (xhr.readyState !== XMLHttpRequest.DONE) return;
+            root.busy = false;
+            var res = {};
+            try { res = JSON.parse(xhr.responseText || "{}"); } catch (e) {}
+            if (xhr.status === 200 && res.ok) {
+                var loginUser = root.pendingUser;
+                root.changeMode = false;
+                root.pendingUser = "";
+                root.pendingCurrentPass = "";
+                root.policyHint = "";
+                newPassInput.text = "";
+                confirmPassInput.text = "";
+                passInput.text = np;
+                root.statusOk = true;
+                root.statusMsg = "Password updated. Signing in...";
+                sddm.login(loginUser, np, root.currentSessionIndex);
+            } else {
+                root.statusOk = false;
+                root.statusMsg = res.error || "Could not update password. Check domain policy.";
+                newPassInput.text = "";
+                confirmPassInput.text = "";
+                newPassInput.forceActiveFocus();
+            }
+        };
+        xhr.open("POST", root.apiBaseUrl + "/api/v1/password/change", true);
+        xhr.setRequestHeader("Content-Type", "application/json");
+        xhr.send(JSON.stringify({
+            username: root.pendingUser,
+            current_password: root.pendingCurrentPass,
+            new_password: np
+        }));
     }
 
     Connections {
         target: sddm
+        function onInformationMessage(message) {
+            var msg = String(message || "").trim();
+            if (!msg) return;
+            root.pamMsg = msg;
+            root.statusOk = false;
+            if (/expired|new one required|chauthtok|must change/i.test(msg)) {
+                root.statusMsg = msg + " — Press Ctrl+Alt+F3 (or SSH) to change your password, then return here.";
+            } else {
+                root.statusMsg = msg;
+            }
+        }
         function onLoginFailed() {
-            root.statusMsg = "Authentication failed. Please check your credentials.";
+            root.busy = false;
+            root.statusOk = false;
+            if (!root.pamMsg) {
+                root.statusMsg = "Authentication failed. Please check your credentials.";
+            }
             passInput.text = "";
             passInput.forceActiveFocus();
         }

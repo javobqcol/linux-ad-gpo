@@ -204,7 +204,10 @@
 
       const grpWrap = el("div", {}, (u.groups || []).map((g) => el("span", { class: "pill", text: g })));
       const wsText = (u.workstations || []).length ? u.workstations.join(", ") : t("any_pc");
-      const stBadge = el("span", { class: `badge ${u.enabled ? "ok" : "err"}`, text: u.enabled ? t("enabled") : t("disabled") });
+      const stNodes = [el("span", { class: `badge ${u.enabled ? "ok" : "err"}`, text: u.enabled ? t("enabled") : t("disabled") })];
+      if (u.pwd_must_change && u.enabled) {
+        stNodes.push(" ", el("span", { class: "badge warn", text: t("pwd_must_change_badge") }));
+      }
 
       const actions = el("div", { class: "row-actions" }, [
         el("button", { class: "btn sm", type: "button", text: t("btn_edit"), onclick: () => openUserModal(u) }),
@@ -241,7 +244,7 @@
         el("td", { text: u.ou_rel }),
         el("td", {}, [grpWrap]),
         el("td", { text: wsText }),
-        el("td", {}, [stBadge]),
+        el("td", {}, stNodes),
         el("td", {}, [actions]),
       ]));
     });
@@ -442,6 +445,7 @@
     wrap.append(
       el("label", {}, [t("fld_new_password_auto"), inPw]),
       el("label", { class: "chk-inline" }, [chkMust, t("bulk_must_change")]),
+      el("p", { class: "hint", text: t("hint_must_change_sddm") }),
     );
     openModal(`${t("btn_password")}: ${username}`, wrap, [
       { label: t("btn_cancel"), onClick: closeModal },
@@ -454,6 +458,7 @@
             });
             closeModal();
             showToast(`${res.message} (${res.password})`);
+            await refreshState();
           } catch (err) { showToast(err.message, true); }
         },
       },
@@ -572,12 +577,30 @@
   async function runBatch(op) {
     const usernames = Array.from(SELECTED_USERS);
     if (!usernames.length) return;
-    const payload = { op, usernames };
     if (op === "move_ou") {
-      const target = window.prompt(t("prompt_target_ou"), "OU=Users");
-      if (target === null) return;
-      payload.ou_rel = target;
-    } else if (op === "add_group" || op === "remove_group") {
+      const wrap = el("div", { class: "modal-body" });
+      const selOu = el("select");
+      populateSelect(selOu, ouOptions(false), "CN=Users", false);
+      wrap.append(el("label", {}, [t("target_ou"), selOu]));
+      openModal(`${t("batch_move_ou")} (${usernames.length})`, wrap, [
+        { label: t("btn_cancel"), onClick: closeModal },
+        {
+          label: t("btn_save"), cls: "primary",
+          onClick: async () => {
+            try {
+              const res = await callBackend("batch-action", { op: "move_ou", usernames, ou_rel: selOu.value });
+              closeModal();
+              showToast(res.message);
+              SELECTED_USERS.clear();
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        },
+      ]);
+      return;
+    }
+    const payload = { op, usernames };
+    if (op === "add_group" || op === "remove_group") {
       const grp = window.prompt(t("prompt_group_name"));
       if (!grp) return;
       payload.group = grp;

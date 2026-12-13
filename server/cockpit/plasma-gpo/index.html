@@ -20,7 +20,7 @@
         <option value="en">English</option>
         <option value="es">Español</option>
       </select>
-      <button id="btn_seed_starter" class="btn sm" type="button" data-i18n="btn_seed_starter">Load Starter GPOs</button>
+      <button id="btn_seed_starter" class="btn sm is-hidden" type="button" data-i18n="btn_seed_starter">Load Starter GPOs</button>
       <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
     </div>
   </header>
@@ -65,8 +65,16 @@
       </div>
 
       <div class="card">
-        <h2 data-i18n="links_title">Active GPO Links</h2>
+        <h2>
+          <span data-i18n="links_title">Assignment (who it applies to)</span>
+          <button id="btn_toggle_effective" class="btn sm" type="button" data-i18n="btn_effective_result">Effective Result</button>
+        </h2>
+        <p class="hint links-note" data-i18n="links_precedence_note">Precedence: Machine (Root OU → Leaf OU → Group → Computer), then User (Root OU → Leaf OU → Group → User).</p>
         <div class="toolbar">
+          <div class="field">
+            <label for="link_gpo" data-i18n="link_gpo">Link GPO</label>
+            <select id="link_gpo"></select>
+          </div>
           <div class="field">
             <label for="link_type" data-i18n="link_type">Target Type</label>
             <select id="link_type">
@@ -80,11 +88,25 @@
             <label for="link_target" data-i18n="link_target">Active Directory Target</label>
             <select id="link_target"></select>
           </div>
-          <div class="field">
-            <label for="link_gpo" data-i18n="link_gpo">Link GPO</label>
-            <select id="link_gpo"></select>
-          </div>
           <button id="btn_add_link" class="btn primary" type="button" data-i18n="btn_add_link">Link</button>
+        </div>
+        <div id="effective_panel" class="effective-panel is-hidden">
+          <div class="effective-head">
+            <strong data-i18n="eff_title">Effective Policy Result (Dry-Run)</strong>
+            <span class="hint" data-i18n="eff_hint">Evaluates the exact winning rules for a computer and optional user using /api/v1/gpo logic.</span>
+          </div>
+          <div class="toolbar">
+            <div class="field">
+              <label for="eff_host" data-i18n="eff_host_label">Computer</label>
+              <select id="eff_host"></select>
+            </div>
+            <div class="field">
+              <label for="eff_user" data-i18n="eff_user_label">User (optional)</label>
+              <select id="eff_user"></select>
+            </div>
+            <button id="btn_run_effective" class="btn primary sm" type="button" data-i18n="btn_evaluate">Evaluate</button>
+          </div>
+          <div id="effective_output"></div>
         </div>
         <table>
           <thead>
