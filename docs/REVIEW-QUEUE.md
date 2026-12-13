@@ -42,6 +42,7 @@ _Last updated: 2026-12-13_
 2. **Password visibility toggle ("eye" icon):** add show/hide password eye button on SDDM login / password-change inputs and Cockpit `ad-directory` password fields.
 3. **Allowed Workstations picker/chips (`ad-directory`):** replace raw comma-separated workstation text entry with an instant AD computer search/typeahead + removable chips widget (same UX as `R-09` groups picker).
 4. **Wallpaper preview thumbnail scaling (`plasma-gpo`):** reflect `Center` and `Tile` modes visually inside the small 192×108 preview box (currently `object-fit: none` crops centered images inside the thumbnail).
+5. **Wallpaper background fill color for `Fit` / `Center` (`system_rules.py` + `kiosk.py`):** set a dark neutral background color (`Color=#0f172a` or `#000000` in Plasma `org.kde.image`, matching SDDM) instead of harsh white letterboxing when an image doesn't fill the screen (optionally configurable later).
 
 ## Resolved
 
