@@ -14,6 +14,13 @@
 4. **Cross-machine continuity:** At the end of every completed milestone or work session, update [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) with what changed, what was verified, and the exact next agreed step.
 5. **Testability first:** Keep server and client logic in real Python packages (`server/api/`, `client/agent/`) covered by `pytest` — never bury large Python programs inside Bash heredocs.
 6. **i18n by default:** English (`en`) is the default language across UI, CLI, and `README.md`, with complete Spanish (`es`) translations (`i18n/es.json`, `README.es.md`).
+7. **Official OS/DE contracts over fragile hacks:** Prioritize official Linux, Samba/AD, freedesktop, PAM, Polkit, and DE standards; avoid brittle workarounds tied to a specific Plasma or display-manager version.
+
+### Working Style (Maintainer Contract)
+
+1. **Short, one thing at a time:** Keep explanations brief and focused on one step or decision at a time — never dump walls of 20–30 items at once.
+2. **Blunt technical honesty ("sin anestesia"):** If the maintainer proposes an idea that hurts the architecture, breaks neutrality, adds needless debt, or goes against OS/DE standards, push back directly and clearly without sugarcoating. Keep bad ideas as close to zero as possible.
+3. **Park tiny UI polish:** Record minor cosmetic/UI tweaks in the *Small UI Polish* list of [docs/REVIEW-QUEUE.md](docs/REVIEW-QUEUE.md) instead of derailing current work, and alert the maintainer when it reaches ~5 items so they can be batched.
 
 ## Key References
 
