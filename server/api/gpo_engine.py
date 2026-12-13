@@ -25,15 +25,26 @@ FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 # Allowed SDDM greeter layout presets (shipped by client/lib/01-base-sddm.sh).
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
 
+# Portable wallpaper image scaling / fit modes (R-10: login screen, desktop, lockscreen).
+WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch", "tile"})
+WALLPAPER_FIT_RULES: frozenset[str] = frozenset({
+    "sddm_login_wallpaper_fit",
+    "desktop_wallpaper_fit",
+    "lockscreen_wallpaper_fit",
+})
+
 # Rules that only make sense machine-wide (login screen / boot). Ignored in user-scope
 # policies so the greeter configuration never flaps with whoever is logged in.
-MACHINE_ONLY_RULES: frozenset[str] = frozenset({"sddm_theme_style"})
+MACHINE_ONLY_RULES: frozenset[str] = frozenset({"sddm_theme_style", "sddm_login_wallpaper_fit"})
 
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.
 DEPENDENT_GUARDS: dict[str, str] = {
     "desktop_wallpaper_path": "desktop_wallpaper",
+    "desktop_wallpaper_fit": "desktop_wallpaper",
     "sddm_login_wallpaper_path": "sddm_login_wallpaper",
+    "sddm_login_wallpaper_fit": "sddm_login_wallpaper",
     "lockscreen_wallpaper_path": "lockscreen_wallpaper",
+    "lockscreen_wallpaper_fit": "lockscreen_wallpaper",
     "browser_url_blocklist_list": "browser_url_blocklist",
     "browser_url_allowlist_list": "browser_url_blocklist",
     "browser_homepage_url": "browser_homepage",
@@ -277,6 +288,10 @@ def evaluate_gpo(
                 if style in SDDM_THEME_STYLES:
                     merged_rules[rk] = style
                 # "" / unknown values = "not configured" -> inherit from lower-precedence GPOs
+            elif rk in WALLPAPER_FIT_RULES:
+                fit_mode = str(rv).strip().lower()
+                if fit_mode in WALLPAPER_FIT_MODES:
+                    merged_rules[rk] = fit_mode
             elif rk == "shared_resources" and isinstance(rv, list):
                 _merge_shared_resources(merged_shares, rv)
             elif rk == "logon_scripts" and isinstance(rv, list):

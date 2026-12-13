@@ -175,28 +175,57 @@ def download_cached_wallpaper(config: AgentConfig, client: CoreApiClient, rel_na
 
 
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
+WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch", "tile"})
+# Official Qt6 QQuickImage::FillMode integers used by KDE Plasma 6 org.kde.image
+# (verified against /usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml).
+PLASMA_FILL_MODE_MAP: dict[str, int] = {
+    "stretch": 0,  # Image.Stretch
+    "fit": 1,      # Image.PreserveAspectFit
+    "fill": 2,     # Image.PreserveAspectCrop (Plasma default)
+    "tile": 3,     # Image.Tile
+    "center": 6,   # Image.Pad
+}
 
 
-def apply_sddm_theme_style(theme_dir: str | Path, style: Any) -> bool:
-    """Apply the machine GPO ``sddm_theme_style`` to the neutral linux-ad-gpo SDDM theme.
+def normalize_wallpaper_fit(fit_mode: Any) -> str:
+    """Return canonical fit mode ('fill'|'fit'|'center'|'stretch'|'tile'), or '' if unset/invalid."""
+    norm = str(fit_mode or "").strip().lower()
+    return norm if norm in WALLPAPER_FIT_MODES else ""
+
+
+def resolve_plasma_fill_mode(fit_mode: Any) -> int:
+    """Map portable wallpaper fit mode to KDE Plasma 6 org.kde.image FillMode integer (default 2=fill)."""
+    norm = normalize_wallpaper_fit(fit_mode) or "fill"
+    return PLASMA_FILL_MODE_MAP[norm]
+
+
+def apply_sddm_theme_style(theme_dir: str | Path, style: Any, *, bg_fit: Any = None) -> bool:
+    """Apply machine GPO ``sddm_theme_style`` and ``sddm_login_wallpaper_fit`` to SDDM theme.conf.user.
 
     Writes a ``theme.conf.user`` override (natively read by SDDM on top of ``theme.conf``)
-    so the install-time default in ``theme.conf`` stays untouched. When the rule is not
-    configured (missing / empty / unknown value) the override is removed and the greeter
-    falls back to the deploy default. Does nothing if the theme is not installed.
+    so the install-time default in ``theme.conf`` stays untouched. When neither setting is
+    configured, removes ``theme.conf.user`` so the greeter falls back to deploy defaults.
     Returns True when the on-disk override changed (caller may restart the greeter).
     """
     tdir = Path(theme_dir)
     if not (tdir / "theme.conf").is_file():
         return False
     override = tdir / "theme.conf.user"
-    norm = str(style or "").strip().lower()
-    if norm not in SDDM_THEME_STYLES:
+    norm_style = str(style or "").strip().lower()
+    if norm_style not in SDDM_THEME_STYLES:
+        norm_style = ""
+    norm_fit = normalize_wallpaper_fit(bg_fit)
+    if not norm_style and not norm_fit:
         if override.exists():
             override.unlink(missing_ok=True)
             return True
         return False
-    content = f"# Managed by linux-ad-gpo (GPO sddm_theme_style). Do not edit.\n[General]\nthemeStyle={norm}\n"
+    lines = ["# Managed by linux-ad-gpo (GPO SDDM overrides). Do not edit.", "[General]"]
+    if norm_style:
+        lines.append(f"themeStyle={norm_style}")
+    if norm_fit:
+        lines.append(f"backgroundFillMode={norm_fit}")
+    content = "\n".join(lines) + "\n"
     try:
         if override.is_file() and override.read_text(encoding="utf-8") == content:
             return False
@@ -409,7 +438,7 @@ def snapshot_appletsrc_wallpapers(appletsrc_path: str | Path) -> dict[str, dict[
         return {}
 
     snap: dict[str, dict[str, str | None]] = {
-        cid: {"wallpaper_plugin": None, "image": None} for cid in desktop_ids
+        cid: {"wallpaper_plugin": None, "image": None, "fill_mode": None} for cid in desktop_ids
     }
     cont_sec_map = {f"[Containments][{cid}]": cid for cid in desktop_ids}
     wp_sec_map = {f"[Containments][{cid}][Wallpaper][org.kde.image][General]": cid for cid in desktop_ids}
@@ -428,6 +457,8 @@ def snapshot_appletsrc_wallpapers(appletsrc_path: str | Path) -> dict[str, dict[
             val = s.split("=", 1)[1].strip()
             # Never snapshot an already-tattooed GPO wallpaper as the user's original
             snap[wp_sec_map[cur_sec]]["image"] = None if "gpo-desktop-" in val else val
+        elif cur_sec in wp_sec_map and s.startswith("FillMode="):
+            snap[wp_sec_map[cur_sec]]["fill_mode"] = s.split("=", 1)[1].strip()
     return snap
 
 
@@ -451,14 +482,15 @@ def update_appletsrc_wallpaper(
     uid: int,
     gid: int,
     *,
+    fill_mode: int | None = None,
     restore_map: dict[str, dict[str, str | None]] | None = None,
 ) -> bool:
     """Set or restore desktop containment wallpapers directly in plasma-org.kde.plasma.desktop-appletsrc.
 
-    When ``wp_uri`` is a non-empty string, sets ``org.kde.image`` + ``Image=<wp_uri>`` on all
-    desktop containments (works even when Kiosk locks reject D-Bus evaluateScript, R-16).
-    When ``wp_uri`` is None, restores each containment from ``restore_map`` (removing ``Image=``
-    so Plasma reverts to the distro default if no original image was set, R-04).
+    When ``wp_uri`` is a non-empty string, sets ``org.kde.image`` + ``Image=<wp_uri>`` (and
+    optional ``FillMode=<int>``) on all desktop containments (works even when Kiosk locks reject
+    D-Bus evaluateScript, R-16). When ``wp_uri`` is None, restores each containment from
+    ``restore_map`` (removing ``Image=`` and ``FillMode=`` so Plasma reverts to defaults, R-04).
     Returns True if the file was modified.
     """
     p = Path(appletsrc_path)
@@ -480,6 +512,13 @@ def update_appletsrc_wallpaper(
         val = info.get("image")
         return str(val) if val else None
 
+    def _target_fill(cid: str) -> str | None:
+        if wp_uri:
+            return str(fill_mode) if fill_mode is not None else None
+        info = (restore_map or {}).get(cid) or {}
+        val = info.get("fill_mode")
+        return str(val) if val is not None and str(val) != "" else None
+
     def _target_plugin(cid: str) -> str | None:
         if wp_uri:
             return "org.kde.image"
@@ -489,16 +528,23 @@ def update_appletsrc_wallpaper(
 
     seen_wp_sec: set[str] = set()
     seen_wp_img: set[str] = set()
+    seen_wp_fill: set[str] = set()
     seen_cont_plug: set[str] = set()
     out: list[str] = []
     cur_sec = ""
 
     def _flush_section_defaults(sec: str) -> None:
-        if sec in wp_sec_map and sec not in seen_wp_img:
-            tgt_img = _target_image(wp_sec_map[sec])
-            if tgt_img:
-                out.append(f"Image={tgt_img}")
-            seen_wp_img.add(sec)
+        if sec in wp_sec_map:
+            if sec not in seen_wp_img:
+                tgt_img = _target_image(wp_sec_map[sec])
+                if tgt_img:
+                    out.append(f"Image={tgt_img}")
+                seen_wp_img.add(sec)
+            if sec not in seen_wp_fill:
+                tgt_fill = _target_fill(wp_sec_map[sec])
+                if tgt_fill is not None:
+                    out.append(f"FillMode={tgt_fill}")
+                seen_wp_fill.add(sec)
         if sec in cont_sec_map and sec not in seen_cont_plug:
             tgt_plug = _target_plugin(cont_sec_map[sec])
             if tgt_plug:
@@ -522,6 +568,13 @@ def update_appletsrc_wallpaper(
             seen_wp_img.add(cur_sec)
             continue
 
+        if cur_sec in wp_sec_map and s.startswith("FillMode="):
+            tgt_fill = _target_fill(wp_sec_map[cur_sec])
+            if tgt_fill is not None:
+                out.append(f"FillMode={tgt_fill}")
+            seen_wp_fill.add(cur_sec)
+            continue
+
         if cur_sec in cont_sec_map and "=" in s:
             key_raw = s.split("=", 1)[0].strip()
             if key_raw.lower() == "wallpaperplugin":
@@ -540,10 +593,14 @@ def update_appletsrc_wallpaper(
     for sec_hdr, cid in wp_sec_map.items():
         if sec_hdr not in seen_wp_sec:
             tgt_img = _target_image(cid)
-            if tgt_img:
+            tgt_fill = _target_fill(cid)
+            if tgt_img or tgt_fill is not None:
                 out.append("")
                 out.append(sec_hdr)
-                out.append(f"Image={tgt_img}")
+                if tgt_img:
+                    out.append(f"Image={tgt_img}")
+                if tgt_fill is not None:
+                    out.append(f"FillMode={tgt_fill}")
 
     new_text = "\n".join(out) + "\n"
     if new_text == orig_text:
@@ -587,9 +644,12 @@ def apply_plasma_wallpaper(
     wp_hash: str,
     *,
     kiosk_locked: bool = False,
+    fit_mode: Any = None,
 ) -> bool:
+    fit_norm = normalize_wallpaper_fit(fit_mode) or "fill"
+    fill_int = resolve_plasma_fill_mode(fit_norm)
     sig_file = Path(config.run_dir) / f"wp_applied_{uid}"
-    cur_sig = f"set:{wp_path}:{wp_hash}"
+    cur_sig = f"set:{wp_path}:{wp_hash}:{fit_norm}"
     if sig_file.is_file() and sig_file.read_text(encoding="utf-8").strip() == cur_sig:
         return False
     bus_path = f"/run/user/{uid}/bus"
@@ -611,20 +671,22 @@ def apply_plasma_wallpaper(
     wp_uri = f"file://{wp_path}"
 
     if not kiosk_locked:
-        res = subprocess.run(
-            [*base_cmd, "plasma-apply-wallpaperimage", wp_path],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
-        )
-        if res.returncode == 0:
-            sig_file.parent.mkdir(parents=True, exist_ok=True)
-            sig_file.write_text(cur_sig, encoding="utf-8")
-            return True
+        if fit_norm == "fill" and not normalize_wallpaper_fit(fit_mode):
+            res = subprocess.run(
+                [*base_cmd, "plasma-apply-wallpaperimage", wp_path],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
+            )
+            if res.returncode == 0:
+                sig_file.parent.mkdir(parents=True, exist_ok=True)
+                sig_file.write_text(cur_sig, encoding="utf-8")
+                return True
 
         js = (
             'var ds = desktops(); for (var i = 0; i < ds.length; i++) {'
             ' var d = ds[i]; d.wallpaperPlugin = "org.kde.image";'
             ' d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];'
-            f' d.writeConfig("Image", "{wp_uri}"); }}'
+            f' d.writeConfig("Image", "{wp_uri}");'
+            f' d.writeConfig("FillMode", {fill_int}); }}'
         )
         res2 = subprocess.run(
             [*base_cmd, "busctl", "--user", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", js],
@@ -641,7 +703,7 @@ def apply_plasma_wallpaper(
             [*base_cmd, "systemctl", "--user", "stop", "plasma-plasmashell.service"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
         )
-        update_appletsrc_wallpaper(appletsrc, wp_uri, uid, gid)
+        update_appletsrc_wallpaper(appletsrc, wp_uri, uid, gid, fill_mode=fill_int)
         subprocess.run(
             [*base_cmd, "systemctl", "--user", "start", "plasma-plasmashell.service"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,

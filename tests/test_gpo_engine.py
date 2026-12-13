@@ -203,6 +203,76 @@ class TestGpoEngine(unittest.TestCase):
         )
         self.assertNotIn("sddm_theme_style", res_none["rules"])
 
+    def test_wallpaper_fit_modes_validation_guards_and_machine_only(self) -> None:
+        policies = {
+            "m-ou": {
+                "name": "Machine WP Fit",
+                "scope": "machine",
+                "rules": {
+                    "sddm_login_wallpaper": True,
+                    "sddm_login_wallpaper_path": "corp.jpg",
+                    "sddm_login_wallpaper_fit": "FIT",
+                },
+            },
+            "m-host-off": {
+                "name": "Machine WP Off",
+                "scope": "machine",
+                "rules": {
+                    "sddm_login_wallpaper": False,
+                    "sddm_login_wallpaper_fit": "tile",
+                },
+            },
+            "u-ou": {
+                "name": "User WP Fit",
+                "scope": "user",
+                "rules": {
+                    "desktop_wallpaper": True,
+                    "desktop_wallpaper_path": "desk.jpg",
+                    "desktop_wallpaper_fit": "center",
+                    "lockscreen_wallpaper": True,
+                    "lockscreen_wallpaper_path": "lock.jpg",
+                    "lockscreen_wallpaper_fit": "stretch",
+                    "sddm_login_wallpaper": True,
+                    "sddm_login_wallpaper_fit": "tile",
+                },
+            },
+            "u-invalid": {
+                "name": "User Invalid Fit",
+                "scope": "user",
+                "rules": {
+                    "desktop_wallpaper": True,
+                    "desktop_wallpaper_fit": "bogus",
+                },
+            },
+        }
+        links = [
+            {"gpo_id": "m-ou", "target_type": "ou", "target_id": "workstations", "enabled": True},
+            {"gpo_id": "u-ou", "target_type": "ou", "target_id": "users", "enabled": True},
+            {"gpo_id": "u-invalid", "target_type": "user", "target_id": "alice", "enabled": True},
+        ]
+        res = evaluate_gpo(
+            host="PC-01",
+            user="alice",
+            computer=ADPrincipal(name="pc-01", ancestor_ous=["ou=workstations"]),
+            user_principal=ADPrincipal(name="alice", ancestor_ous=["ou=users"]),
+            policies=policies,
+            links=links,
+        )
+        self.assertEqual(res["rules"]["sddm_login_wallpaper_fit"], "fit")
+        self.assertEqual(res["rules"]["desktop_wallpaper_fit"], "center")
+        self.assertEqual(res["rules"]["lockscreen_wallpaper_fit"], "stretch")
+
+        # Dependent guard ignores fit when wallpaper toggle is False
+        res_off = evaluate_gpo(
+            host="PC-01",
+            user="alice",
+            computer=ADPrincipal(name="pc-01"),
+            user_principal=ADPrincipal(name="alice"),
+            policies={"m-host-off": policies["m-host-off"]},
+            links=[{"gpo_id": "m-host-off", "target_type": "computer", "target_id": "pc-01", "enabled": True}],
+        )
+        self.assertNotIn("sddm_login_wallpaper_fit", res_off["rules"])
+
     def test_shared_resources_and_logon_scripts_merge_and_override(self) -> None:
         policies = {
             "parent": {

@@ -235,12 +235,13 @@ def run_full_sync(config: AgentConfig) -> int:
             apply_browser_policies(config, rules)
             powerdevil_content = apply_system_rules(rules)
 
-            # SDDM greeter layout preset (machine-only rule; unset -> deploy default)
-            if apply_sddm_theme_style(config.sddm_theme_dir, rules.get("sddm_theme_style")) and cur_uid < 1000:
-                subprocess.run(["systemctl", "try-restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-
-            # SDDM login wallpaper (zero tattooing on disabled / unset / unlinked, R-04)
+            # SDDM login wallpaper + greeter layout & scaling (zero tattooing on disabled / unset / unlinked, R-04 & R-10)
             sddm_enabled = bool(rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"))
+            sddm_changed = apply_sddm_theme_style(
+                config.sddm_theme_dir,
+                rules.get("sddm_theme_style"),
+                bg_fit=rules.get("sddm_login_wallpaper_fit") if sddm_enabled else None,
+            )
             sddm_wp_local, sddm_wp_hash = "", ""
             if sddm_enabled:
                 sddm_wp_local, sddm_wp_hash = download_cached_wallpaper(
@@ -251,7 +252,9 @@ def run_full_sync(config: AgentConfig) -> int:
                 enabled=sddm_enabled,
                 wp_local=sddm_wp_local,
                 wp_hash=sddm_wp_hash,
-            ) and cur_uid < 1000:
+            ):
+                sddm_changed = True
+            if sddm_changed and cur_uid < 1000:
                 subprocess.run(["systemctl", "try-restart", "sddm.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
             # Lockscreen wallpaper (reversible XDG overlay via kiosk.py; clean up any legacy tattoo, R-04)
@@ -283,6 +286,7 @@ def run_full_sync(config: AgentConfig) -> int:
                     pam_mode=False,
                     rules_hash=rules_hash,
                     lockscreen_wallpaper_path=lock_wp,
+                    lockscreen_wallpaper_fit=str(rules.get("lockscreen_wallpaper_fit") or ""),
                 )
 
                 if os.path.isdir(uhome):
@@ -311,6 +315,7 @@ def run_full_sync(config: AgentConfig) -> int:
                             apply_plasma_wallpaper(
                                 config, cur_uid, ugid, cur_user, uhome, wp_local, wp_hash,
                                 kiosk_locked=kiosk_desktop_locked,
+                                fit_mode=rules.get("desktop_wallpaper_fit"),
                             )
                     else:
                         revert_plasma_wallpaper(config, cur_uid, ugid, cur_user, uhome)

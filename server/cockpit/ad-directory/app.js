@@ -382,6 +382,107 @@
     renderComputers();
   }
 
+  function createGroupPicker(initialGroups = []) {
+    const selected = [];
+    const seen = new Set();
+    (initialGroups || []).forEach((g) => {
+      const clean = String(g || "").trim();
+      if (clean && clean.toLowerCase() !== "domain users" && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        selected.push(clean);
+      }
+    });
+
+    const wrap = el("div", { class: "group-picker" });
+    const chipBox = el("div", { class: "chip-list" });
+    const inp = el("input", { type: "text", placeholder: t("ph_search_groups"), autocomplete: "off" });
+    const drop = el("div", { class: "picker-dropdown is-hidden" });
+
+    const renderChips = () => {
+      chipBox.innerHTML = "";
+      if (!selected.length) {
+        chipBox.appendChild(el("span", { class: "hint", text: t("grp_none_selected") }));
+        return;
+      }
+      selected.forEach((name, idx) => {
+        chipBox.appendChild(el("span", { class: "chip" }, [
+          name,
+          el("button", {
+            type: "button",
+            text: "×",
+            onclick: () => {
+              selected.splice(idx, 1);
+              seen.delete(name.toLowerCase());
+              renderChips();
+              if (!drop.classList.contains("is-hidden")) renderDropdown();
+            },
+          }),
+        ]));
+      });
+    };
+
+    const availableGroups = () => (STATE?.groups || [])
+      .filter((g) => !g.is_system && g.name.toLowerCase() !== "domain users");
+
+    const addGroup = (name) => {
+      const clean = String(name || "").trim();
+      if (!clean || seen.has(clean.toLowerCase())) return;
+      seen.add(clean.toLowerCase());
+      selected.push(clean);
+      inp.value = "";
+      renderChips();
+      renderDropdown();
+    };
+
+    let currentMatches = [];
+    const renderDropdown = () => {
+      const q = inp.value.trim().toLowerCase();
+      currentMatches = availableGroups()
+        .filter((g) => !seen.has(g.name.toLowerCase()))
+        .filter((g) => !q || g.name.toLowerCase().includes(q) || (g.description || "").toLowerCase().includes(q))
+        .slice(0, 25);
+      drop.innerHTML = "";
+      if (!currentMatches.length) {
+        drop.appendChild(el("div", { class: "picker-empty", text: t("no_matching_groups") }));
+      } else {
+        currentMatches.forEach((g) => {
+          const row = el("div", { class: "picker-item" }, [
+            el("span", { text: g.name }),
+            g.description ? el("span", { class: "picker-item-desc", text: g.description }) : null,
+          ]);
+          row.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            addGroup(g.name);
+            inp.focus();
+          });
+          drop.appendChild(row);
+        });
+      }
+      drop.classList.remove("is-hidden");
+    };
+
+    inp.addEventListener("focus", renderDropdown);
+    inp.addEventListener("input", renderDropdown);
+    inp.addEventListener("blur", () => setTimeout(() => drop.classList.add("is-hidden"), 120));
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        if (currentMatches.length) addGroup(currentMatches[0].name);
+      } else if (ev.key === "Escape") {
+        drop.classList.add("is-hidden");
+      } else if (ev.key === "Backspace" && !inp.value && selected.length) {
+        const last = selected.pop();
+        seen.delete(last.toLowerCase());
+        renderChips();
+        renderDropdown();
+      }
+    });
+
+    renderChips();
+    wrap.append(chipBox, inp, drop);
+    return { element: wrap, getValues: () => [...selected] };
+  }
+
   function openUserModal(user = null) {
     const isEdit = Boolean(user);
     const wrap = el("div", { class: "modal-body" });
@@ -393,7 +494,7 @@
     const selOu = el("select");
     populateSelect(selOu, ouOptions(false), "CN=Users", false);
     if (user?.ou_rel) selOu.value = user.ou_rel;
-    const inGroups = el("input", { type: "text", value: (user?.groups || []).join(", "), placeholder: "Engineering, Developers" });
+    const grpPicker = createGroupPicker(user?.groups || []);
     const inWs = el("input", { type: "text", value: (user?.workstations || []).join(", "), placeholder: "WKST-01, WKST-02" });
     const inMail = el("input", { type: "text", value: user?.mail || "" });
 
@@ -403,7 +504,7 @@
       el("label", {}, [t("fld_last_name"), inSur]),
       ...(isEdit ? [] : [el("label", {}, [t("fld_password_auto"), inPw])]),
       el("label", {}, [t("col_ou"), selOu]),
-      el("label", {}, [t("fld_groups_csv"), inGroups]),
+      el("label", {}, [t("fld_groups_picker"), grpPicker.element]),
       el("label", {}, [t("fld_allowed_ws"), inWs]),
       el("label", {}, [t("fld_email"), inMail]),
     );
@@ -418,7 +519,7 @@
             given_name: inGiven.value.trim(),
             surname: inSur.value.trim(),
             ou_rel: selOu.value,
-            groups: inGroups.value.split(",").map((s) => s.trim()).filter(Boolean),
+            groups: grpPicker.getValues(),
             workstations: inWs.value.trim(),
             mail: inMail.value.trim(),
           };
@@ -599,12 +700,32 @@
       ]);
       return;
     }
-    const payload = { op, usernames };
     if (op === "add_group" || op === "remove_group") {
-      const grp = window.prompt(t("prompt_group_name"));
-      if (!grp) return;
-      payload.group = grp;
-    } else if (op === "set_workstations") {
+      const wrap = el("div", { class: "modal-body" });
+      const selGrp = el("select");
+      const opts = groupOptions().filter((g) => g.value.toLowerCase() !== "domain users");
+      populateSelect(selGrp, opts, null, false);
+      wrap.append(el("label", {}, [t("col_group"), selGrp]));
+      openModal(`${op === "add_group" ? t("batch_add_group") : t("batch_remove_group")} (${usernames.length})`, wrap, [
+        { label: t("btn_cancel"), onClick: closeModal },
+        {
+          label: t("btn_save"), cls: "primary",
+          onClick: async () => {
+            if (!selGrp.value) return;
+            try {
+              const res = await callBackend("batch-action", { op, usernames, group: selGrp.value });
+              closeModal();
+              showToast(res.message);
+              SELECTED_USERS.clear();
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        },
+      ]);
+      return;
+    }
+    const payload = { op, usernames };
+    if (op === "set_workstations") {
       const ws = window.prompt(t("prompt_workstations"));
       if (ws === null) return;
       payload.workstations = ws;

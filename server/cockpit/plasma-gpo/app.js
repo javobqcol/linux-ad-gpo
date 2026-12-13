@@ -167,6 +167,23 @@
     ["split", "sddm_theme_split"],
   ];
 
+  const WALLPAPER_FIT_CHOICES = [
+    ["", "wp_fit_unset"],
+    ["fill", "wp_fit_fill"],
+    ["fit", "wp_fit_fit"],
+    ["center", "wp_fit_center"],
+    ["stretch", "wp_fit_stretch"],
+    ["tile", "wp_fit_tile"],
+  ];
+
+  const WP_FIT_CSS = {
+    fill: "cover",
+    fit: "contain",
+    center: "none",
+    stretch: "fill",
+    tile: "none",
+  };
+
   function renderSddmThemeField() {
     return el("div", { class: "toolbar" }, [
       el("div", { class: "field" }, [
@@ -249,7 +266,7 @@
   let WP_PICKERS = [];
   const WP_MAX_BYTES = 12 * 1024 * 1024;
 
-  async function renderWallpaperPreview(name, box, meta) {
+  async function renderWallpaperPreview(name, box, meta, fitMode = "fill") {
     const clean = String(name || "").trim();
     box.replaceChildren();
     if (!clean) { box.textContent = t("wp_drop_here"); meta.textContent = ""; return; }
@@ -262,7 +279,9 @@
         WP_THUMBS.set(clean, `data:${res.mime};base64,${res.data_b64}`);
       } catch (_) { box.textContent = t("wp_no_preview"); return; }
     }
-    box.replaceChildren(el("img", { class: "wp-preview-img", src: WP_THUMBS.get(clean), alt: clean }));
+    const img = el("img", { class: "wp-preview-img", src: WP_THUMBS.get(clean), alt: clean });
+    img.style.objectFit = WP_FIT_CSS[fitMode] || "cover";
+    box.replaceChildren(img);
   }
 
   function uploadWallpaperFile(file) {
@@ -286,8 +305,9 @@
     });
   }
 
-  function makeWallpaperPicker(labelKey, toggleKey, pathKey) {
+  function makeWallpaperPicker(labelKey, toggleKey, pathKey, fitKey) {
     const triSel = makeTriSelect(toggleKey);
+    const fitSel = makeChoiceSelect(fitKey, WALLPAPER_FIT_CHOICES);
     const wpSel = el("select", { class: "wp-select" });
     const customInp = el("input", { type: "text", class: "wp-custom", placeholder: "corp-wallpaper.jpg" });
     const fileInp = el("input", { type: "file", accept: ".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp", hidden: "true" });
@@ -296,11 +316,13 @@
     const meta = el("div", { class: "wp-preview-meta" });
 
     const curPath = () => String(CURRENT_RULES[pathKey] || "");
+    const curFit = () => String(CURRENT_RULES[fitKey] || "fill");
     const setPath = (v) => {
       const clean = String(v || "").trim();
       if (clean) CURRENT_RULES[pathKey] = clean; else delete CURRENT_RULES[pathKey];
-      renderWallpaperPreview(clean, box, meta);
+      renderWallpaperPreview(clean, box, meta, curFit());
     };
+    fitSel.addEventListener("change", () => renderWallpaperPreview(curPath(), box, meta, curFit()));
     const enableToggle = () => {
       if (triSel.value !== "true") { triSel.value = "true"; triSel.dispatchEvent(new Event("change")); }
     };
@@ -352,12 +374,13 @@
     });
 
     fillOptions();
-    renderWallpaperPreview(curPath(), box, meta);
+    renderWallpaperPreview(curPath(), box, meta, curFit());
     WP_PICKERS.push({ fillOptions });
 
     return el("div", { class: "wp-card" }, [
       el("div", { class: "field" }, [el("label", { text: t(labelKey) }), triSel]),
       el("div", { class: "field" }, [el("label", { text: t("wp_image") }), wpSel, customInp]),
+      el("div", { class: "field" }, [el("label", { text: t("wp_fit_label") }), fitSel]),
       el("div", { class: "wp-preview-wrap" }, [box, el("div", { class: "wp-preview-side" }, [meta, uploadBtn])]),
     ]);
   }
@@ -368,11 +391,11 @@
     const cards = [];
     if (scope === "machine") {
       sec.appendChild(renderSddmThemeField());
-      cards.push(makeWallpaperPicker("fld_wp_sddm", "sddm_login_wallpaper", "sddm_login_wallpaper_path"));
+      cards.push(makeWallpaperPicker("fld_wp_sddm", "sddm_login_wallpaper", "sddm_login_wallpaper_path", "sddm_login_wallpaper_fit"));
     } else {
-      cards.push(makeWallpaperPicker("fld_wp_desktop", "desktop_wallpaper", "desktop_wallpaper_path"));
+      cards.push(makeWallpaperPicker("fld_wp_desktop", "desktop_wallpaper", "desktop_wallpaper_path", "desktop_wallpaper_fit"));
     }
-    cards.push(makeWallpaperPicker("fld_wp_lock", "lockscreen_wallpaper", "lockscreen_wallpaper_path"));
+    cards.push(makeWallpaperPicker("fld_wp_lock", "lockscreen_wallpaper", "lockscreen_wallpaper_path", "lockscreen_wallpaper_fit"));
     sec.append(el("div", { class: "wp-grid" }, cards));
     return sec;
   }

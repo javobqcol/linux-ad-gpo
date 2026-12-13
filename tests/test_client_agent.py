@@ -520,10 +520,68 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertNotIn("gpo-desktop-", restored_txt)
             self.assertEqual(restored_txt.count("Image="), 1)
 
-            # Subsequent revert call is a no-op
+        # Subsequent revert call is a no-op
             m_run.reset_mock()
             self.assertFalse(revert_plasma_wallpaper(self.cfg, uid, gid, user, str(uhome)))
             self.assertEqual(m_run.call_count, 0)
+
+    def test_wallpaper_fit_modes_sddm_lockscreen_and_desktop(self) -> None:
+        """R-10: Portable fit modes map cleanly to SDDM theme.conf.user, lockscreen FillMode[$i], and desktop FillMode."""
+        # 1. SDDM theme.conf.user backgroundFillMode + clean removal on unset
+        tdir = self.base / "sddm-fit-theme"
+        tdir.mkdir(parents=True, exist_ok=True)
+        (tdir / "theme.conf").write_text("[General]\nthemeStyle=dark\n", encoding="utf-8")
+        self.assertTrue(apply_sddm_theme_style(tdir, "split", bg_fit="fit"))
+        ov = (tdir / "theme.conf.user").read_text(encoding="utf-8")
+        self.assertIn("themeStyle=split", ov)
+        self.assertIn("backgroundFillMode=fit", ov)
+        self.assertFalse(apply_sddm_theme_style(tdir, "split", bg_fit="fit"))  # idempotent
+        self.assertTrue(apply_sddm_theme_style(tdir, None, bg_fit="center"))
+        ov2 = (tdir / "theme.conf.user").read_text(encoding="utf-8")
+        self.assertNotIn("themeStyle=", ov2)
+        self.assertIn("backgroundFillMode=center", ov2)
+        self.assertTrue(apply_sddm_theme_style(tdir, None, bg_fit=None))
+        self.assertFalse((tdir / "theme.conf.user").exists())
+
+        # 2. Lockscreen kscreenlockerrc FillMode[$i]
+        uid, gid, user = 20005, 20005, "r10user"
+        wp = "/usr/local/share/backgrounds/gpo-lockscreen-r10.jpg"
+        sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules={}, pam_mode=False,
+            lockscreen_wallpaper_path=wp, lockscreen_wallpaper_fit="center",
+        )
+        lock_txt = (self.cfg.xdg_base / user / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("FillMode[$i]=6", lock_txt)
+
+        # 3. Desktop wallpaper FillMode apply & zero-tattooing revert
+        uhome = self.base / "home" / user
+        appletsrc = uhome / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
+        appletsrc.parent.mkdir(parents=True, exist_ok=True)
+        appletsrc.write_text(
+            "[Containments][1]\nplugin=org.kde.plasma.folder\nwallpaperplugin=org.kde.image\n\n"
+            "[Containments][1][Wallpaper][org.kde.image][General]\n"
+            "Image=file:///usr/share/wallpapers/orig.jpg\nFillMode=1\n",
+            encoding="utf-8",
+        )
+        with mock.patch("agent.system_rules.os.path.exists", return_value=True), \
+             mock.patch("agent.system_rules._detect_user_gui_env", return_value={"WAYLAND_DISPLAY": "wayland-0"}), \
+             mock.patch("agent.system_rules.subprocess.run"):
+            self.assertTrue(apply_plasma_wallpaper(
+                self.cfg, uid, gid, user, str(uhome), "/usr/local/share/backgrounds/gpo-desktop-r10.jpg", "r10h",
+                kiosk_locked=True, fit_mode="tile",
+            ))
+            self.assertIn("FillMode=3", appletsrc.read_text(encoding="utf-8"))
+            # Changing fit mode alone re-applies
+            self.assertTrue(apply_plasma_wallpaper(
+                self.cfg, uid, gid, user, str(uhome), "/usr/local/share/backgrounds/gpo-desktop-r10.jpg", "r10h",
+                kiosk_locked=True, fit_mode="stretch",
+            ))
+            self.assertIn("FillMode=0", appletsrc.read_text(encoding="utf-8"))
+            # Revert restores original FillMode=1
+            self.assertTrue(revert_plasma_wallpaper(self.cfg, uid, gid, user, str(uhome)))
+            restored = appletsrc.read_text(encoding="utf-8")
+            self.assertIn("Image=file:///usr/share/wallpapers/orig.jpg", restored)
+            self.assertIn("FillMode=1", restored)
 
 
 if __name__ == "__main__":

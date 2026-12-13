@@ -14,6 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import AgentConfig
+from .system_rules import resolve_plasma_fill_mode
 
 ACTION_MAP: dict[str, list[str]] = {
     "kiosk_unlocked_desktop": ["plasma/plasmashell/unlockedDesktop[$i]=false"],
@@ -290,6 +291,7 @@ def sync_kde_kiosk_and_guards(
     pam_mode: bool = False,
     rules_hash: str = "",
     lockscreen_wallpaper_path: str = "",
+    lockscreen_wallpaper_fit: str = "",
 ) -> dict[str, bool]:
     """Render reversible XDG overlays, kscreenlockerrc, logon-scripts, and core execution guards."""
     base = config.xdg_base
@@ -333,11 +335,13 @@ def sync_kde_kiosk_and_guards(
         lock_sections.append("[Daemon]\nAutolock[$i]=false\nLockOnResume[$i]=false\n")
 
     if lockscreen_wallpaper_path:
+        lock_fill_int = resolve_plasma_fill_mode(lockscreen_wallpaper_fit)
         lock_sections.append(
             "[Greeter]\n"
             "WallpaperPlugin[$i]=org.kde.image\n\n"
             "[Greeter][Wallpaper][org.kde.image][General]\n"
             f"Image[$i]=file://{lockscreen_wallpaper_path}\n"
+            f"FillMode[$i]={lock_fill_int}\n"
         )
 
     want_lock: str | None = "\n".join(lock_sections) if lock_sections else None

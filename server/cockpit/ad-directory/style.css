@@ -91,6 +91,32 @@ th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: upp
 .empty { text-align: center; color: var(--muted); padding: 20px; }
 .hint { color: var(--muted); font-size: 12px; margin: 4px 0 0; }
 .pill { display: inline-block; background: #212c38; border: 1px solid var(--border); border-radius: 999px; padding: 1px 7px; font-size: 11px; margin: 1px 3px 1px 0; }
+.group-picker { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.chip-list { display: flex; flex-wrap: wrap; gap: 5px; min-height: 24px; align-items: center; }
+.chip {
+  display: inline-flex; align-items: center; gap: 5px;
+  background: rgba(47,129,247,.16); border: 1px solid rgba(47,129,247,.45);
+  color: var(--text); border-radius: 999px; padding: 2px 8px; font-size: 12px;
+}
+.chip button {
+  background: transparent; border: none; color: var(--muted); cursor: pointer;
+  padding: 0 2px; font-size: 13px; line-height: 1; font-weight: 700;
+}
+.chip button:hover { color: #ff7b72; }
+.picker-dropdown {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 20;
+  margin-top: 2px; max-height: 180px; overflow-y: auto;
+  background: #0d1218; border: 1px solid var(--border); border-radius: 6px;
+  box-shadow: 0 8px 20px rgba(0,0,0,.45);
+}
+.picker-item {
+  padding: 7px 10px; cursor: pointer; font-size: 13px;
+  display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(42,52,65,.5);
+}
+.picker-item:last-child { border-bottom: none; }
+.picker-item:hover { background: rgba(47,129,247,.18); }
+.picker-item-desc { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 50%; }
+.picker-empty { padding: 8px 10px; font-size: 12px; color: var(--muted); }
 .bulk-summary { padding: 10px 12px; border-radius: 8px; background: #101720; border: 1px solid var(--border); font-size: 13px; }
 .modal-backdrop {
   position: fixed; inset: 0; background: rgba(0,0,0,.65);

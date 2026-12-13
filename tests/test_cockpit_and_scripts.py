@@ -219,6 +219,24 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn("entry_cache_user_timeout = 60", join_sh)
         self.assertIn("password   required                    pam_sss.so", join_sh)
 
+    def test_r09_group_picker_and_r10_wallpaper_fit_ui_contracts(self) -> None:
+        """R-09: ad-directory group picker/chips; R-10: plasma-gpo fit modes match engine whitelist + SDDM QML."""
+        sys.path.insert(0, str(REPO_ROOT))
+        from server.api.gpo_engine import WALLPAPER_FIT_MODES
+
+        ad_js = (REPO_ROOT / "server" / "cockpit" / "ad-directory" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function createGroupPicker(", ad_js)
+        self.assertIn("grpPicker.getValues()", ad_js)
+
+        gpo_js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
+        for mode in WALLPAPER_FIT_MODES:
+            self.assertIn(f'["{mode}", "wp_fit_{mode}"]', gpo_js)
+
+        sddm_sh = (REPO_ROOT / "client" / "lib" / "01-base-sddm.sh").read_text(encoding="utf-8")
+        self.assertIn("config.backgroundFillMode", sddm_sh)
+        for qml_mode in ("Image.PreserveAspectCrop", "Image.PreserveAspectFit", "Image.Pad", "Image.Stretch", "Image.Tile"):
+            self.assertIn(qml_mode, sddm_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

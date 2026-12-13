@@ -286,6 +286,7 @@ Rectangle {
     property string healthUrl: config.healthUrl || ""
     property string apiBaseUrl: healthUrl ? healthUrl.replace(/\/api\/v1\/health\/?$/, "") : ""
     property string themeStyle: (config.themeStyle || "dark").toLowerCase()
+    property string bgFillModeName: (config.backgroundFillMode || "fill").toLowerCase()
     property bool isLight: themeStyle === "light"
     property bool isSplit: themeStyle === "split"
 
@@ -320,7 +321,11 @@ Rectangle {
         id: bgImage
         anchors.fill: parent
         source: config.background ? ("file://" + config.background) : ""
-        fillMode: Image.PreserveAspectCrop
+        fillMode: root.bgFillModeName === "fit" ? Image.PreserveAspectFit
+                  : (root.bgFillModeName === "center" ? Image.Pad
+                     : (root.bgFillModeName === "stretch" ? Image.Stretch
+                        : (root.bgFillModeName === "tile" ? Image.Tile
+                           : Image.PreserveAspectCrop)))
         visible: status === Image.Ready
     }
 
