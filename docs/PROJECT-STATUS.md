@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-09
-- **Active milestone:** Hito 6 — Optional extras (started). Hitos 0–5 done & verified live (core Hito 3 on all 4 KDE Plasma 6 distros against `v2-dc01` `10.10.0.10`; AD host quarantine with session kick + SSSD offline-cache wipe in `fdab605`; `labwatch` Hitos 4–5 live).
+- **Last updated:** 2026-12-12
+- **Active milestone:** Hito 6 — Optional extras & review-queue hardening (in progress). Hitos 0–5 done & verified live; client agent hardening batch **R-04, R-12, R-14, R-16, R-20** verified live on Debian 13 (`7a58bee`, 38/38 tests passing).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md)
-- **Next agreed step:** Hito 6.1 — SDDM Theme Preset GPO: 1a engine rule (`eaef912`) ✔, 1b wallpaper picker (`651424c`) ✔ live, **1c Cockpit selector (No configurado/Oscuro/Claro/Dividido, EN/ES) + agent `theme.conf.user` override (`a7c2c57`, 33/33 tests, server deployed to `v2-dc01`) — awaiting live client test**; then **1d** optional GIF/video SDDM background (`SDDM_VIDEO=yes` in `client.conf`, safe fallback to still image). Remaining Hito 6 items in priority order: AD `thumbnailPhoto` avatars → GRUB GPO → `dc02` Multi-DC HA → GNOME `dconf` backend → network modules (see [BACKLOG.md](BACKLOG.md)).
+- **Next agreed step:** Continue through open items in [REVIEW-QUEUE.md](REVIEW-QUEUE.md) (`R-05` live test of 1c SDDM theme preset, `R-07` Cockpit `plasma-gpo` UX pass, `R-18` must-change-password prompt, `R-19` login after OU move, `R-08` optional `gpo-wizard` plugin) and remaining Hito 6 extras (`1d` optional SDDM video, AD `thumbnailPhoto` avatars, GRUB GPO, `dc02` Multi-DC HA, GNOME `dconf` backend, network modules — see [BACKLOG.md](BACKLOG.md)).
 
 ---
 

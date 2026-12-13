@@ -3,7 +3,7 @@
 > Things the maintainer flagged (or found during live tests) that need a decision or a fix **before** being implemented.
 > Rule: nothing here gets coded without agreement. Close an item by moving it to *Resolved* with the commit hash.
 
-_Last updated: 2026-12-09_
+_Last updated: 2026-12-12_
 
 ## Open
 
@@ -32,10 +32,6 @@ _Last updated: 2026-12-09_
 - **Secondary factor:** WKST-DEBIAN had `sysadmin` logged in. The agent only restarts SDDM when nobody has a session open, so the change shows at the next logout.
 - **Action:** Link the Machine GPO to `OU=Workstations` (or to the computer `WKST-DEBIAN`), log out, and wait ≤30 s.
 - **Lesson:** Feeds R-02. The UI should make "GPO not linked" obvious, e.g. a "not linked" badge in the GPO list.
-
-### R-04 · Reverting when a GPO stops applying (agent) — **agreed (ready to implement)**
-- **Observed (code):** When a GPO is unlinked or its rule is left "Not configured", the SDDM and lockscreen wallpapers stay in place (tattooing). Only an explicit **Disabled** restores the default. The SDDM theme style (1c), by contrast, does revert.
-- **Agreed decision (2026-12-09):** Zero tattooing on agent-managed visual/system rules. Whenever no active GPO sets a value (effective "Not configured" or GPO unlinked), the agent always restores the deploy default, matching 1c.
 
 ### R-05 · Hito 6.1 step 1c — live test pending
 - Commit `a7c2c57`, server deployed. Test plan in the chat / PROJECT-STATUS. Run it after linking the GPO (R-03).
@@ -72,26 +68,13 @@ _Last updated: 2026-12-09_
 - **Protocol direction (5-min design before coding):** Evaluate **Kerberized NFSv4 (`sec=krb5`)** as the recommended Linux-native share transport (zero `smb.conf` edits, reuses AD Kerberos) alongside SMB3 for existing/Windows shares, plus a GPO rule to allow/block local Samba `usershares`.
 - **Decoupled Samba shares (`include = /etc/samba/shares.conf`):** For small orgs serving SMB from the DC, keep `smb.conf` untouched and manage confined `/srv/samba/shares/<name>` entries via `/etc/samba/shares.d/*.conf` → `/etc/samba/shares.conf` + `smbcontrol all reload-config` (clean backups and painless migration to a dedicated fileserver later).
 
-### R-12 · Suppress misleading "failed" notifications for policy-disabled tools (e.g. KRunner)
-- **Observed:** With `krunner` disabled by GPO, pressing `Alt+Space` shows a Plasma notification claiming *"KRunner failed"*, which is misleading — it was intentionally blocked by policy.
-- **Expected behavior:** Policy-disabled shortcuts/tools (like KRunner) must fail silently / not trigger at all (e.g. disabling the global shortcut / `run_command=false` in KDE restrictions and suppressing error popups for blocked guards), so users see nothing instead of a fake crash.
-
 ### R-13 · RFC2307 UNIX attributes (`uidNumber`, `gidNumber`, `loginShell`, `unixHomeDirectory`) in `ad-directory`
 - **Observed:** Samba AD is provisioned with RFC2307 support (`--use-rfc2307` / `idmap_ldb:use rfc2307 = yes`), but creating/editing users and groups in Cockpit `ad-directory` does not yet expose or auto-assign RFC2307 UNIX attributes.
 - **Direction:** Verify `--use-rfc2307` in `01-samba-ad.sh` and support optional/auto-assigned RFC2307 UNIX attributes (`uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell`) when creating/editing AD users and groups (essential for enterprise Linux/NFSv4 UID consistency), alongside the group picker (`R-09`) and user avatar (`thumbnailPhoto`, P1 backlog).
 
-### R-14 · Hide Discover & System Settings icons when disabled by GPO
-- **Observed:** When Discover or System Settings are blocked by policy, the execution block works, but their icons still show up in the menu/panel.
-- **Expected behavior:** Policy-disabled apps (Discover, System Settings, etc.) should also disappear from the launcher/menu (`Hidden=true` `.desktop` overrides + `kbuildsycoca6` refresh, and clean up pinned launchers where feasible).
-
 ### R-15 · Policies appearing to require a full reboot instead of logout/live apply
 - **Observed:** Some policies appear to only take effect after a full machine reboot instead of live (≤30 s) or at most a user logout/login.
 - **Expected behavior:** Audit every GPO rule so none require a full reboot (only future boot-level rules like GRUB should). Document clearly per rule: *live (≤30 s)* vs *next logout/login*.
-
-### R-16 · Desktop wallpaper blocked by our own Kiosk lock — **root cause found**
-- **Observed (2026-12-11):** With Kiosk policies disabled, `desktop_wallpaper` applies cleanly (even on Debian). With all Kiosk policies enabled (`kiosk_unlocked_desktop`, `kiosk_config_desktop`, `kiosk_configure_locked`), wallpaper changes stop applying.
-- **Root cause:** The agent enables Plasma Kiosk locks first, and then tries to change the wallpaper via `plasmashell` (`evaluateScript`) as the locked user — so Plasma's own Kiosk lock refuses the wallpaper write.
-- **Fix direction:** Apply/update the wallpaper configuration before enforcing the Kiosk lock (or write the managed wallpaper directly into the XDG overlay / `plasma-org.kde.plasma.desktop-appletsrc` outside the locked `evaluateScript` path). Also verified API security: remote requests without `X-API-Token` properly return `{"ok": false, "error": "unauthorized"}` (only loopback `127.0.0.1` bypasses).
 
 ### R-17 · GPO verification matrix & semi-automated test harness
 - **Need:** Systematically verify every GPO rule one by one with clear expected behavior ("what to enable → what to expect").
@@ -105,9 +88,10 @@ _Last updated: 2026-12-09_
 - **Observed:** Moving a user from `OU=operation-users` to `OU=Users` prevented them from logging in afterwards.
 - **Suspects to inspect:** Check `ad-directory` move operation (did it alter `userAccountControl` or DN attributes?), SSSD `ad_access_filter` / `ldap_user_search_base` / stale cache, and whether `OU=Users` vs `CN=Users` caused a mismatch.
 
-### R-20 · `block_usb_storage` does not block removable USB mounting (Polkit)
-- **Observed (2026-12-11):** With a real removable USB drive on `WKST-DEBIAN`, `m.smith` can mount USB drives both when `block_usb_storage` is enabled and when it is disabled.
-- **Suspects to inspect:** Check key name (`block_usb_storage` vs what `kiosk.py` writes to `/run/linux-ad-gpo/state/<uid>.json`), `linux-ad-gpo-check-usb` exit code/permissions (Polkit runs as `polkitd`), and `49-linux-ad-gpo-usb.rules` execution on Debian 13.
-
 ## Resolved
-_(empty)_
+
+- **R-04 · Zero-tattooing revert for wallpapers (`7a58bee`, verified live 2026-12-12):** SDDM (`sync_sddm_wallpaper`), lockscreen (reversible XDG `kscreenlockerrc` overlay + legacy tattoo cleanup), and desktop wallpaper (`revert_plasma_wallpaper`) all restore the pre-GPO default cleanly on Disabled, Not configured, or unlinked GPO.
+- **R-12 · Silent KRunner suppression & live restore (`7a58bee`, verified live 2026-12-12):** 3-layer contract approach — KDE Kiosk (`action/run_command[$i]=false`), silent freedesktop `.desktop` (`Exec=/bin/true`, `DBusActivatable=false`), and locale-independent live D-Bus `org.kde.kglobalaccel` (`allShortcutInfos` + `setForeignShortcut`) working identically on Plasma 6 Wayland (`kwin_wayland`) and X11 across Enabled / Disabled / Not configured.
+- **R-14 · Hide Discover & System Settings from application menu (`7a58bee`, verified live 2026-12-12):** Fixed Contract v1 `XDG_DATA_DIRS` loader in `02-gpo-agent.sh` to append `${_dir}/share` and added `org.kde.systemsettings.desktop` + `KRUNNER_APPS` hidden overlays + `kbuildsycoca6` refresh. Maintainer decision: intentionally do not hack user-pinned panel launchers in `appletsrc` to avoid fragile DE-specific coupling.
+- **R-16 · Desktop wallpaper apply under Kiosk lock (`7a58bee`, verified live 2026-12-12):** Snapshots original containments and writes `plasma-org.kde.plasma.desktop-appletsrc` + restarts `plasma-plasmashell.service` when desktop Kiosk locks are active, reverting cleanly when disabled/unset.
+- **R-20 · `block_usb_storage` Polkit enforcement (`7a58bee`, verified live 2026-12-12):** Made `/run/linux-ad-gpo` (`0755`) and `/run/linux-ad-gpo/state/<uid>.json` (`0644 root:root`) readable by `polkitd` and broadened `49-linux-ad-gpo-usb.rules` to cover `org.freedesktop.udisks2.filesystem-mount*` and `encrypted-unlock*`.
