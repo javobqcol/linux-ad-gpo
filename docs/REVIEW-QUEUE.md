@@ -7,15 +7,14 @@ _Last updated: 2026-12-14_
 
 ## Open
 
-### R-22 · Cockpit Client Deployer & Version Manager plugin (`client-deploy`, design pending)
-- **Need:** A Cockpit plugin to onboard/deploy workstations over SSH, detect whether `linux-ad-gpo` is already installed and which `agent_version` it runs (cross-checking `/api/v1/inventory` and live SSH), and trigger `upgrade` when outdated.
-- **Architectural guardrails (before coding):** Thin UI wrapper over existing `client/deploy.sh` (zero duplicated install logic) + never persist SSH/AD passwords on disk (ephemeral stdin/env or dedicated DC deploy SSH key only).
+_(empty — all R-01..R-23 review queue items resolved!)_
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
 
+- **R-22 · Cockpit Client Deployer & Version Manager plugin (`b1084b7`, verified live 2026-12-14):** Added [server/cockpit/client-deploy/](../server/cockpit/client-deploy/) (EN/ES) as a thin UI wrapper over `/opt/linux-ad-gpo/client/deploy.sh` (installed by `02-gpo-api.sh`, `sshpass` installed by `03-cockpit-plugins.sh`): cross-checks AD computers + live inventory against server `AGENT_VERSION` (`Up to date` / `Update available` / `Not deployed`), supports live SSH host probing, dedicated DC SSH deploy key generation (`init_key`), and live streaming execution of `deploy.sh` passing SSH/AD passwords strictly via ephemeral stdin/environment variables (never persisted on disk or passed on CLI argv). Verified live on `dc01.ad.qlman.internal` across all 4 lab workstations.
 - **R-08 · Optional GPO Wizard Cockpit plugin (`c0245e5`, verified live 2026-12-14):** Added optional self-contained 5-step EN/ES Cockpit plugin [server/cockpit/gpo-wizard/](../server/cockpit/gpo-wizard/) (`INSTALL_GPO_WIZARD=0` skips cleanly), reusing `plasma-gpo/backend.py` SYSVOL/LDB primitives with zero extra daemon/port, 4 neutral core presets + Contract v1 extension-injectable `wizard_presets` from `/etc/linux-ad-gpo/extensions.d/*.json`, plain-language Allow/Block/Don't-care statements with risky controls tucked under *Advanced*, live conflict checks, and one-step create + link. Verified live on `dc01.ad.qlman.internal`.
 - **R-21 · Client standards & fragile-hack audit (`235c470`, 2026-12-14):** Audited all pre-rule client modules (`kiosk.py`, `system_rules.py`, `browsers.py`, `shares.py`, `00-ad-join.sh`, `01-base-sddm.sh`, `02-gpo-agent.sh`): deleted dead legacy `apply_lockscreen_wallpaper()` tattooer, updated `kbuildsycoca6` in `kiosk.py` (`resolve_xdg_layer_dirs()`) to respect Contract v1 `xdg-layers.d/*.conf` extension priority, added `gdm-password` to the PAM session hook loop, and documented all verified official contracts & justified pragmatic trade-offs in [R21-HACK-AUDIT.md](R21-HACK-AUDIT.md).
 - **R-17 · Semi-automated client GPO verification harness (`46835b4`, 2026-12-14):** Added [tools/verify-gpo.py](../tools/verify-gpo.py) (`--user`, `--gpo-json`, `--json`) to auto-verify deterministic workstation state (TTY/sleep/faillock/Baloo/KWin/poweroff, SDDM `theme.conf.user`, Flatpak queue, Chrome/Firefox managed JSON, XDG `kdeglobals`/KCM/silent KRunner, `*.core` guards, Polkit USB state, lockscreen/desktop wallpapers, logon scripts, SMB3/NFSv4 mounts) and output only the minimal manual visual checklist.
