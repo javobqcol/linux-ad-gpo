@@ -3,7 +3,7 @@
 > Things the maintainer flagged (or found during live tests) that need a decision or a fix **before** being implemented.
 > Rule: nothing here gets coded without agreement. Close an item by moving it to *Resolved* with the commit hash.
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-14_
 
 ## Open
 
@@ -38,20 +38,18 @@ _Last updated: 2026-12-13_
 - **Architectural guardrails (before coding):** Thin UI wrapper over existing `client/deploy.sh` (zero duplicated install logic) + never persist SSH/AD passwords on disk (ephemeral stdin/env or dedicated DC deploy SSH key only).
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
-1. **Effective Result readable labels (`plasma-gpo`):** display localized human rule names from `i18n` alongside raw keys in the Effective Result table.
-2. **Password visibility toggle ("eye" icon):** add show/hide password eye button on SDDM login / password-change inputs and Cockpit `ad-directory` password fields.
-3. **Allowed Workstations picker/chips (`ad-directory`):** replace raw comma-separated workstation text entry with an instant AD computer search/typeahead + removable chips widget (same UX as `R-09` groups picker).
-4. **Wallpaper preview thumbnail scaling (`plasma-gpo`):** reflect `Center` and `Tile` modes visually inside the small 192×108 preview box (currently `object-fit: none` crops centered images inside the thumbnail).
-5. **Wallpaper background fill color for `Fit` / `Center` (`system_rules.py` + `kiosk.py`):** set a dark neutral background color (`Color=#0f172a` or `#000000` in Plasma `org.kde.image`, matching SDDM) instead of harsh white letterboxing when an image doesn't fill the screen (optionally configurable later).
+_(empty — 0/5)_
 
 ## Resolved
+
+- **Small UI Polish batch #1 (`955ba73`, verified live 2026-12-14):** Dispatched all 5 items — localized i18n rule names alongside raw keys in *Effective Result* (`plasma-gpo`), password visibility eye toggle on SDDM login/password-change inputs and Cockpit `ad-directory` password fields, AD computer search/chips picker for *Allowed Workstations* (modal + batch action, replacing `window.prompt`), proportional `Center` wallpaper thumbnail preview in `plasma-gpo`, and dark neutral `#0f172a` wallpaper background fill (`Color` / `Color[$i]`) in Plasma desktop & lockscreen with zero-tattooing revert. Also dropped `tile` from portable fit modes (`fill`/`fit`/`center`/`stretch`) because upstream KDE Plasma 6.6 removed `Image.Tile` from `org.kde.image` (`TransientImage`).
 
 - **R-01 / R-02 / R-03 / R-07 · Cockpit `plasma-gpo` UX pass (`8eec61c`, verified live 2026-12-13):** Empty-state-only *Starter GPOs* with confirmation, `Unlinked` / `N links` / `Incompatible` badges in GPO list, scope-aware assignment preselecting the open GPO with OU subtree object counts, honest links table flagging incompatible scopes in red and opposite-scope OUs in amber, and live **Effective Result** dry-run panel reusing `server.api.gpo_engine.evaluate_from_sysvol`.
 - **R-04 · Zero-tattooing revert for wallpapers (`7a58bee`, verified live 2026-12-12):** SDDM (`sync_sddm_wallpaper`), lockscreen (reversible XDG `kscreenlockerrc` overlay + legacy tattoo cleanup), and desktop wallpaper (`revert_plasma_wallpaper`) all restore the pre-GPO default cleanly on Disabled, Not configured, or unlinked GPO.
 - **R-05 · Hito 6.1 step 1c SDDM theme presets (`a7c2c57`, verified live 2026-12-13):** Verified `split`, `light`, `dark`, and clean revert to deploy default on `v2-arch` against `dc01.ad.qlman.internal`.
 - **R-06 · Hito 6.1 step 1d SDDM video/GIF (dropped 2026-12-13):** Intentionally dropped to avoid SDDM-specific cosmetic QML debt ahead of `plasma-login-manager` / multi-DE (`GDM`). Replaced by portable wallpaper scaling (`R-10`) and DM abstraction in [BACKLOG.md](BACKLOG.md).
 - **R-09 · Group picker/typeahead & chips in `ad-directory` (`5da0f3b`, verified live 2026-12-13):** Replaced raw comma-separated group text input in user create/edit with an instant AD group search combobox + removable chips (`Enter`/`Esc`/`Backspace`) and replaced batch `+Group`/`-Group` `window.prompt` with a real AD group dropdown modal.
-- **R-10 · Portable image fit/scaling modes (`5da0f3b`, verified live 2026-12-13):** Added semantic `fill`/`fit`/`center`/`stretch`/`tile` modes across `gpo_engine.py` (with `DEPENDENT_GUARDS`), Cockpit `plasma-gpo`, SDDM `theme.conf.user` + `Main.qml` (`Image.fillMode`), lockscreen `kscreenlockerrc` (`FillMode[$i]`), and Plasma desktop wallpaper (`FillMode` apply + zero-tattooing revert). Verified live on `v2-arch` (SDDM + Plasma desktop).
+- **R-10 · Portable image fit/scaling modes (`5da0f3b`, refined `955ba73`, verified live 2026-12-14):** Added semantic `fill`/`fit`/`center`/`stretch` modes across `gpo_engine.py` (with `DEPENDENT_GUARDS`), Cockpit `plasma-gpo`, SDDM `theme.conf.user` + `Main.qml` (`Image.fillMode`), lockscreen `kscreenlockerrc` (`FillMode[$i]` + `Color[$i]=#0f172a`), and Plasma desktop wallpaper (`FillMode` + `Color=#0f172a` apply + zero-tattooing revert). (`tile` removed in `955ba73` after confirming upstream KDE Plasma 6.6 dropped `Image.Tile` from `org.kde.image`.)
 - **R-12 · Silent KRunner suppression & live restore (`7a58bee`, verified live 2026-12-12):** 3-layer contract approach — KDE Kiosk (`action/run_command[$i]=false`), silent freedesktop `.desktop` (`Exec=/bin/true`, `DBusActivatable=false`), and locale-independent live D-Bus `org.kde.kglobalaccel` (`allShortcutInfos` + `setForeignShortcut`) working identically on Plasma 6 Wayland (`kwin_wayland`) and X11 across Enabled / Disabled / Not configured.
 - **R-13 · RFC2307 UNIX attributes in `ad-directory` (`5f9f143`, verified live 2026-12-13):** Verified `--use-rfc2307` + `idmap_ldb:use rfc2307 = yes` and ensured `Domain Users` gets default `gidNumber=10000` in `01-samba-ad.sh`; added `uidNumber`, `gidNumber`, `unixHomeDirectory`, `loginShell` support + next-UID/GID auto-fill and validation for users and groups (`--nis-domain` + `--gid-number`) in `ad-directory`. Verified full create/update round-trip live on `dc01.ad.qlman.internal`.
 - **R-14 · Hide Discover & System Settings from application menu (`7a58bee`, verified live 2026-12-12):** Fixed Contract v1 `XDG_DATA_DIRS` loader in `02-gpo-agent.sh` to append `${_dir}/share` and added `org.kde.systemsettings.desktop` + `KRUNNER_APPS` hidden overlays + `kbuildsycoca6` refresh. Maintainer decision: intentionally do not hack user-pinned panel launchers in `appletsrc` to avoid fragile DE-specific coupling.
