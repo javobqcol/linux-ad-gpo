@@ -3,9 +3,9 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-14
-- **Active milestone:** Hito 6 — Optional extras & review-queue hardening (Review Queue **100 % cleared: R-01..R-23 all resolved/dropped**; **57/57 tests passing**). Latest batch verified live on `dc01.ad.qlman.internal`: **Small UI Polish #1 (5/5)** (`955ba73`), **R-11** (`0bf8a09`), **R-15** (`95435b2`), **R-23** (`6548ac5`, `b6f8ab6`), **R-17** (`46835b4`), **R-21** (`235c470`), **R-08** (`c0245e5`), and **R-22** (`b1084b7`).
+- **Active milestone:** **Core v2.0 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-23` all resolved/dropped)**; **59/59 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons via `linux-ad-gpo-addon {list|enable|disable}`. Multi-DE workstation agent now includes both KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** Pick next Hito 6 optional extra from [BACKLOG.md](BACKLOG.md) (e.g., optional **GNOME `dconf` backend** + GDM, `dc02` Secondary DC HA / Multi-DC failover, GRUB branding GPO, AD `thumbnailPhoto` avatars, or `plasma-login-manager` DM abstraction).
+- **Next agreed step:** Core v2.0 is frozen for stability — move forward on external Contract v1 extensions (e.g., `../labwatch`) or pick future v2.1+ items from [BACKLOG.md](BACKLOG.md) only if real lab/production usage reveals a need.
 
 ---
 
@@ -20,7 +20,7 @@
 | **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified live 4/4 distros + 26/26 tests) |
 | **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | **Done** (live on `v2-dc01`) |
 | **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | **Done** (verified live 4/4 distros) |
-| **Hito 6** | Optional extras: `dc02` Secondary DC HA & Multi-DC failover (`DC_SERVERS` + SYSVOL sync), GRUB timeout/branding GPO, Kea DHCPv4, `BIND9_DLZ`, FreeRADIUS 802.1X, Pacman/Flatpak local cache, optional GNOME `dconf` backend, SDDM theme preset GPO, AD `thumbnailPhoto` avatars | **In progress** (next: 6.1 SDDM theme preset GPO) |
+| **Hito 6** | Review Queue `R-01..R-23` hardening, SDDM theme presets & scaling (`R-10`), pure AD DC `smb.conf` + `linux-ad-gpo-share` + Kerberized NFSv4 (`R-11`), zero-reboot live apply (`R-15`), Flathub catalog search + live Flatpak inventory (`R-23`), `tools/verify-gpo.py` (`R-17`), opt-in Cockpit addons (`gpo-wizard`, `client-deploy` via `linux-ad-gpo-addon`), and native GNOME `dconf` backend (`gnome_dconf.py`) | **Done** (**Core v2.0 ready**, 59/59 tests) |
 
 ---
 
