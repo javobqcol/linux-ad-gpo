@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Linux GPO Wizard — linux-ad-gpo</title>
+  <script src="../base1/cockpit.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 data-i18n="title">Linux GPO Wizard</h1>
+      <span id="domain_badge" class="badge">...</span>
+    </div>
+    <div class="topbar-right">
+      <select id="lang_select" class="lang-select" aria-label="Language">
+        <option value="auto">Auto (Cockpit)</option>
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
+      <button id="btn_open_pro" class="btn sm" type="button" data-i18n="btn_open_pro">Advanced GPO Console ↗</button>
+    </div>
+  </header>
+  <p class="sub" data-i18n="subtitle">Create and assign standard Linux Group Policies step by step — no technical jargon required.</p>
+
+  <section id="admin_banner" class="admin-notice is-hidden">
+    <div>
+      <strong data-i18n="admin_required_title">Administrative access required:</strong>
+      <span data-i18n="admin_required_body">Click "Turn on administrative access" in the top Cockpit bar.</span>
+    </div>
+    <button id="btn_retry_admin" class="btn primary sm" type="button" data-i18n="btn_retry">Retry</button>
+  </section>
+
+  <main id="main_content" class="wizard-shell is-hidden">
+    <ol id="stepper" class="stepper" aria-label="Wizard steps"></ol>
+    <section id="step_card" class="card step-card"></section>
+    <footer id="nav_bar" class="nav-bar">
+      <button id="btn_prev" class="btn" type="button" data-i18n="btn_back">← Back</button>
+      <div class="nav-right">
+        <button id="btn_reset" class="btn sm" type="button" data-i18n="btn_start_over">Start over</button>
+        <button id="btn_next" class="btn primary" type="button" data-i18n="btn_next">Next →</button>
+      </div>
+    </footer>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>

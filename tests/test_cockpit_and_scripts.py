@@ -25,7 +25,7 @@ def _load_module(name: str, path: Path):
 
 class TestCockpitAndScripts(unittest.TestCase):
     def test_i18n_key_parity_between_en_and_es(self) -> None:
-        for plugin in ("ad-directory", "plasma-gpo"):
+        for plugin in ("ad-directory", "plasma-gpo", "gpo-wizard"):
             en_path = REPO_ROOT / "server" / "cockpit" / plugin / "i18n" / "en.json"
             es_path = REPO_ROOT / "server" / "cockpit" / plugin / "i18n" / "es.json"
             en = json.loads(en_path.read_text(encoding="utf-8"))
@@ -364,6 +364,65 @@ class TestCockpitAndScripts(unittest.TestCase):
         gpo_js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
         self.assertIn("search_flatpak", gpo_js)
         self.assertIn("fp-search-dropdown", gpo_js)
+
+    def test_r08_gpo_wizard_presets_conflicts_and_create_and_link(self) -> None:
+        """R-08: gpo-wizard loads extension wizard_presets, detects conflicts, and creates+links standard GPOs."""
+        mod = _load_module("gpo_wizard_backend_r08", REPO_ROOT / "server" / "cockpit" / "gpo-wizard" / "backend.py")
+        with tempfile.TemporaryDirectory() as td:
+            ext_dir = Path(td) / "extensions.d"
+            ext_dir.mkdir()
+            (ext_dir / "sample-ext.json").write_text(json.dumps({
+                "id": "sample-ext",
+                "name": "Sample Extension",
+                "wizard_presets": [{
+                    "id": "kiosk-mode",
+                    "scope": "user",
+                    "label": {"en": "Kiosk Profile", "es": "Perfil Quiosco"},
+                    "description": {"en": "Locked profile", "es": "Perfil bloqueado"},
+                    "suggested_ou": "OU=Users",
+                    "rules": {"block_usb_storage": True, "block_incognito": True, "unknown_key_ignored": True},
+                }],
+            }), encoding="utf-8")
+            ext_presets = mod.load_extension_presets(ext_dir)
+            self.assertEqual(len(ext_presets), 1)
+            self.assertEqual(ext_presets[0]["source"], "Sample Extension")
+            self.assertEqual(ext_presets[0]["rules"], {"block_usb_storage": True, "block_incognito": True})
+
+            pol_dir = Path(td) / "policies"
+            pol_dir.mkdir()
+            links_file = Path(td) / "links.json"
+            mod.POLICIES_DIR = str(pol_dir)
+            mod.LINKS_FILE = str(links_file)
+            mod.CORE.POLICIES_DIR = str(pol_dir)
+            mod.CORE.LINKS_FILE = str(links_file)
+            mod.CORE.AUDIT_LOG = str(Path(td) / "audit.jsonl")
+
+            # Incompatible scope/target rejected
+            bad = mod.create_and_link(json.dumps({
+                "name": "Bad Link", "scope": "machine",
+                "rules": {"disable_baloo": True},
+                "link_now": True, "target_type": "user", "target_id": "alice",
+            }))
+            self.assertFalse(bad["ok"])
+
+            # Valid create + link in one step
+            ok1 = mod.create_and_link(json.dumps({
+                "name": "Shared Policy", "scope": "user",
+                "rules": {"block_usb_storage": True, "block_incognito": True},
+                "link_now": True, "target_type": "ou", "target_id": "ou=users", "target_label": "OU=Users",
+            }))
+            self.assertTrue(ok1["ok"])
+            self.assertTrue(ok1["linked"])
+            self.assertTrue((pol_dir / f"{ok1['id']}.json").is_file())
+
+            # Conflict detection flags overlapping rule with opposite value on same OU
+            c_res = mod.check_conflicts_cmd(json.dumps({
+                "scope": "user", "target_type": "ou", "target_id": "ou=users",
+                "rules": {"block_usb_storage": False, "block_incognito": True},
+            }))
+            self.assertTrue(c_res["ok"])
+            self.assertEqual(len(c_res["conflicts"]), 1)
+            self.assertEqual(c_res["conflicts"][0]["key"], "block_usb_storage")
 
 
 if __name__ == "__main__":

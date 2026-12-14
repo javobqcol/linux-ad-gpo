@@ -9,8 +9,13 @@ run_mod_03_cockpit_plugins() {
     export DEBIAN_FRONTEND=noninteractive
     ui_run "Installing Cockpit" apt-get install -y cockpit
 
+    local plugins=(ad-directory plasma-gpo)
+    if [ "${INSTALL_GPO_WIZARD:-1}" != "0" ]; then
+        plugins+=(gpo-wizard)
+    fi
+
     local plugin src_dir dst_dir
-    for plugin in ad-directory plasma-gpo; do
+    for plugin in "${plugins[@]}"; do
         src_dir="${SERVER_DIR}/cockpit/${plugin}"
         dst_dir="/usr/share/cockpit/${plugin}"
         ui_step "Installing Cockpit plugin '${plugin}' -> ${dst_dir}"
