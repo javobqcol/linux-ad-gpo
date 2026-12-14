@@ -25,7 +25,7 @@ def _load_module(name: str, path: Path):
 
 class TestCockpitAndScripts(unittest.TestCase):
     def test_i18n_key_parity_between_en_and_es(self) -> None:
-        for plugin in ("ad-directory", "plasma-gpo", "gpo-wizard"):
+        for plugin in ("ad-directory", "plasma-gpo", "gpo-wizard", "client-deploy"):
             en_path = REPO_ROOT / "server" / "cockpit" / plugin / "i18n" / "en.json"
             es_path = REPO_ROOT / "server" / "cockpit" / plugin / "i18n" / "es.json"
             en = json.loads(en_path.read_text(encoding="utf-8"))
@@ -423,6 +423,29 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertTrue(c_res["ok"])
             self.assertEqual(len(c_res["conflicts"]), 1)
             self.assertEqual(c_res["conflicts"][0]["key"], "block_usb_storage")
+
+    def test_r22_client_deploy_validators_and_version_classification(self) -> None:
+        """R-22: client-deploy classifies agent versions, validates hosts/tasks, and passes secrets only via env."""
+        mod = _load_module("client_deploy_backend_r22", REPO_ROOT / "server" / "cockpit" / "client-deploy" / "backend.py")
+        ver = mod.read_latest_agent_version(REPO_ROOT / "client")
+        self.assertNotEqual(ver, "unknown")
+        self.assertEqual(mod.classify_agent_status(ver, ver), "up_to_date")
+        self.assertEqual(mod.classify_agent_status("1.9.0", ver), "outdated")
+        self.assertEqual(mod.classify_agent_status("", ver), "not_installed")
+
+        self.assertEqual(mod.parse_host_list("10.10.0.114, WKST-01; wkst-01"), ["10.10.0.114", "WKST-01"])
+        with self.assertRaises(ValueError):
+            mod.parse_host_list("bad;rm -rf /")
+        self.assertEqual(mod.parse_tasks(["agent", "base", "agent", "bogus"]), ["agent", "base"])
+        with self.assertRaises(ValueError):
+            mod.parse_tasks(["bogus"])
+
+        # Security guardrail: deploy.sh receives secrets strictly via env, never in CLI argv
+        backend_src = (REPO_ROOT / "server" / "cockpit" / "client-deploy" / "backend.py").read_text(encoding="utf-8")
+        self.assertNotIn("--ssh-pass", backend_src)
+        self.assertNotIn("--ad-pass", backend_src)
+        self.assertIn('env["SUDO_PASS"] = ssh_pass', backend_src)
+        self.assertIn('env["AD_JOIN_PASS"] = ad_pass', backend_src)
 
 
 if __name__ == "__main__":

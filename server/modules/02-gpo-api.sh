@@ -95,7 +95,20 @@ run_mod_02_gpo_api() {
     done
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
-    ui_ok "Core API package and CLI helpers (linux-ad-gpo-token, linux-ad-gpo-share) installed"
+    # Install workstation deployment bundle for client-deploy Cockpit plugin (R-22)
+    local repo_client_dir="${SERVER_DIR}/../client"
+    if [ -f "${repo_client_dir}/deploy.sh" ]; then
+        install -d -m 0755 /opt/linux-ad-gpo/client/lib /opt/linux-ad-gpo/client/agent
+        install -m 0755 -o root -g root "${repo_client_dir}/deploy.sh" /opt/linux-ad-gpo/client/deploy.sh
+        local cf
+        for cf in "${repo_client_dir}"/lib/*.sh; do
+            install -m 0644 -o root -g root "$cf" "/opt/linux-ad-gpo/client/lib/$(basename "$cf")"
+        done
+        for cf in "${repo_client_dir}"/agent/*.py; do
+            install -m 0644 -o root -g root "$cf" "/opt/linux-ad-gpo/client/agent/$(basename "$cf")"
+        done
+    fi
+    ui_ok "Core API package, client bundle, and CLI helpers installed"
 
     # Generate internal PKI if TLS enabled
     if [ "${GPO_API_TLS:-1}" = "1" ]; then

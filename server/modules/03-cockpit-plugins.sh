@@ -7,9 +7,9 @@ run_mod_03_cockpit_plugins() {
         "Installing Cockpit and neutral web consoles for Active Directory and KDE Plasma 6 GPOs."
 
     export DEBIAN_FRONTEND=noninteractive
-    ui_run "Installing Cockpit" apt-get install -y cockpit
+    ui_run "Installing Cockpit and sshpass" apt-get install -y cockpit sshpass
 
-    local plugins=(ad-directory plasma-gpo)
+    local plugins=(ad-directory plasma-gpo client-deploy)
     if [ "${INSTALL_GPO_WIZARD:-1}" != "0" ]; then
         plugins+=(gpo-wizard)
     fi

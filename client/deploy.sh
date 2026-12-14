@@ -174,16 +174,20 @@ run_tasks_on_hosts() {
         [ "$t" != "ssh-key" ] && only_ssh_key=0
     done
 
-    if [ "$need_agent" = "1" ] && [ ! -r "${CLIENT_DIR}/agent.token" ]; then
+    if [ "$need_agent" = "1" ] && [ ! -r "${CLIENT_DIR}/agent.token" ] && [ ! -r /etc/linux-ad-gpo/agent.token ]; then
         echo "⚠ ${CLIENT_DIR}/agent.token not found. Run './deploy.sh --fetch-creds' first or copy it from the DC." >&2
     fi
 
-    if [ -z "${SUDO_PASS:-}" ]; then
+    if [ -z "${SUDO_PASS:-}" ] && [ "${GPO_NON_INTERACTIVE:-0}" != "1" ]; then
         read -r -s -p "SSH / sudo password for ${SSH_USER}: " SUDO_PASS
         echo ""
     fi
 
     if [ "$need_ad" = "1" ] && [ -z "${AD_JOIN_PASS:-}" ]; then
+        if [ "${GPO_NON_INTERACTIVE:-0}" = "1" ]; then
+            echo "✘ AD join password is required for task 'ad-join'." >&2
+            return 1
+        fi
         read -r -s -p "Active Directory password for ${AD_JOIN_USER}@${REALM}: " AD_JOIN_PASS
         echo ""
     fi
@@ -280,9 +284,9 @@ interactive_menu() {
 
 HOSTS_ARG=""
 TASKS_ARG=""
-SUDO_PASS=""
-AD_JOIN_USER="Administrator"
-AD_JOIN_PASS=""
+SUDO_PASS="${SUDO_PASS:-}"
+AD_JOIN_USER="${AD_JOIN_USER:-Administrator}"
+AD_JOIN_PASS="${AD_JOIN_PASS:-}"
 DO_FETCH_CREDS=0
 
 while [ "$#" -gt 0 ]; do

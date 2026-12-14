@@ -1,0 +1,351 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+"""Backend for the 'client-deploy' Cockpit plugin (R-22).
+
+Thin UI wrapper over /opt/linux-ad-gpo/client/deploy.sh (zero duplicated install logic):
+- Cross-checks /var/lib/linux-ad-gpo/inventory/*.json & AD computers against latest AGENT_VERSION.
+- Probes live workstations over SSH to detect agent installation/version & AD join status.
+- Streams client/deploy.sh execution live while passing SSH/AD secrets strictly via ephemeral
+  stdin/environment variables (never persisted on disk, never placed in CLI argv).
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+_HERE = Path(__file__).resolve().parent
+_CORE_BACKEND_CANDS = [
+    _HERE.parent / "plasma-gpo" / "backend.py",
+    Path("/usr/share/cockpit/plasma-gpo/backend.py"),
+]
+
+
+def _load_core_backend():
+    for cand in _CORE_BACKEND_CANDS:
+        if cand.is_file():
+            spec = importlib.util.spec_from_file_location("plasma_gpo_core_deploy", cand)
+            assert spec and spec.loader
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            return mod
+    raise RuntimeError("plasma-gpo backend.py not found")
+
+
+CORE = _load_core_backend()
+APP_ROOT = Path(os.environ.get("LINUX_AD_GPO_APP_ROOT", "/opt/linux-ad-gpo"))
+CLIENT_DIR_CANDS = [
+    APP_ROOT / "client",
+    _HERE.parents[2] / "client",
+]
+DC_SSH_KEY = Path(os.environ.get("LINUX_AD_GPO_SSH_KEY", "/root/.ssh/linux_ad_gpo_ed25519"))
+
+VALID_TASKS: tuple[str, ...] = ("ad-join", "base", "agent", "upgrade", "ssh-key", "reboot", "poweroff")
+HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+USER_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
+OU_RE = re.compile(r"^[A-Za-z0-9,=._ -]{1,160}$")
+
+
+def locate_client_dir() -> Path | None:
+    for cand in CLIENT_DIR_CANDS:
+        if (cand / "deploy.sh").is_file():
+            return cand
+    return None
+
+
+def read_latest_agent_version(client_dir: Path | None = None) -> str:
+    cdir = client_dir or locate_client_dir()
+    if not cdir:
+        return "unknown"
+    init_py = cdir / "agent" / "__init__.py"
+    if not init_py.is_file():
+        return "unknown"
+    m = re.search(r'AGENT_VERSION\s*=\s*["\']([^"\']+)["\']', init_py.read_text(encoding="utf-8", errors="ignore"))
+    return m.group(1).strip() if m else "unknown"
+
+
+def classify_agent_status(installed_version: str | None, latest_version: str) -> str:
+    inst = str(installed_version or "").strip()
+    if not inst:
+        return "not_installed"
+    if latest_version and latest_version != "unknown" and inst == latest_version:
+        return "up_to_date"
+    return "outdated"
+
+
+def parse_host_list(raw_hosts: Any) -> list[str]:
+    if isinstance(raw_hosts, list):
+        tokens = [str(x).strip() for x in raw_hosts]
+    else:
+        tokens = re.split(r"[\s,;]+", str(raw_hosts or "").strip())
+    clean: list[str] = []
+    seen: set[str] = set()
+    for tok in tokens:
+        if not tok:
+            continue
+        if not HOST_RE.match(tok):
+            raise ValueError(f"Invalid target host or IP: '{tok}'")
+        if tok.lower() not in seen:
+            seen.add(tok.lower())
+            clean.append(tok)
+    if not clean:
+        raise ValueError("At least one target hostname or IP is required.")
+    return clean
+
+
+def parse_tasks(raw_tasks: Any) -> list[str]:
+    if isinstance(raw_tasks, list):
+        tokens = [str(x).strip().lower() for x in raw_tasks]
+    else:
+        tokens = [x.strip().lower() for x in str(raw_tasks or "").split(",")]
+    clean = [t for t in tokens if t in VALID_TASKS]
+    # Preserve order while deduplicating
+    dedup = list(dict.fromkeys(clean))
+    if not dedup:
+        raise ValueError("Select at least one deployment task.")
+    return dedup
+
+
+def build_state() -> dict[str, Any]:
+    cdir = locate_client_dir()
+    latest = read_latest_agent_version(cdir)
+    base_dn = CORE.get_base_dn()
+
+    inv_map: dict[str, dict[str, Any]] = {}
+    for item in CORE.read_inventory():
+        h = str(item.get("host") or "").strip().upper()
+        if h:
+            inv_map[h] = item
+
+    ad_computers: dict[str, dict[str, Any]] = {}
+    for r in CORE.ldb_query("(&(objectCategory=computer)(objectClass=computer))", ["cn", "dn", "dNSHostName", "operatingSystem", "userAccountControl"], base_dn=base_dn):
+        cn = (r.get("cn") or [""])[0].strip()
+        dn = (r.get("dn") or [""])[0]
+        if not cn or "ou=domain controllers" in dn.lower():
+            continue
+        try:
+            uac = int((r.get("useraccountcontrol") or ["0"])[0])
+        except ValueError:
+            uac = 0
+        ad_computers[cn.upper()] = {
+            "host": cn.upper(),
+            "dns_host": (r.get("dnshostname") or [""])[0],
+            "os": (r.get("operatingsystem") or [""])[0],
+            "ad_enabled": not bool(uac & 0x0002),
+            "ou_rel": CORE.rel_dn(dn.split(",", 1)[1], base_dn) if "," in dn else "",
+        }
+
+    ous = []
+    for r in CORE.ldb_query("(objectClass=organizationalUnit)", ["ou", "dn"], base_dn=base_dn):
+        name = (r.get("ou") or [""])[0]
+        dn = (r.get("dn") or [""])[0]
+        if name and name.lower() != "domain controllers" and dn:
+            ous.append(CORE.rel_dn(dn, base_dn))
+    ous.sort(key=str.lower)
+
+    all_hosts = sorted(set(inv_map.keys()) | set(ad_computers.keys()))
+    fleet = []
+    for h in all_hosts:
+        inv = inv_map.get(h) or {}
+        ad = ad_computers.get(h) or {}
+        inst_ver = str(inv.get("agent_version") or "").strip()
+        fleet.append({
+            "host": h,
+            "ip": inv.get("ip") or "",
+            "dns_host": ad.get("dns_host") or "",
+            "ou_rel": ad.get("ou_rel") or "",
+            "distro": inv.get("distro") or ad.get("os") or "",
+            "agent_version": inst_ver,
+            "status": classify_agent_status(inst_ver, latest),
+            "active_user": inv.get("active_user") or "",
+            "updated_at": inv.get("updated_at") or inv.get("timestamp") or "",
+            "ad_enabled": ad.get("ad_enabled"),
+        })
+
+    pub_key_path = Path(str(DC_SSH_KEY) + ".pub")
+    pub_key = pub_key_path.read_text(encoding="utf-8", errors="ignore").strip() if pub_key_path.is_file() else ""
+
+    return {
+        "ok": True,
+        "domain": CORE.DOMAIN,
+        "latest_version": latest,
+        "deploy_ready": bool(cdir),
+        "client_dir": str(cdir) if cdir else "",
+        "sshpass_installed": bool(shutil.which("sshpass")),
+        "dc_ssh_key_ready": bool(DC_SSH_KEY.is_file() and pub_key),
+        "dc_ssh_pubkey": pub_key,
+        "ous": ous,
+        "fleet": fleet,
+    }
+
+
+def init_dc_ssh_key() -> dict[str, Any]:
+    DC_SSH_KEY.parent.mkdir(parents=True, exist_ok=True)
+    os.chmod(DC_SSH_KEY.parent, 0o700)
+    if not DC_SSH_KEY.is_file():
+        res = subprocess.run(
+            ["ssh-keygen", "-t", "ed25519", "-N", "", "-C", f"linux-ad-gpo@{CORE.DC_FQDN}", "-f", str(DC_SSH_KEY)],
+            capture_output=True, text=True, check=False, timeout=15,
+        )
+        if res.returncode != 0:
+            return {"ok": False, "error": (res.stderr or res.stdout or "ssh-keygen failed").strip()}
+        os.chmod(DC_SSH_KEY, 0o600)
+    pub_path = Path(str(DC_SSH_KEY) + ".pub")
+    if pub_path.is_file():
+        os.chmod(pub_path, 0o644)
+        return {"ok": True, "pubkey": pub_path.read_text(encoding="utf-8").strip()}
+    return {"ok": False, "error": "Public key missing after ssh-keygen."}
+
+
+def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
+    """Probe a workstation over SSH (ephemeral password env or DC SSH key) without mutating anything."""
+    hosts = parse_host_list(payload.get("host"))
+    target = hosts[0]
+    ssh_user = str(payload.get("ssh_user") or "admin").strip()
+    if not USER_RE.match(ssh_user):
+        raise ValueError("Invalid SSH username.")
+    ssh_pass = str(payload.get("ssh_pass") or "")
+
+    ssh_cmd = [
+        "ssh",
+        "-o", "ConnectTimeout=6",
+        "-o", "StrictHostKeyChecking=accept-new",
+        "-o", "NumberOfPasswordPrompts=1",
+    ]
+    if DC_SSH_KEY.is_file():
+        ssh_cmd += ["-i", str(DC_SSH_KEY)]
+    if not ssh_pass:
+        ssh_cmd += ["-o", "BatchMode=yes"]
+
+    probe_script = (
+        'python3 -c \''
+        'import json, os, re, shutil, socket, subprocess; '
+        'from pathlib import Path; '
+        'osr = Path("/etc/os-release").read_text(errors="ignore") if Path("/etc/os-release").is_file() else ""; '
+        'm_os = re.search(r"^PRETTY_NAME=\\"?([^\\n\\"]+)\\"?", osr, re.M); '
+        'init_p = Path("/usr/local/lib/linux-ad-gpo/agent/__init__.py"); '
+        'm_v = re.search(r"AGENT_VERSION\\s*=\\s*[\\\"\\\x27]([^\\\"\\\x27]+)[\\\"\\\x27]", init_p.read_text(errors="ignore")) if init_p.is_file() else None; '
+        'tmr = subprocess.run(["systemctl", "is-active", "linux-ad-gpo-sync.timer"], capture_output=True, text=True).stdout.strip(); '
+        'joined = bool(shutil.which("net") and subprocess.run(["net", "ads", "testjoin"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0); '
+        'print(json.dumps({"hostname": socket.gethostname(), "distro": m_os.group(1) if m_os else "linux", "installed": init_p.is_file(), "agent_version": m_v.group(1) if m_v else "", "timer": tmr, "ad_joined": joined}))'
+        '\''
+    )
+    ssh_cmd += [f"{ssh_user}@{target}", probe_script]
+
+    env = dict(os.environ)
+    run_cmd = ssh_cmd
+    if ssh_pass:
+        if not shutil.which("sshpass"):
+            return {"ok": False, "error": "sshpass is not installed on the DC. Install sshpass or use DC SSH key authentication."}
+        env["SSHPASS"] = ssh_pass
+        run_cmd = ["sshpass", "-e", *ssh_cmd]
+
+    res = subprocess.run(run_cmd, env=env, capture_output=True, text=True, timeout=15, check=False)
+    if res.returncode != 0:
+        err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
+        return {"ok": False, "error": err[:300]}
+
+    try:
+        info = json.loads(res.stdout.strip().splitlines()[-1])
+    except Exception:
+        return {"ok": False, "error": f"Unexpected probe output: {res.stdout.strip()[:200]}"}
+
+    latest = read_latest_agent_version()
+    info["target"] = target
+    info["latest_version"] = latest
+    info["status"] = classify_agent_status(info.get("agent_version"), latest)
+    return {"ok": True, "probe": info}
+
+
+def run_deploy_stream(payload: dict[str, Any]) -> int:
+    """Invoke client/deploy.sh with ephemeral env secrets and stream output line-by-line."""
+    cdir = locate_client_dir()
+    if not cdir:
+        sys.stdout.write("ERROR: /opt/linux-ad-gpo/client/deploy.sh not found on server.\n")
+        return 1
+
+    hosts = parse_host_list(payload.get("hosts"))
+    tasks = parse_tasks(payload.get("tasks"))
+    ssh_user = str(payload.get("ssh_user") or "admin").strip()
+    if not USER_RE.match(ssh_user):
+        raise ValueError("Invalid SSH username.")
+    ad_user = str(payload.get("ad_user") or "Administrator").strip()
+    if not USER_RE.match(ad_user):
+        raise ValueError("Invalid AD username.")
+    ad_ou = str(payload.get("ad_ou") or "").strip()
+    if ad_ou and not OU_RE.match(ad_ou):
+        raise ValueError("Invalid AD OU.")
+
+    ssh_pass = str(payload.get("ssh_pass") or "")
+    ad_pass = str(payload.get("ad_pass") or "")
+    if ssh_pass and not shutil.which("sshpass"):
+        sys.stdout.write("ERROR: sshpass is not installed on this DC. Install 'sshpass' or use DC SSH key authentication.\n")
+        return 1
+
+    cmd = [
+        "bash",
+        str(cdir / "deploy.sh"),
+        "--host", ",".join(hosts),
+        "--tasks", ",".join(tasks),
+        "--ssh-user", ssh_user,
+        "--ad-user", ad_user,
+    ]
+    if ad_ou:
+        cmd += ["--ad-ou", ad_ou]
+
+    env = dict(os.environ)
+    env["GPO_NON_INTERACTIVE"] = "1"
+    env["SSH_KEY_FILE"] = str(DC_SSH_KEY)
+    env["SUDO_PASS"] = ssh_pass
+    env["AD_JOIN_PASS"] = ad_pass
+
+    proc = subprocess.Popen(
+        cmd,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    for line in proc.stdout:
+        sys.stdout.write(line)
+        sys.stdout.flush()
+    rc = proc.wait()
+
+    CORE.audit_record(
+        "client_deploy",
+        ",".join(hosts),
+        rc == 0,
+        {"tasks": tasks, "ssh_user": ssh_user, "exit_code": rc},
+    )
+    return rc
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "state"
+    try:
+        if cmd == "state":
+            print(json.dumps(build_state(), ensure_ascii=False))
+        elif cmd == "init_key":
+            print(json.dumps(init_dc_ssh_key(), ensure_ascii=False))
+        elif cmd == "probe":
+            payload = json.loads(sys.stdin.read() or "{}")
+            print(json.dumps(probe_host(payload), ensure_ascii=False))
+        elif cmd == "deploy":
+            payload = json.loads(sys.stdin.read() or "{}")
+            raise SystemExit(run_deploy_stream(payload))
+        else:
+            print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))
+    except ValueError as exc:
+        if cmd == "deploy":
+            sys.stdout.write(f"ERROR: {exc}\n")
+            raise SystemExit(2)
+        print(json.dumps({"ok": False, "error": str(exc)}))

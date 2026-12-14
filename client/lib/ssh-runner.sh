@@ -63,8 +63,16 @@ run_on_host() {
         agent_tgz=$(mktemp /tmp/linux_ad_gpo_agent_XXXXXX.tar.gz)
         build_agent_tarball "$agent_tgz"
         extra_files+=("$agent_tgz")
-        [ -r "${CLIENT_DIR}/agent.token" ] && extra_files+=("${CLIENT_DIR}/agent.token")
-        [ -r "${CLIENT_DIR}/ca.pem" ] && extra_files+=("${CLIENT_DIR}/ca.pem")
+        if [ -r "${CLIENT_DIR}/agent.token" ]; then
+            extra_files+=("${CLIENT_DIR}/agent.token")
+        elif [ -r /etc/linux-ad-gpo/agent.token ]; then
+            extra_files+=("/etc/linux-ad-gpo/agent.token")
+        fi
+        if [ -r "${CLIENT_DIR}/ca.pem" ]; then
+            extra_files+=("${CLIENT_DIR}/ca.pem")
+        elif [ -r /etc/linux-ad-gpo/pki/ca.pem ]; then
+            extra_files+=("/etc/linux-ad-gpo/pki/ca.pem")
+        fi
     fi
 
     echo "▶ [$host] Uploading deployment payload..."

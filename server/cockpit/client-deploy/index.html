@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Linux Client Deploy — linux-ad-gpo</title>
+  <script src="../base1/cockpit.js"></script>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <h1 data-i18n="title">Linux Client Deploy &amp; Version Manager</h1>
+      <span id="domain_badge" class="badge">...</span>
+      <span id="latest_badge" class="badge ok">Agent: ...</span>
+    </div>
+    <div class="topbar-right">
+      <select id="lang_select" class="lang-select" aria-label="Language">
+        <option value="auto">Auto (Cockpit)</option>
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
+      <button id="btn_refresh" class="btn sm" type="button" data-i18n="btn_refresh">Refresh</button>
+    </div>
+  </header>
+  <p class="sub" data-i18n="subtitle">Onboard, probe, and upgrade Linux workstations over SSH using client/deploy.sh. Passwords are kept strictly in memory and never saved on disk.</p>
+
+  <section id="admin_banner" class="admin-notice is-hidden">
+    <div>
+      <strong data-i18n="admin_required_title">Administrative access required:</strong>
+      <span data-i18n="admin_required_body">Click "Turn on administrative access" in the top Cockpit bar.</span>
+    </div>
+    <button id="btn_retry_admin" class="btn primary sm" type="button" data-i18n="btn_retry">Retry</button>
+  </section>
+
+  <main id="main_content" class="is-hidden">
+    <!-- Card 1: Fleet Version Matrix -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 data-i18n="fleet_title">Fleet Agent Versions</h2>
+          <p class="hint" data-i18n="fleet_hint">Cross-checks AD computers and live inventory against the server's bundled agent version.</p>
+        </div>
+        <div class="row-actions">
+          <button id="btn_select_outdated" class="btn sm" type="button" data-i18n="btn_select_outdated">Queue Outdated for Agent Update</button>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th data-i18n="col_host">Workstation</th>
+              <th data-i18n="col_ip">IP / DNS</th>
+              <th data-i18n="col_distro">Distro</th>
+              <th data-i18n="col_version">Installed Version</th>
+              <th data-i18n="col_status">Status</th>
+              <th data-i18n="col_actions">Actions</th>
+            </tr>
+          </thead>
+          <tbody id="fleet_tbody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Card 2: SSH Onboard / Upgrade Runner -->
+    <section class="card">
+      <div class="card-head">
+        <div>
+          <h2 data-i18n="runner_title">Deploy / Probe Workstation over SSH</h2>
+          <p class="hint" id="ssh_key_status"></p>
+        </div>
+        <div class="row-actions">
+          <button id="btn_init_key" class="btn sm" type="button" data-i18n="btn_init_key">Generate DC SSH Key</button>
+        </div>
+      </div>
+
+      <div id="pubkey_box" class="pubkey-box is-hidden"></div>
+
+      <div class="form-grid">
+        <div class="field">
+          <label for="in_hosts" data-i18n="fld_hosts">Target Hostname(s) or IP(s)</label>
+          <input id="in_hosts" type="text" data-i18n-ph="ph_hosts" placeholder="e.g. 10.10.0.114 or WKST-01, WKST-02">
+        </div>
+        <div class="field">
+          <label for="in_ssh_user" data-i18n="fld_ssh_user">Local Admin SSH User (with sudo)</label>
+          <input id="in_ssh_user" type="text" value="admin" placeholder="admin">
+        </div>
+        <div class="field">
+          <label for="in_ssh_pass" data-i18n="fld_ssh_pass">SSH / sudo Password (ephemeral — empty if key auth)</label>
+          <input id="in_ssh_pass" type="password" autocomplete="off" data-i18n-ph="ph_ssh_pass" placeholder="Leave empty if DC SSH key is installed">
+        </div>
+      </div>
+
+      <div class="tasks-box">
+        <div class="tasks-label" data-i18n="fld_tasks">Tasks to Execute</div>
+        <div class="checks-row">
+          <label class="chk"><input type="checkbox" class="task-chk" value="ad-join"> <span data-i18n="task_ad_join">AD Domain Join</span></label>
+          <label class="chk"><input type="checkbox" class="task-chk" value="base"> <span data-i18n="task_base">Base &amp; SDDM Theme</span></label>
+          <label class="chk"><input type="checkbox" class="task-chk" value="agent" checked> <span data-i18n="task_agent">Install / Update GPO Agent</span></label>
+          <label class="chk"><input type="checkbox" class="task-chk" value="ssh-key"> <span data-i18n="task_ssh_key">Install DC SSH Key</span></label>
+          <label class="chk"><input type="checkbox" class="task-chk" value="upgrade"> <span data-i18n="task_upgrade">OS Package Upgrade</span></label>
+          <label class="chk"><input type="checkbox" class="task-chk" value="reboot"> <span data-i18n="task_reboot">Reboot After</span></label>
+        </div>
+      </div>
+
+      <div id="ad_creds_row" class="form-grid is-hidden">
+        <div class="field">
+          <label for="in_ad_ou" data-i18n="fld_ad_ou">Target AD OU</label>
+          <select id="in_ad_ou"></select>
+        </div>
+        <div class="field">
+          <label for="in_ad_user" data-i18n="fld_ad_user">AD Join Account</label>
+          <input id="in_ad_user" type="text" value="Administrator">
+        </div>
+        <div class="field">
+          <label for="in_ad_pass" data-i18n="fld_ad_pass">AD Join Password (ephemeral)</label>
+          <input id="in_ad_pass" type="password" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="row-actions" style="margin-top:10px;">
+        <button id="btn_probe" class="btn" type="button" data-i18n="btn_probe">Probe First Host (SSH)</button>
+        <button id="btn_run" class="btn primary" type="button" data-i18n="btn_run">Run Deployment</button>
+        <button id="btn_clear_log" class="btn sm" type="button" data-i18n="btn_clear_log">Clear Log</button>
+      </div>
+
+      <div id="probe_result" class="probe-box is-hidden"></div>
+      <pre id="deploy_log" class="log-box is-hidden"></pre>
+    </section>
+  </main>
+
+  <div id="toast" class="toast"></div>
+  <script src="app.js"></script>
+</body>
+</html>
