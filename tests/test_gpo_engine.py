@@ -297,6 +297,7 @@ class TestGpoEngine(unittest.TestCase):
                     "shared_resources": [
                         {"protocol": "smb", "name": "Public", "source": "//dc01/public", "mode": "rw"},
                         {"protocol": "nfs", "name": "Datasets", "source": "dc01:/srv/datasets", "enabled": False},
+                        {"protocol": "nfs", "name": "HomeData", "source": "fs01:/exports/home", "mode": "rw", "sec": "krb5p"},
                     ],
                     "logon_scripts": [
                         {"name": "mount-extra", "code": "", "state": "unset"},
@@ -319,9 +320,12 @@ class TestGpoEngine(unittest.TestCase):
             links=links,
         )
         shares = res["rules"]["shared_resources"]
-        self.assertEqual(len(shares), 1)
+        self.assertEqual(len(shares), 2)
         self.assertEqual(shares[0]["source"], "//dc01/public")
         self.assertEqual(shares[0]["mode"], "rw")
+        self.assertNotIn("sec", shares[0])
+        self.assertEqual(shares[1]["protocol"], "nfs")
+        self.assertEqual(shares[1]["sec"], "krb5p")
 
         scripts = res["rules"]["logon_scripts"]
         self.assertEqual(len(scripts), 1)

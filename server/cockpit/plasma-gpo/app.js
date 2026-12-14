@@ -487,45 +487,82 @@
   }
 
   function renderSharesSection() {
-    const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_shares") })]);
+    const sec = el("div", { class: "rule-sec" }, [
+      el("h3", { text: t("sec_shares") }),
+      el("p", { class: "hint", text: t("hint_shares") }),
+    ]);
     const listWrap = el("div");
     const shares = Array.isArray(CURRENT_RULES.shared_resources) ? CURRENT_RULES.shared_resources : [];
+    const defaultHost = STATE?.dc_fqdn || "fileserver.example.internal";
     const rerender = () => {
       listWrap.innerHTML = "";
       shares.forEach((sr, idx) => {
-        const selProto = el("select", {}, [el("option", { value: "smb", text: "SMB" }), el("option", { value: "nfs", text: "NFS" })]);
-        selProto.value = sr.protocol || "smb";
-        selProto.addEventListener("change", () => { sr.protocol = selProto.value; CURRENT_RULES.shared_resources = shares; });
-        const inpSrc = el("input", { type: "text", value: sr.source || "", placeholder: `//${STATE?.dc_fqdn || "dc01"}/shared` });
+        const isNfs = (sr.protocol || "smb") === "nfs";
+        const selProto = el("select", {}, [
+          el("option", { value: "smb", text: "SMB3 (Kerberos)" }),
+          el("option", { value: "nfs", text: "NFSv4" }),
+        ]);
+        selProto.value = isNfs ? "nfs" : "smb";
+
+        const inpSrc = el("input", {
+          type: "text",
+          value: sr.source || "",
+          placeholder: isNfs ? `${defaultHost}:/exports/data` : `//${defaultHost}/share`,
+        });
         inpSrc.addEventListener("input", () => { sr.source = inpSrc.value.trim(); CURRENT_RULES.shared_resources = shares; });
+
+        const inpName = el("input", {
+          type: "text",
+          class: "share-name-inp",
+          value: sr.name || "",
+          placeholder: t("share_name_ph"),
+        });
+        inpName.addEventListener("input", () => { sr.name = inpName.value.trim(); CURRENT_RULES.shared_resources = shares; });
+
         const selMode = el("select", {}, [
           el("option", { value: "ro", text: t("share_ro") }),
           el("option", { value: "rw", text: t("share_rw") }),
         ]);
         selMode.value = sr.mode || "ro";
         selMode.addEventListener("change", () => { sr.mode = selMode.value; CURRENT_RULES.shared_resources = shares; });
+
+        const selSec = el("select", { class: isNfs ? "" : "is-hidden" }, [
+          el("option", { value: "krb5", text: t("nfs_sec_krb5") }),
+          el("option", { value: "krb5i", text: t("nfs_sec_krb5i") }),
+          el("option", { value: "krb5p", text: t("nfs_sec_krb5p") }),
+          el("option", { value: "sys", text: t("nfs_sec_sys") }),
+        ]);
+        selSec.value = sr.sec || "krb5";
+        selSec.addEventListener("change", () => { sr.sec = selSec.value; CURRENT_RULES.shared_resources = shares; });
+
+        selProto.addEventListener("change", () => {
+          sr.protocol = selProto.value;
+          if (sr.protocol === "nfs") {
+            sr.sec = sr.sec || "krb5";
+          } else {
+            delete sr.sec;
+          }
+          CURRENT_RULES.shared_resources = shares;
+          rerender();
+        });
+
         const btnDel = el("button", {
           class: "btn danger sm", type: "button", text: "✕",
           onclick: () => { shares.splice(idx, 1); CURRENT_RULES.shared_resources = shares; rerender(); },
         });
-        listWrap.appendChild(el("div", { class: "item-row" }, [inpSrc, selProto, selMode, btnDel]));
+        listWrap.appendChild(el("div", { class: "share-row" }, [selProto, inpSrc, inpName, selMode, selSec, btnDel]));
       });
     };
     rerender();
-    const discovered = (STATE?.shares || []).map((s) => el("button", {
-      class: "btn sm", type: "button", text: `+ ${s.name} (${s.protocol.toUpperCase()})`,
-      onclick: () => {
-        shares.push({ protocol: s.protocol, name: s.name, source: s.source, mode: "ro", enabled: true });
-        CURRENT_RULES.shared_resources = shares;
-        rerender();
-      },
-    }));
     sec.append(listWrap, el("div", { class: "row-actions" }, [
       el("button", {
         class: "btn sm", type: "button", text: t("share_add"),
-        onclick: () => { shares.push({ protocol: "smb", name: "", source: "", mode: "ro", enabled: true }); CURRENT_RULES.shared_resources = shares; rerender(); },
+        onclick: () => {
+          shares.push({ protocol: "smb", name: "", source: "", mode: "rw", enabled: true });
+          CURRENT_RULES.shared_resources = shares;
+          rerender();
+        },
       }),
-      ...discovered,
     ]));
     return sec;
   }

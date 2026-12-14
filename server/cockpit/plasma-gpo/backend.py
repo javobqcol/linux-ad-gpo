@@ -30,8 +30,10 @@ for _cand in (APP_ROOT, str(Path(__file__).resolve().parents[3])):
 CONF_FILE = os.environ.get("LINUX_AD_GPO_CONF", "/etc/linux-ad-gpo/server.conf")
 SAM_LDB = "/var/lib/samba/private/sam.ldb"
 SMB_CONF = "/etc/samba/smb.conf"
+SMB_SHARES_CONF = "/etc/samba/shares.conf"
 NFS_EXPORTS = "/etc/exports"
 NFS_EXPORTS_DIR = "/etc/exports.d"
+NFS_SEC_MODES = frozenset({"krb5", "krb5i", "krb5p", "sys"})
 
 SKIP_SMB_SHARES = frozenset({"global", "netlogon", "sysvol", "profiles", "printers", "print$", "ipc$", "wallpapers"})
 WALLPAPER_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
@@ -221,17 +223,22 @@ def _parse_bool(val, default: bool = False) -> bool:
 
 def discover_shares() -> list[dict]:
     shares: list[dict] = []
-    if os.path.isfile(SMB_CONF):
+    seen_smb: set[str] = set()
+    for smb_path in (SMB_CONF, SMB_SHARES_CONF):
+        if not os.path.isfile(smb_path):
+            continue
         cp = configparser.RawConfigParser(interpolation=None, strict=False)
         try:
-            with open(SMB_CONF, "r", encoding="utf-8", errors="replace") as fh:
+            with open(smb_path, "r", encoding="utf-8", errors="replace") as fh:
                 cp.read_file(fh)
             for sec in cp.sections():
-                if sec.strip().lower() in SKIP_SMB_SHARES:
+                sec_name = sec.strip()
+                if sec_name.lower() in SKIP_SMB_SHARES or sec_name.lower() in seen_smb:
                     continue
                 sec_path = cp.get(sec, "path", fallback="").strip()
                 if not sec_path:
                     continue
+                seen_smb.add(sec_name.lower())
                 if cp.has_option(sec, "read only"):
                     ro = _parse_bool(cp.get(sec, "read only"), True)
                 elif cp.has_option(sec, "writable"):
@@ -240,8 +247,8 @@ def discover_shares() -> list[dict]:
                     ro = True
                 shares.append({
                     "protocol": "smb",
-                    "name": sec.strip(),
-                    "source": f"//{DC_FQDN}/{sec.strip()}",
+                    "name": sec_name,
+                    "source": f"//{DC_FQDN}/{sec_name}",
                     "server_mode": "ro" if ro else "rw",
                 })
         except Exception:
@@ -447,11 +454,15 @@ def _sanitize_shared_resources(raw_list) -> list[dict]:
         if key in seen:
             continue
         seen.add(key)
-        cleaned.append({
+        entry = {
             "protocol": proto, "name": name[:64], "source": source,
             "mode": "rw" if str(item.get("mode") or "ro").strip().lower() == "rw" else "ro",
             "enabled": bool(item.get("enabled", True)),
-        })
+        }
+        if proto == "nfs":
+            raw_sec = str(item.get("sec") or "krb5").strip().lower()
+            entry["sec"] = raw_sec if raw_sec in NFS_SEC_MODES else "krb5"
+        cleaned.append(entry)
     return cleaned
 
 

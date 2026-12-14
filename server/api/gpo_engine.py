@@ -34,6 +34,9 @@ WALLPAPER_FIT_RULES: frozenset[str] = frozenset({
     "lockscreen_wallpaper_fit",
 })
 
+# Allowed NFSv4 security flavors (Kerberized sec=krb5 recommended for AD fleets; sys for legacy/NAS exports).
+NFS_SEC_MODES: frozenset[str] = frozenset({"krb5", "krb5i", "krb5p", "sys"})
+
 # Rules that only make sense machine-wide (login screen / boot). Ignored in user-scope
 # policies so the greeter configuration never flaps with whoever is logged in.
 MACHINE_ONLY_RULES: frozenset[str] = frozenset({"sddm_theme_style", "sddm_login_wallpaper_fit"})
@@ -156,12 +159,16 @@ def _merge_shared_resources(target: dict[tuple[str, str], dict[str, Any]], items
         if not sr.get("enabled", True):
             target.pop(key, None)
             continue
-        target[key] = {
+        entry: dict[str, Any] = {
             "protocol": proto,
             "name": str(sr.get("name") or src.rstrip("/").split("/")[-1]),
             "source": src,
             "mode": "rw" if str(sr.get("mode") or "ro").strip().lower() == "rw" else "ro",
         }
+        if proto == "nfs":
+            raw_sec = str(sr.get("sec") or "krb5").strip().lower()
+            entry["sec"] = raw_sec if raw_sec in NFS_SEC_MODES else "krb5"
+        target[key] = entry
 
 
 def _merge_logon_scripts(target: dict[str, dict[str, str]], items: list[Any]) -> None:

@@ -80,19 +80,25 @@ EOF_ZRAM
     cp -f /var/lib/samba/private/krb5.conf /etc/krb5.conf
     ui_ok "Kerberos configured at /etc/krb5.conf"
 
-    # Neutral server shares and SYSVOL linux-gpo store
-    ui_step "Creating neutral share directories (/srv/samba/*) and SYSVOL linux-gpo store"
+    # Wallpapers directory (served over HTTPS :8760 /api/v1/wallpapers), decoupled shares.d/, and SYSVOL linux-gpo store
+    ui_step "Creating wallpapers dir, decoupled Samba shares.d/, and SYSVOL linux-gpo store"
     mkdir -p \
         /srv/samba/wallpapers \
-        /srv/samba/shared \
-        /srv/samba/software \
+        /srv/samba/shares \
+        /etc/samba/shares.d \
         "/var/lib/samba/sysvol/${DOMAIN}/linux-gpo/policies"
 
-    chmod 0755 /srv/samba /srv/samba/wallpapers /srv/samba/software
-    chmod 2775 /srv/samba/shared
-    ui_ok "Share directories created"
+    chmod 0755 /srv/samba /srv/samba/wallpapers /srv/samba/shares /etc/samba/shares.d
+    if [ ! -f /etc/samba/shares.conf ]; then
+        cat << 'EOF_SHARES_INC' > /etc/samba/shares.conf
+# Auto-generated from /etc/samba/shares.d/*.conf by linux-ad-gpo-share.
+# Keep /etc/samba/smb.conf pure AD DC; add optional shares via linux-ad-gpo-share.
+EOF_SHARES_INC
+        chmod 0644 /etc/samba/shares.conf
+    fi
+    ui_ok "Directories and /etc/samba/shares.d/ ready"
 
-    ui_step "Writing /etc/samba/smb.conf"
+    ui_step "Writing pure AD DC /etc/samba/smb.conf"
     [ -f /etc/samba/smb.conf ] && cp -f /etc/samba/smb.conf "/etc/samba/smb.conf.pre-installer.$(date +%s)"
     cat << EOF_SMB > /etc/samba/smb.conf
 [global]
@@ -117,6 +123,8 @@ EOF_ZRAM
     strict locking = no
     oplocks = yes
 
+    include = /etc/samba/shares.conf
+
 [netlogon]
     path = /var/lib/samba/sysvol/${DOMAIN}/scripts
     read only = No
@@ -124,34 +132,8 @@ EOF_ZRAM
 [sysvol]
     path = /var/lib/samba/sysvol
     read only = No
-
-[wallpapers]
-    comment = Domain wallpapers
-    path = /srv/samba/wallpapers
-    read only = yes
-    browseable = yes
-    guest ok = no
-    valid users = @"Domain Users" @"Domain Computers"
-
-[shared]
-    comment = Shared organization files
-    path = /srv/samba/shared
-    read only = no
-    browseable = yes
-    guest ok = no
-    valid users = @"Domain Users"
-    create mask = 0664
-    directory mask = 2775
-
-[software]
-    comment = Domain software repository
-    path = /srv/samba/software
-    read only = yes
-    browseable = yes
-    guest ok = no
-    valid users = @"Domain Users" @"Domain Computers"
 EOF_SMB
-    ui_ok "/etc/samba/smb.conf generated"
+    ui_ok "/etc/samba/smb.conf generated (pure AD DC + include /etc/samba/shares.conf)"
 
     # Protect /etc/resolv.conf from DHCP/NetworkManager overwrites
     if [ -f /etc/dhcpcd.conf ] && ! head -n 20 /etc/dhcpcd.conf | grep -qE '^[[:space:]]*nohook[[:space:]]+resolv\.conf'; then
@@ -182,15 +164,6 @@ EOF_RESOLV
 
     ui_run "Enabling and starting samba-ad-dc" systemctl enable --now samba-ad-dc
     sleep 3
-
-    # Grant Domain Users POSIX group ownership on /srv/samba/shared so writes succeed
-    local du_gid=""
-    du_gid=$(wbinfo --group-info="Domain Users" 2>/dev/null | cut -d: -f3 || true)
-    if [[ ! "$du_gid" =~ ^[0-9]+$ ]]; then
-        du_gid="100"
-    fi
-    chgrp -R "$du_gid" /srv/samba/shared 2>/dev/null || true
-    chmod 2775 /srv/samba/shared 2>/dev/null || true
 
     # Apply domain password policy preset (strict corporate vs relaxed)
     if [ "${AD_PWD_PROFILE:-strict}" = "relaxed" ]; then

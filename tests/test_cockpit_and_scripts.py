@@ -284,6 +284,68 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertIn(svg, sddm_sh)
         self.assertGreaterEqual(sddm_sh.count("property bool showPass: false"), 3)
 
+    def test_r11_share_ctl_lifecycle_and_smb_decoupling(self) -> None:
+        """R-11: pure AD DC smb.conf + include shares.conf, share-ctl.sh lifecycle, and NFSv4 sec sanitizer."""
+        samba_sh = (REPO_ROOT / "server" / "modules" / "01-samba-ad.sh").read_text(encoding="utf-8")
+        self.assertIn("include = /etc/samba/shares.conf", samba_sh)
+        for dead_stanza in ("[wallpapers]", "[shared]", "[software]"):
+            self.assertNotIn(dead_stanza, samba_sh)
+
+        gpo_js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
+        self.assertNotIn("STATE?.shares", gpo_js)
+        self.assertIn("nfs_sec_krb5", gpo_js)
+
+        mod = _load_module("plasma_gpo_backend_r11", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        cleaned = mod._sanitize_shared_resources([
+            {"protocol": "smb", "source": "//fs01.ad.example.internal/dept", "mode": "rw"},
+            {"protocol": "nfs", "source": "fs01.ad.example.internal:/exports/docs", "mode": "rw", "sec": "krb5p"},
+            {"protocol": "nfs", "source": "fs01.ad.example.internal:/exports/legacy", "mode": "ro", "sec": "invalid"},
+        ])
+        self.assertEqual(len(cleaned), 3)
+        self.assertNotIn("sec", cleaned[0])
+        self.assertEqual(cleaned[1]["sec"], "krb5p")
+        self.assertEqual(cleaned[2]["sec"], "krb5")
+
+        script = REPO_ROOT / "server" / "scripts" / "share-ctl.sh"
+        with tempfile.TemporaryDirectory() as td:
+            env = {
+                **os.environ,
+                "LINUX_AD_GPO_APP_ROOT": str(REPO_ROOT),
+                "LINUX_AD_GPO_SHARES_D": str(Path(td) / "shares.d"),
+                "LINUX_AD_GPO_SHARES_CONF": str(Path(td) / "shares.conf"),
+                "LINUX_AD_GPO_SHARES_ROOT": str(Path(td) / "data"),
+            }
+            res_add = subprocess.run(
+                ["bash", str(script), "add", "projects", "--mode", "rw", "--group", "Engineering", "--no-acls", "--no-reload"],
+                capture_output=True, text=True, env=env, check=True,
+            )
+            add_data = json.loads(res_add.stdout)
+            self.assertTrue(add_data["ok"])
+            self.assertTrue((Path(td) / "data" / "projects").is_dir())
+            inc_txt = (Path(td) / "shares.conf").read_text(encoding="utf-8")
+            self.assertIn("[projects]", inc_txt)
+            self.assertIn('valid users = @"Engineering"', inc_txt)
+            self.assertIn("read only = no", inc_txt)
+
+            # Reserved share name is rejected
+            bad = subprocess.run(
+                ["bash", str(script), "add", "sysvol", "--no-acls", "--no-reload"],
+                capture_output=True, text=True, env=env, check=False,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+
+            listed = json.loads(subprocess.check_output(["bash", str(script), "list"], text=True, env=env))
+            self.assertEqual(len(listed), 1)
+            self.assertEqual(listed[0]["name"], "projects")
+
+            res_rm = subprocess.run(
+                ["bash", str(script), "remove", "projects", "--delete-data", "--no-reload"],
+                capture_output=True, text=True, env=env, check=True,
+            )
+            self.assertTrue(json.loads(res_rm.stdout)["data_deleted"])
+            self.assertFalse((Path(td) / "data" / "projects").exists())
+            self.assertNotIn("[projects]", (Path(td) / "shares.conf").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()

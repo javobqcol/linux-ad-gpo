@@ -27,6 +27,7 @@ from agent.inventory_report import (  # noqa: E402
     detect_sddm_hw_state,
 )
 from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
+from agent.shares import ensure_standard_file_ccache, sync_shared_resources  # noqa: E402
 from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
 from agent.system_rules import (  # noqa: E402
     apply_plasma_wallpaper,
@@ -586,6 +587,54 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertIn("Image=file:///usr/share/wallpapers/orig.jpg", restored)
             self.assertIn("FillMode=1", restored)
             self.assertIn("Color=#112233", restored)
+
+    def test_r11_shares_smb_rw_no_machine_fallback_and_kerberized_nfsv4(self) -> None:
+        """R-11: ccache sync, SMB rw never falls back to machine keytab, and NFSv4 mounts with sec=krb5."""
+        uid, gid, user = 20011, 20011, "r11user"
+        tmp_cc_dir = self.base / "tmp_cc"
+        tmp_cc_dir.mkdir()
+        src_cc = tmp_cc_dir / f"krb5cc_{uid}_abc123"
+        src_cc.write_bytes(b"FAKE-KRB5-TICKET")
+        synced = ensure_standard_file_ccache(uid, gid, f"FILE:{src_cc}", tmp_dir=tmp_cc_dir)
+        self.assertEqual(synced, f"FILE:{tmp_cc_dir / f'krb5cc_{uid}'}")
+        self.assertEqual((tmp_cc_dir / f"krb5cc_{uid}").read_bytes(), b"FAKE-KRB5-TICKET")
+        self.assertEqual(ensure_standard_file_ccache(uid, gid, "KCM:", tmp_dir=tmp_cc_dir), "KCM:")
+
+        uhome = self.base / "home" / user
+        uhome.mkdir(parents=True)
+        calls: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            calls.append(cmd)
+            m = mock.MagicMock(stdout="", stderr="")
+            if cmd[:3] == ["mount", "-t", "cifs"]:
+                # Fail user mount so we verify rw does NOT fall back to kinit -k, while ro DOES
+                m.returncode = 1
+                m.stderr = "mount error(13): Permission denied"
+                return m
+            m.returncode = 0
+            return m
+
+        with mock.patch("agent.shares.read_proc_mounts", return_value={}), \
+             mock.patch("agent.shares.detect_user_krb5_ccache", return_value="KCM:"), \
+             mock.patch("agent.shares.subprocess.run", side_effect=fake_run):
+            sync_shared_resources(
+                self.cfg,
+                uid=uid, gid=gid, username=user, uhome=str(uhome),
+                shared_list=[
+                    {"protocol": "smb", "name": "dept", "source": "//fs01/dept", "mode": "rw"},
+                    {"protocol": "nfs", "name": "docs", "source": "fs01:/exports/docs", "mode": "rw", "sec": "krb5i"},
+                ],
+            )
+
+        # SMB rw failure must NOT invoke machine kinit -k
+        self.assertFalse(any(c and c[0] == "kinit" for c in calls))
+        # NFSv4 mounts with -t nfs4 and sec=krb5i + creates ~/Shares/docs symlink
+        nfs_calls = [c for c in calls if c[:3] == ["mount", "-t", "nfs4"]]
+        self.assertEqual(len(nfs_calls), 1)
+        self.assertIn("rw,sec=krb5i,soft,timeo=50,retrans=2", nfs_calls[0])
+        self.assertTrue((uhome / "Shares" / "docs").is_symlink())
+        self.assertFalse((uhome / "Shares" / "dept").exists())
 
 
 if __name__ == "__main__":

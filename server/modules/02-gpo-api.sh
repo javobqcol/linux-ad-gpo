@@ -94,7 +94,8 @@ run_mod_02_gpo_api() {
         install -m 0644 -o root -g root "$pyf" "/opt/linux-ad-gpo/server/api/$(basename "$pyf")"
     done
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
-    ui_ok "Core API package and linux-ad-gpo-token CLI installed"
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
+    ui_ok "Core API package and CLI helpers (linux-ad-gpo-token, linux-ad-gpo-share) installed"
 
     # Generate internal PKI if TLS enabled
     if [ "${GPO_API_TLS:-1}" = "1" ]; then

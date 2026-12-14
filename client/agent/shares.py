@@ -1,15 +1,23 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""SMB (Kerberos SSO) and NFS network share mounting per active user."""
+"""SMB3 (Kerberos SSO) and Kerberized NFSv4 network share mounting per active user."""
 
 from __future__ import annotations
 
 import os
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 from .config import AgentConfig
+
+NFS_SEC_MODES: frozenset[str] = frozenset({"krb5", "krb5i", "krb5p", "sys"})
+
+
+def normalize_nfs_sec(raw_sec: Any) -> str:
+    sec = str(raw_sec or "krb5").strip().lower()
+    return sec if sec in NFS_SEC_MODES else "krb5"
 
 
 def read_proc_mounts() -> dict[str, dict[str, Any]]:
@@ -29,6 +37,100 @@ def read_proc_mounts() -> dict[str, dict[str, Any]]:
     return mounts
 
 
+def detect_user_krb5_ccache(uid: int) -> str:
+    """Discover the active user's Kerberos ccache (KRB5CCNAME env, /run/user/<uid>, or /tmp)."""
+    try:
+        pids = subprocess.check_output(
+            ["pgrep", "-u", str(uid)], text=True, stderr=subprocess.DEVNULL, timeout=3
+        ).split()
+    except Exception:
+        pids = []
+
+    for pid in pids[:25]:
+        env_path = Path(f"/proc/{pid}/environ")
+        if not env_path.is_file():
+            continue
+        try:
+            for item in env_path.read_bytes().split(b"\x00"):
+                if item.startswith(b"KRB5CCNAME="):
+                    val = item.split(b"=", 1)[1].decode("utf-8", errors="ignore").strip()
+                    if val:
+                        return val
+        except OSError:
+            continue
+
+    file_candidates: list[Path] = []
+    for base, pattern in (
+        (Path(f"/run/user/{uid}"), "krb5cc*"),
+        (Path("/tmp"), f"krb5cc_{uid}_*"),
+        (Path("/tmp"), f"krb5cc_{uid}"),
+    ):
+        if base.is_dir():
+            for cand in base.glob(pattern):
+                if cand.is_file():
+                    file_candidates.append(cand)
+    if file_candidates:
+        newest = max(file_candidates, key=lambda p: p.stat().st_mtime)
+        return f"FILE:{newest}"
+    return ""
+
+
+def ensure_standard_file_ccache(uid: int, gid: int, ccname: str, *, tmp_dir: Path = Path("/tmp")) -> str:
+    """Sync a FILE: ccache to /tmp/krb5cc_<uid> (0600) so cifs.upcall and rpc.gssd always find it."""
+    if not ccname:
+        return ""
+    file_path: Path | None = None
+    if ccname.startswith("FILE:"):
+        file_path = Path(ccname[5:])
+    elif ccname.startswith("/"):
+        file_path = Path(ccname)
+    if file_path is None or not file_path.is_file():
+        return ccname
+
+    cc_std = tmp_dir / f"krb5cc_{uid}"
+    try:
+        if file_path.resolve() != cc_std.resolve():
+            if (not cc_std.is_file()) or (file_path.stat().st_mtime > cc_std.stat().st_mtime):
+                tmp_cc = tmp_dir / f".krb5cc_{uid}.{os.getpid()}.tmp"
+                tmp_cc.write_bytes(file_path.read_bytes())
+                if os.geteuid() == 0:
+                    os.chown(tmp_cc, uid, gid)
+                os.chmod(tmp_cc, 0o600)
+                os.replace(tmp_cc, cc_std)
+        return f"FILE:{cc_std}"
+    except OSError:
+        return ccname
+
+
+def build_smb_mount_options(username: str, uid: int, gid: int, mode: str) -> str:
+    clean_mode = "rw" if mode == "rw" else "ro"
+    return f"username={username},sec=krb5,cruid={uid},uid={uid},gid={gid},vers=3.0,{clean_mode},file_mode=0664,dir_mode=0775,soft"
+
+
+def build_nfs_mount_options(mode: str, sec: str = "krb5") -> str:
+    clean_mode = "rw" if mode == "rw" else "ro"
+    clean_sec = normalize_nfs_sec(sec)
+    return f"{clean_mode},sec={clean_sec},soft,timeo=50,retrans=2"
+
+
+def _mount_matches_desired(existing: dict[str, Any], proto: str, source: str, mode: str, sec: str) -> bool:
+    cur_mode = "rw" if "rw" in existing["opts"] else "ro"
+    if cur_mode != mode:
+        return False
+    if proto == "smb":
+        if existing["source"].rstrip("/").lower() != source.rstrip("/").lower():
+            return False
+        return existing["fstype"] in ("cifs", "smb3")
+    if existing["source"].rstrip("/") != source.rstrip("/"):
+        return False
+    if not existing["fstype"].startswith("nfs"):
+        return False
+    sec_opts = {o for o in existing["opts"] if o.startswith("sec=")}
+    if sec_opts and f"sec={sec}" not in sec_opts:
+        return False
+    return True
+
+
 def sync_shared_resources(
     config: AgentConfig,
     *,
@@ -44,7 +146,7 @@ def sync_shared_resources(
 
     desired: dict[str, dict[str, str]] = {}
     for item in shared_list or []:
-        if not isinstance(item, dict):
+        if not isinstance(item, dict) or item.get("enabled", True) is False:
             continue
         proto = str(item.get("protocol") or "smb").strip().lower()
         source = str(item.get("source") or "").strip()
@@ -53,7 +155,8 @@ def sync_shared_resources(
         name = re.sub(r"[^A-Za-z0-9._ -]", "", raw_name).strip().lstrip(".")
         if proto not in ("smb", "nfs") or not source or not name:
             continue
-        desired[name] = {"protocol": proto, "source": source, "mode": mode}
+        sec = normalize_nfs_sec(item.get("sec")) if proto == "nfs" else "krb5"
+        desired[name] = {"protocol": proto, "source": source, "mode": mode, "sec": sec}
 
     current_mounts = read_proc_mounts()
     for existing in list(user_mnt_base.iterdir()):
@@ -84,19 +187,21 @@ def sync_shared_resources(
     if os.geteuid() == 0:
         os.chown(link_dir, uid, gid)
 
+    user_ccname = ensure_standard_file_ccache(uid, gid, detect_user_krb5_ccache(uid))
+    user_env = {**os.environ, "KRB5CCNAME": user_ccname} if user_ccname else dict(os.environ)
+
     machine_krb_ready = False
     eq_name = config.hostname_short
     for name, cfg in desired.items():
         mnt_path = user_mnt_base / name
         mnt_path.mkdir(parents=True, exist_ok=True)
         mnt_str = str(mnt_path)
-        proto, source, mode = cfg["protocol"], cfg["source"], cfg["mode"]
+        proto, source, mode, sec = cfg["protocol"], cfg["source"], cfg["mode"], cfg["sec"]
 
         existing_m = current_mounts.get(mnt_str)
         needs_mount = True
         if existing_m:
-            cur_mode = "rw" if "rw" in existing_m["opts"] else "ro"
-            if existing_m["source"].rstrip("/").lower() == source.rstrip("/").lower() and cur_mode == mode:
+            if _mount_matches_desired(existing_m, proto, source, mode, sec):
                 needs_mount = False
             else:
                 subprocess.run(["umount", "-l", mnt_str], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -104,40 +209,43 @@ def sync_shared_resources(
         mounted_ok = not needs_mount
         if needs_mount:
             if proto == "smb":
-                cc_std = Path(f"/tmp/krb5cc_{uid}")
-                cc_cands = sorted(Path("/tmp").glob(f"krb5cc_{uid}_*"), key=lambda x: x.stat().st_mtime, reverse=True)
-                if cc_cands:
-                    newest = cc_cands[0]
-                    if (not cc_std.is_file()) or (newest.stat().st_mtime > cc_std.stat().st_mtime):
-                        tmp_cc = Path(f"/tmp/.krb5cc_{uid}.tmp")
-                        tmp_cc.write_bytes(newest.read_bytes())
-                        if os.geteuid() == 0:
-                            os.chown(tmp_cc, uid, gid)
-                        os.chmod(tmp_cc, 0o600)
-                        os.replace(tmp_cc, cc_std)
-
-                opts_u = f"username={username},sec=krb5,cruid={uid},uid={uid},gid={gid},vers=3.0,{mode},file_mode=0664,dir_mode=0775,soft"
-                res = subprocess.run(["mount", "-t", "cifs", source, mnt_str, "-o", opts_u], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12, check=False)
+                opts_u = build_smb_mount_options(username, uid, gid, mode)
+                res = subprocess.run(
+                    ["mount", "-t", "cifs", source, mnt_str, "-o", opts_u],
+                    env=user_env, capture_output=True, text=True, timeout=12, check=False,
+                )
                 if res.returncode == 0:
                     mounted_ok = True
                 else:
-                    if not machine_krb_ready and eq_name:
-                        subprocess.run(
-                            ["kinit", "-k", f"{eq_name}$@{config.realm}"],
+                    err_u = (res.stderr or res.stdout or "").strip()
+                    sys.stderr.write(f"[linux-ad-gpo:shares] SMB user SSO mount failed for {source} ({mode}): {err_u}\n")
+                    # Never silently fall back to machine account for rw user shares (breaks AD group write ACLs).
+                    if mode == "ro" and eq_name:
+                        if not machine_krb_ready:
+                            subprocess.run(
+                                ["kinit", "-k", f"{eq_name}$@{config.realm}"],
+                                env={**os.environ, "KRB5CCNAME": "/tmp/krb5cc_0"},
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+                            )
+                            machine_krb_ready = True
+                        opts_m = f"sec=krb5,uid={uid},gid={gid},vers=3.0,ro,file_mode=0664,dir_mode=0775,soft"
+                        res2 = subprocess.run(
+                            ["mount", "-t", "cifs", source, mnt_str, "-o", opts_m],
                             env={**os.environ, "KRB5CCNAME": "/tmp/krb5cc_0"},
-                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+                            capture_output=True, text=True, timeout=12, check=False,
                         )
-                        machine_krb_ready = True
-                    opts_m = f"sec=krb5,uid={uid},gid={gid},vers=3.0,{mode},file_mode=0664,dir_mode=0775,soft"
-                    res2 = subprocess.run(
-                        ["mount", "-t", "cifs", source, mnt_str, "-o", opts_m],
-                        env={**os.environ, "KRB5CCNAME": "/tmp/krb5cc_0"},
-                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12, check=False,
-                    )
-                    mounted_ok = res2.returncode == 0
+                        mounted_ok = res2.returncode == 0
             else:
-                res = subprocess.run(["mount", "-t", "nfs", source, mnt_str, "-o", f"{mode},soft,timeo=50,retrans=2"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=12, check=False)
+                opts_n = build_nfs_mount_options(mode, sec)
+                nfs_env = user_env if sec.startswith("krb5") else dict(os.environ)
+                res = subprocess.run(
+                    ["mount", "-t", "nfs4", source, mnt_str, "-o", opts_n],
+                    env=nfs_env, capture_output=True, text=True, timeout=12, check=False,
+                )
                 mounted_ok = res.returncode == 0
+                if not mounted_ok:
+                    err_n = (res.stderr or res.stdout or "").strip()
+                    sys.stderr.write(f"[linux-ad-gpo:shares] NFSv4 mount failed for {source} ({mode}, sec={sec}): {err_n}\n")
 
         if mounted_ok:
             link_path = link_dir / name
