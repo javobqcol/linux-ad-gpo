@@ -7,7 +7,9 @@ _Last updated: 2026-12-14_
 
 ## Open
 
-_(empty — all R-01..R-23 review queue items resolved!)_
+- **R-24 · (P0) Client regional overwrite bug (`locale`/`timezone`/`keymap`), GDM preservation, and unmanaged GNOME Web (Epiphany):**
+  - Found live on Arch + GNOME: `01-base-sddm.sh` unconditionally overwrites `/etc/locale.conf`, `/etc/vconsole.conf`, `00-keyboard.conf`, and `timedatectl set-timezone` using DC defaults (`C.UTF-8`, `Etc/UTC`, `us`, and literal `KEYMAP_X11="(unset)"` captured by `server/install.sh` from headless `localectl`), wiping out Spanish locale/keyboard and local timezone on workstations.
+  - Fix plan: (1) `server/install.sh` must never persist `(unset)` as `KEYMAP_X11`; (2) `01-base-sddm.sh` should only enable NTP (`timedatectl set-ntp true` for Kerberos) and **preserve existing workstation locale/timezone/keymap by default** (only override when explicitly requested with valid values); (3) detect active `gdm`/`gdm3` (GNOME without Plasma) in `01-base-sddm.sh` and skip forcing `sddm.service`; (4) when managed browser restrictions are active on GNOME, hide/suppress unmanaged `org.gnome.Epiphany.desktop` (GNOME Web lacks enterprise browser policies).
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
