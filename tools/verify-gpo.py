@@ -143,9 +143,9 @@ def verify_effective_rules(
         results.append(CheckResult("sddm_login_wallpaper", "MANUAL", "Visually verify SDDM greeter background & theme preset."))
 
     if rules.get("flatpak_enabled") is True and isinstance(rules.get("flatpak_apps"), list):
-        fp_file = Path(config.cache_dir) / "flatpak-desired.json"
+        fp_file = Path(config.run_dir) / "flatpak-desired.json"
         fp_data = _read_json(fp_file)
-        add("flatpak_apps", bool(fp_data.get("enabled")), f"{len(fp_data.get('apps') or [])} apps queued in {fp_file}", f"missing/disabled {fp_file}")
+        add("flatpak_apps", bool(fp_data.get("apps")), f"{len(fp_data.get('apps') or [])} apps queued in {fp_file}", f"missing/empty {fp_file}")
 
     # --- 2. Managed browsers ---
     chrome_pol: dict[str, Any] = {}

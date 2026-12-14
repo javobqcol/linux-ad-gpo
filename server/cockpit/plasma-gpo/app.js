@@ -990,6 +990,42 @@
     ]));
   }
 
+  function renderFlatpakStatusBadge(fp) {
+    if (!fp || typeof fp !== "object" || !Object.keys(fp).length) return null;
+    const state = String(fp.state || "").toLowerCase();
+    const inst = Array.isArray(fp.installed) ? fp.installed : [];
+    const rem = Array.isArray(fp.removed) ? fp.removed : [];
+    const fail = Array.isArray(fp.failed) ? fp.failed : [];
+    if (state === "running") {
+      const cur = fp.current || (fp.pending_install || [])[0] || "";
+      const pend = (fp.pending_install || []).length + (fp.pending_remove || []).length;
+      return el("span", {
+        class: "badge warn",
+        text: t("inv_fp_running", { app: cur || "…", n: pend }),
+        title: `Flatpak: ${cur} (${pend})`,
+      });
+    }
+    if (fp.ok === false || fail.length > 0 || fp.error) {
+      const tip = fp.error || fail.map((f) => `${f.id}: ${f.error || f.op}`).join("; ");
+      return el("span", {
+        class: "badge err",
+        text: t("inv_fp_error", { n: fail.length || 1 }),
+        title: tip,
+      });
+    }
+    if (inst.length > 0 || rem.length > 0) {
+      const parts = [];
+      if (inst.length) parts.push(`+${inst.join(", ")}`);
+      if (rem.length) parts.push(`-${rem.join(", ")}`);
+      return el("span", {
+        class: "badge ok",
+        text: t("inv_fp_ok", { n: inst.length + rem.length }),
+        title: `Flatpak (${fp.updated_at || ""}): ${parts.join(" · ")}`,
+      });
+    }
+    return null;
+  }
+
   function renderInventory() {
     const tbody = $("inventory_body");
     tbody.innerHTML = "";
@@ -999,6 +1035,11 @@
       const hostCell = [el("strong", { text: h.host || "-" })];
       if (h.ad_enabled === false) {
         hostCell.push(" ", el("span", { class: "badge err", text: t("ad_disabled_badge") }));
+      }
+      const userPolCell = [el("div", { text: `${h.active_user || "-"} · ${polText}` })];
+      const fpBadge = renderFlatpakStatusBadge(h.flatpak_status);
+      if (fpBadge) {
+        userPolCell.push(el("div", { style: "margin-top:4px;" }, [fpBadge]));
       }
       const actions = el("div", { class: "row-actions" }, []);
       if (h.ad_enabled === true) {
@@ -1040,7 +1081,7 @@
         el("td", {}, hostCell),
         el("td", { text: `${h.ip || "-"} / ${h.mac || "-"}` }),
         el("td", { text: `${h.distro || "-"} (${h.agent_version || "-"})` }),
-        el("td", { text: `${h.active_user || "-"} · ${polText}` }),
+        el("td", {}, userPolCell),
         el("td", { text: extNames }),
         el("td", {}, [el("span", { class: `badge ${h.ok === false ? "err" : "ok"}`, text: h.updated_at || h.timestamp || "-" })]),
         el("td", {}, [actions]),

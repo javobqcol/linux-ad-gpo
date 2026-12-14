@@ -95,17 +95,25 @@ def _list_installed_system_flatpaks() -> set[str]:
     return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
 
 
+def _write_status_atomic(status_path: Path, status: dict[str, Any]) -> None:
+    status_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = status_path.with_name(f".{status_path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o644)
+    os.replace(tmp, status_path)
+
+
 def run_flatpak_worker(config: AgentConfig) -> dict[str, Any]:
     """Execute pending Flatpak installs/removals and persist flatpak-status.json."""
     desired_path = Path(config.run_dir) / "flatpak-desired.json"
     status_path = Path(config.run_dir) / "flatpak-status.json"
-    now_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_iso = lambda: datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     if not desired_path.is_file():
         return {"ok": True, "skipped": "no_desired_spec"}
     if not shutil.which("flatpak"):
-        status = {"ok": False, "error": "flatpak_not_installed", "updated_at": now_iso}
-        status_path.write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
+        status = {"ok": False, "state": "error", "error": "flatpak_not_installed", "updated_at": now_iso()}
+        _write_status_atomic(status_path, status)
         return status
 
     spec = json.loads(desired_path.read_text(encoding="utf-8"))
@@ -120,8 +128,33 @@ def run_flatpak_worker(config: AgentConfig) -> dict[str, Any]:
     installed = _list_installed_system_flatpaks()
     plan = compute_flatpak_plan(spec.get("apps") or [], installed)
     done_install, done_remove, failed = [], [], []
+    total_ops = len(plan["install"]) + len(plan["remove"])
 
-    for app_id in plan["install"]:
+    if total_ops > 0:
+        _write_status_atomic(status_path, {
+            "ok": True,
+            "state": "running",
+            "current": plan["install"][0] if plan["install"] else plan["remove"][0],
+            "pending_install": list(plan["install"]),
+            "pending_remove": list(plan["remove"]),
+            "installed": [],
+            "removed": [],
+            "failed": [],
+            "updated_at": now_iso(),
+        })
+
+    for idx, app_id in enumerate(plan["install"]):
+        _write_status_atomic(status_path, {
+            "ok": True,
+            "state": "running",
+            "current": app_id,
+            "pending_install": plan["install"][idx:],
+            "pending_remove": list(plan["remove"]),
+            "installed": list(done_install),
+            "removed": list(done_remove),
+            "failed": list(failed),
+            "updated_at": now_iso(),
+        })
         res = subprocess.run(
             ["flatpak", "install", "-y", "--noninteractive", "--system", remote_name, app_id],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=600, check=False,
@@ -131,7 +164,18 @@ def run_flatpak_worker(config: AgentConfig) -> dict[str, Any]:
         else:
             failed.append({"id": app_id, "op": "install", "error": (res.stderr or "").strip()[:200]})
 
-    for app_id in plan["remove"]:
+    for idx, app_id in enumerate(plan["remove"]):
+        _write_status_atomic(status_path, {
+            "ok": True,
+            "state": "running",
+            "current": app_id,
+            "pending_install": [],
+            "pending_remove": plan["remove"][idx:],
+            "installed": list(done_install),
+            "removed": list(done_remove),
+            "failed": list(failed),
+            "updated_at": now_iso(),
+        })
         res = subprocess.run(
             ["flatpak", "uninstall", "-y", "--noninteractive", "--system", app_id],
             stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=300, check=False,
@@ -143,13 +187,12 @@ def run_flatpak_worker(config: AgentConfig) -> dict[str, Any]:
 
     status = {
         "ok": len(failed) == 0,
+        "state": "done" if len(failed) == 0 else "error",
+        "current": "",
         "installed": done_install,
         "removed": done_remove,
         "failed": failed,
-        "updated_at": now_iso,
+        "updated_at": now_iso(),
     }
-    tmp = status_path.with_name(f".{status_path.name}.{os.getpid()}.tmp")
-    tmp.write_text(json.dumps(status, indent=2) + "\n", encoding="utf-8")
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, status_path)
+    _write_status_atomic(status_path, status)
     return status
