@@ -116,6 +116,8 @@ CONFIGURE_STATIC_IP="${CONFIGURE_STATIC_IP:-0}"
 GPO_API_PORT="${GPO_API_PORT:-8760}"
 GPO_API_TLS="${GPO_API_TLS:-1}"
 LOAD_DEMO_DATA="${LOAD_DEMO_DATA:-0}"
+ENABLE_GPO_WIZARD="${ENABLE_GPO_WIZARD:-0}"
+ENABLE_CLIENT_DEPLOY="${ENABLE_CLIENT_DEPLOY:-0}"
 
 preflight_checks() {
     ui_banner
@@ -274,6 +276,22 @@ step_3_api_and_demo() {
     else
         LOAD_DEMO_DATA="0"
     fi
+
+    local wiz_def="N"
+    [ "$ENABLE_GPO_WIZARD" = "1" ] && wiz_def="Y"
+    if ui_confirm "$(t ask_addon_wizard)" "$wiz_def"; then
+        ENABLE_GPO_WIZARD="1"
+    else
+        ENABLE_GPO_WIZARD="0"
+    fi
+
+    local dep_def="N"
+    [ "$ENABLE_CLIENT_DEPLOY" = "1" ] && dep_def="Y"
+    if ui_confirm "$(t ask_addon_deploy)" "$dep_def"; then
+        ENABLE_CLIENT_DEPLOY="1"
+    else
+        ENABLE_CLIENT_DEPLOY="0"
+    fi
 }
 
 step_4_review() {
@@ -288,6 +306,12 @@ step_4_review() {
     ui_box_line "Core GPO API" "$([ "$GPO_API_TLS" = "1" ] && echo "https" || echo "http")://${DC_IP}:${GPO_API_PORT}"
     ui_box_line "Regional Defaults" "${LOCALE} · ${TIMEZONE} · ${KEYMAP_X11}"
     ui_box_line "Demo Data" "$([ "$LOAD_DEMO_DATA" = "1" ] && echo "Yes (removable with --clean)" || echo "No")"
+    local addons_summary="None (Core only: ad-directory, plasma-gpo)"
+    local _alist=()
+    [ "$ENABLE_GPO_WIZARD" = "1" ] && _alist+=("gpo-wizard")
+    [ "$ENABLE_CLIENT_DEPLOY" = "1" ] && _alist+=("client-deploy")
+    [ "${#_alist[@]}" -gt 0 ] && addons_summary="${_alist[*]}"
+    ui_box_line "Cockpit Addons" "$addons_summary"
     printf '  %s╰────────────────────────────────────────────────────────────────────%s\n' "${C_CYAN}" "${C_RESET}"
     echo ""
     if ! ui_confirm "$(t ask_proceed)" "Y"; then
@@ -339,7 +363,8 @@ main() {
 
     export ORG_NAME DC_HOSTNAME DOMAIN REALM WORKGROUP AD_ADMIN_PASS AD_PWD_PROFILE \
            NET_IFACE DC_IP NET_PREFIX SUBNET_ADDR NETMASK GATEWAY DNS_FORWARDER REV_ZONE \
-           GPO_API_PORT GPO_API_TLS LOCALE TIMEZONE KEYMAP_CONSOLE KEYMAP_X11
+           GPO_API_PORT GPO_API_TLS LOCALE TIMEZONE KEYMAP_CONSOLE KEYMAP_X11 \
+           ENABLE_GPO_WIZARD ENABLE_CLIENT_DEPLOY
 
     # shellcheck source=/dev/null
     source "${MODULES_DIR}/01-samba-ad.sh"

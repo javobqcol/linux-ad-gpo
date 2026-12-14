@@ -447,6 +447,40 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn('env["SUDO_PASS"] = ssh_pass', backend_src)
         self.assertIn('env["AD_JOIN_PASS"] = ad_pass', backend_src)
 
+    def test_optional_cockpit_addons_cli(self) -> None:
+        """linux-ad-gpo-addon lists, enables, disables optional Cockpit addons and rejects core/unknown names."""
+        script = REPO_ROOT / "server" / "scripts" / "addon-ctl.sh"
+        with tempfile.TemporaryDirectory() as td:
+            addons_dir = Path(td) / "addons"
+            cockpit_dir = Path(td) / "cockpit"
+            (addons_dir / "gpo-wizard").mkdir(parents=True)
+            (addons_dir / "client-deploy").mkdir(parents=True)
+            (cockpit_dir / "plasma-gpo").mkdir(parents=True)
+            env = {
+                **os.environ,
+                "LINUX_AD_GPO_ADDONS_DIR": str(addons_dir),
+                "LINUX_AD_GPO_COCKPIT_DIR": str(cockpit_dir),
+            }
+
+            r_list = subprocess.run(["bash", str(script), "list"], capture_output=True, text=True, env=env, check=True)
+            items = {i["id"]: i for i in json.loads(r_list.stdout)}
+            self.assertEqual(set(items.keys()), {"gpo-wizard", "client-deploy"})
+            self.assertTrue(items["gpo-wizard"]["available"])
+            self.assertFalse(items["gpo-wizard"]["enabled"])
+
+            r_en = subprocess.run(["bash", str(script), "enable", "gpo-wizard"], capture_output=True, text=True, env=env, check=True)
+            self.assertTrue(json.loads(r_en.stdout)["enabled"])
+            self.assertTrue((cockpit_dir / "gpo-wizard").is_symlink())
+
+            r_dis = subprocess.run(["bash", str(script), "disable", "gpo-wizard"], capture_output=True, text=True, env=env, check=True)
+            self.assertFalse(json.loads(r_dis.stdout)["enabled"])
+            self.assertFalse((cockpit_dir / "gpo-wizard").exists())
+
+            # Core plugins and unknown addons must be rejected (exit 2) without touching core
+            r_bad = subprocess.run(["bash", str(script), "disable", "plasma-gpo"], capture_output=True, text=True, env=env, check=False)
+            self.assertEqual(r_bad.returncode, 2)
+            self.assertTrue((cockpit_dir / "plasma-gpo").is_dir())
+
 
 if __name__ == "__main__":
     unittest.main()

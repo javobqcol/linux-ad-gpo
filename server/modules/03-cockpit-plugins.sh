@@ -1,37 +1,58 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Module 03 (Core): Cockpit Web Admin UI + neutral i18n plugins (ad-directory, plasma-gpo).
+# Module 03 (Core): Cockpit Web Admin UI + Core plugins (ad-directory, plasma-gpo)
+# and opt-in optional Cockpit addons (gpo-wizard, client-deploy) managed via linux-ad-gpo-addon.
+
+_install_cockpit_bundle() {
+    local src_dir="$1"
+    local dst_dir="$2"
+    rm -rf "$dst_dir"
+    mkdir -p "${dst_dir}/i18n"
+
+    local f
+    for f in index.html style.css app.js manifest.json; do
+        install -m 0644 -o root -g root "${src_dir}/${f}" "${dst_dir}/${f}"
+    done
+    install -m 0755 -o root -g root "${src_dir}/backend.py" "${dst_dir}/backend.py"
+    for f in "${src_dir}"/i18n/*.json; do
+        install -m 0644 -o root -g root "$f" "${dst_dir}/i18n/$(basename "$f")"
+    done
+}
 
 run_mod_03_cockpit_plugins() {
     ui_section "Module 3/3" "Cockpit Web UI + AD Directory & Linux GPO Plugins (i18n EN/ES)" \
-        "Installing Cockpit and neutral web consoles for Active Directory and KDE Plasma 6 GPOs."
+        "Installing Cockpit, core consoles (ad-directory, plasma-gpo), and staging optional addons."
 
     export DEBIAN_FRONTEND=noninteractive
     ui_run "Installing Cockpit and sshpass" apt-get install -y cockpit sshpass
 
-    local plugins=(ad-directory plasma-gpo client-deploy)
-    if [ "${INSTALL_GPO_WIZARD:-1}" != "0" ]; then
-        plugins+=(gpo-wizard)
-    fi
-
-    local plugin src_dir dst_dir
-    for plugin in "${plugins[@]}"; do
-        src_dir="${SERVER_DIR}/cockpit/${plugin}"
-        dst_dir="/usr/share/cockpit/${plugin}"
-        ui_step "Installing Cockpit plugin '${plugin}' -> ${dst_dir}"
-        rm -rf "$dst_dir"
-        mkdir -p "${dst_dir}/i18n"
-
-        local f
-        for f in index.html style.css app.js manifest.json; do
-            install -m 0644 -o root -g root "${src_dir}/${f}" "${dst_dir}/${f}"
-        done
-        install -m 0755 -o root -g root "${src_dir}/backend.py" "${dst_dir}/backend.py"
-        for f in "${src_dir}"/i18n/*.json; do
-            install -m 0644 -o root -g root "$f" "${dst_dir}/i18n/$(basename "$f")"
-        done
-        ui_ok "Plugin '${plugin}' installed"
+    # 1. Core Cockpit plugins (always installed)
+    local plugin
+    for plugin in ad-directory plasma-gpo; do
+        ui_step "Installing Core Cockpit plugin '${plugin}' -> /usr/share/cockpit/${plugin}"
+        _install_cockpit_bundle "${SERVER_DIR}/cockpit/${plugin}" "/usr/share/cockpit/${plugin}"
+        ui_ok "Core plugin '${plugin}' installed"
     done
+
+    # 2. Optional Cockpit addons staged under /opt/linux-ad-gpo/cockpit-addons/ (opt-in)
+    local addons_root="/opt/linux-ad-gpo/cockpit-addons"
+    mkdir -p "$addons_root"
+    for plugin in gpo-wizard client-deploy; do
+        if [ -d "${SERVER_DIR}/cockpit/${plugin}" ]; then
+            _install_cockpit_bundle "${SERVER_DIR}/cockpit/${plugin}" "${addons_root}/${plugin}"
+        fi
+    done
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/addon-ctl.sh" /usr/local/bin/linux-ad-gpo-addon
+    ui_ok "Optional addons staged in ${addons_root} (manage via: linux-ad-gpo-addon enable|disable)"
+
+    if [ "${ENABLE_GPO_WIZARD:-0}" = "1" ]; then
+        /usr/local/bin/linux-ad-gpo-addon enable gpo-wizard >/dev/null
+        ui_ok "Optional addon enabled: gpo-wizard"
+    fi
+    if [ "${ENABLE_CLIENT_DEPLOY:-0}" = "1" ]; then
+        /usr/local/bin/linux-ad-gpo-addon enable client-deploy >/dev/null
+        ui_ok "Optional addon enabled: client-deploy"
+    fi
 
     ui_run "Enabling and starting cockpit.socket" systemctl enable --now cockpit.socket
     systemctl try-restart cockpit.service >> "$INSTALL_LOG" 2>&1 || true

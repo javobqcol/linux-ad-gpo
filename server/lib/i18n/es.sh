@@ -35,6 +35,8 @@ I18N_MSG=(
     [ask_api_port]="Puerto TCP de la API GPO Core"
     [ask_enable_tls]="¿Activar HTTPS con CA interna automática (/etc/linux-ad-gpo/pki/ca.pem)?"
     [ask_demo]="¿Cargar datos de demostración opcionales (OUs, usuarios y GPOs de ejemplo; borrables con --clean)?"
+    [ask_addon_wizard]="¿Activar el addon opcional de Cockpit 'gpo-wizard' (asistente guiado de GPOs en 5 pasos)?"
+    [ask_addon_deploy]="¿Activar el addon opcional de Cockpit 'client-deploy' (despliegue SSH y control de versiones)?"
     [ask_proceed]="¿Confirmas iniciar la instalación?"
     [done_title]="Instalación Completada"
 )
