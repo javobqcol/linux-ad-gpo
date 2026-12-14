@@ -706,6 +706,52 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse((uhome / ".config" / "baloofilerc").exists())
             self.assertTrue(any("balooctl6" in c and "enable" in c for c in sys_cmds))
 
+    def test_r17_verify_gpo_harness_pass_and_fail(self) -> None:
+        """R-17: tools/verify-gpo.py verifies real agent state (PASS) and flags missing state (FAIL)."""
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("verify_gpo_mod", REPO_ROOT / "tools" / "verify-gpo.py")
+        assert spec and spec.loader
+        vmod = importlib.util.module_from_spec(spec)
+        sys.modules["verify_gpo_mod"] = vmod
+        spec.loader.exec_module(vmod)
+
+        etc = self.base / "etc_v17"
+        uid, gid, user = 20017, 20017, "v17user"
+        uhome = self.base / "home" / user
+        uhome.mkdir(parents=True)
+        rules = {
+            "disable_tty": True,
+            "disable_baloo": True,
+            "kwin_low_effects": True,
+            "block_incognito": True,
+            "kiosk_run_command": True,
+            "block_terminal_apps": True,
+            "block_usb_storage": True,
+            "lockscreen_wallpaper": True,
+            "lockscreen_wallpaper_path": "lock.jpg",
+            "lockscreen_wallpaper_fit": "fit",
+        }
+        with mock.patch("agent.system_rules.subprocess.run"):
+            apply_system_rules(rules, etc_dir=etc)
+        apply_browser_policies(self.cfg, rules)
+        sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user, rules=rules, pam_mode=False,
+            lockscreen_wallpaper_path="/usr/local/share/backgrounds/gpo-lockscreen-1.jpg",
+            lockscreen_wallpaper_fit="fit",
+        )
+
+        checks = vmod.verify_effective_rules(rules, config=self.cfg, username=user, uid=uid, uhome=str(uhome), etc_dir=etc, mounts={})
+        self.assertEqual([c for c in checks if c.status == "FAIL"], [])
+        self.assertGreaterEqual(len([c for c in checks if c.status == "PASS"]), 8)
+        self.assertTrue(any(c.status == "MANUAL" for c in checks))
+
+        # Remove a guard -> verifier must report FAIL for block_terminal_apps.guard
+        (self.cfg.guards_base / user / "konsole.core").unlink()
+        checks2 = vmod.verify_effective_rules(rules, config=self.cfg, username=user, uid=uid, uhome=str(uhome), etc_dir=etc, mounts={})
+        failed = [c.rule for c in checks2 if c.status == "FAIL"]
+        self.assertIn("block_terminal_apps.guard", failed)
+
 
 if __name__ == "__main__":
     unittest.main()
