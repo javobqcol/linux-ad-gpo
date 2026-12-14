@@ -543,7 +543,7 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertTrue(apply_sddm_theme_style(tdir, None, bg_fit=None))
         self.assertFalse((tdir / "theme.conf.user").exists())
 
-        # 2. Lockscreen kscreenlockerrc FillMode[$i]
+        # 2. Lockscreen kscreenlockerrc FillMode[$i] & dark neutral Color[$i]
         uid, gid, user = 20005, 20005, "r10user"
         wp = "/usr/local/share/backgrounds/gpo-lockscreen-r10.jpg"
         sync_kde_kiosk_and_guards(
@@ -552,15 +552,16 @@ class TestClientAgentHooks(unittest.TestCase):
         )
         lock_txt = (self.cfg.xdg_base / user / "kscreenlockerrc").read_text(encoding="utf-8")
         self.assertIn("FillMode[$i]=6", lock_txt)
+        self.assertIn("Color[$i]=#0f172a", lock_txt)
 
-        # 3. Desktop wallpaper FillMode apply & zero-tattooing revert
+        # 3. Desktop wallpaper FillMode + Color=#0f172a apply & zero-tattooing revert
         uhome = self.base / "home" / user
         appletsrc = uhome / ".config" / "plasma-org.kde.plasma.desktop-appletsrc"
         appletsrc.parent.mkdir(parents=True, exist_ok=True)
         appletsrc.write_text(
             "[Containments][1]\nplugin=org.kde.plasma.folder\nwallpaperplugin=org.kde.image\n\n"
             "[Containments][1][Wallpaper][org.kde.image][General]\n"
-            "Image=file:///usr/share/wallpapers/orig.jpg\nFillMode=1\n",
+            "Image=file:///usr/share/wallpapers/orig.jpg\nFillMode=1\nColor=#112233\n",
             encoding="utf-8",
         )
         with mock.patch("agent.system_rules.os.path.exists", return_value=True), \
@@ -568,20 +569,23 @@ class TestClientAgentHooks(unittest.TestCase):
              mock.patch("agent.system_rules.subprocess.run"):
             self.assertTrue(apply_plasma_wallpaper(
                 self.cfg, uid, gid, user, str(uhome), "/usr/local/share/backgrounds/gpo-desktop-r10.jpg", "r10h",
-                kiosk_locked=True, fit_mode="tile",
+                kiosk_locked=True, fit_mode="center",
             ))
-            self.assertIn("FillMode=3", appletsrc.read_text(encoding="utf-8"))
+            applied_txt = appletsrc.read_text(encoding="utf-8")
+            self.assertIn("FillMode=6", applied_txt)
+            self.assertIn("Color=#0f172a", applied_txt)
             # Changing fit mode alone re-applies
             self.assertTrue(apply_plasma_wallpaper(
                 self.cfg, uid, gid, user, str(uhome), "/usr/local/share/backgrounds/gpo-desktop-r10.jpg", "r10h",
                 kiosk_locked=True, fit_mode="stretch",
             ))
             self.assertIn("FillMode=0", appletsrc.read_text(encoding="utf-8"))
-            # Revert restores original FillMode=1
+            # Revert restores original FillMode=1 and Color=#112233
             self.assertTrue(revert_plasma_wallpaper(self.cfg, uid, gid, user, str(uhome)))
             restored = appletsrc.read_text(encoding="utf-8")
             self.assertIn("Image=file:///usr/share/wallpapers/orig.jpg", restored)
             self.assertIn("FillMode=1", restored)
+            self.assertIn("Color=#112233", restored)
 
 
 if __name__ == "__main__":

@@ -219,7 +219,7 @@ class TestGpoEngine(unittest.TestCase):
                 "scope": "machine",
                 "rules": {
                     "sddm_login_wallpaper": False,
-                    "sddm_login_wallpaper_fit": "tile",
+                    "sddm_login_wallpaper_fit": "stretch",
                 },
             },
             "u-ou": {
@@ -233,7 +233,7 @@ class TestGpoEngine(unittest.TestCase):
                     "lockscreen_wallpaper_path": "lock.jpg",
                     "lockscreen_wallpaper_fit": "stretch",
                     "sddm_login_wallpaper": True,
-                    "sddm_login_wallpaper_fit": "tile",
+                    "sddm_login_wallpaper_fit": "stretch",
                 },
             },
             "u-invalid": {

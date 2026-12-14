@@ -173,16 +173,52 @@
     ["fit", "wp_fit_fit"],
     ["center", "wp_fit_center"],
     ["stretch", "wp_fit_stretch"],
-    ["tile", "wp_fit_tile"],
   ];
 
-  const WP_FIT_CSS = {
-    fill: "cover",
-    fit: "contain",
-    center: "none",
-    stretch: "fill",
-    tile: "none",
+  // Map every GPO rule key to a localized human-readable label for Effective Result (Small UI Polish #1).
+  const RULE_I18N_MAP = Object.fromEntries([
+    ...MACHINE_TOGGLES,
+    ...USER_KIOSK_TOGGLES,
+    ...BROWSER_TOGGLES,
+    ["faillock_deny", "fld_faillock_deny"],
+    ["faillock_unlock_time", "fld_faillock_unlock"],
+    ["screen_off_minutes", "fld_screen_off"],
+    ["scheduled_shutdown_time", "fld_shutdown_time"],
+    ["screen_lock_timeout_minutes", "fld_screen_lock_timeout"],
+    ["browser_homepage_url", "fld_homepage_url"],
+    ["browser_url_blocklist_list", "fld_url_blocklist"],
+    ["browser_url_allowlist_list", "fld_url_allowlist"],
+    ["browser_bookmarks_list", "fld_managed_bookmarks"],
+    ["flatpak_enabled", "fld_flatpak_master"],
+    ["flatpak_remote_name", "fld_flatpak_remote_name"],
+    ["flatpak_remote_url", "fld_flatpak_remote_url"],
+    ["flatpak_apps", "eff_rule_flatpak_apps"],
+    ["sddm_theme_style", "fld_sddm_theme"],
+    ["sddm_login_wallpaper", "fld_wp_sddm"],
+    ["desktop_wallpaper", "fld_wp_desktop"],
+    ["lockscreen_wallpaper", "fld_wp_lock"],
+    ["shared_resources", "sec_shares"],
+    ["logon_scripts_enabled", "fld_scripts_master"],
+    ["logon_scripts", "sec_scripts"],
+  ]);
+
+  const COMPOSITE_RULE_LABELS = {
+    sddm_login_wallpaper_path: ["fld_wp_sddm", "wp_image"],
+    sddm_login_wallpaper_fit: ["fld_wp_sddm", "wp_fit_label"],
+    desktop_wallpaper_path: ["fld_wp_desktop", "wp_image"],
+    desktop_wallpaper_fit: ["fld_wp_desktop", "wp_fit_label"],
+    lockscreen_wallpaper_path: ["fld_wp_lock", "wp_image"],
+    lockscreen_wallpaper_fit: ["fld_wp_lock", "wp_fit_label"],
   };
+
+  function getRuleHumanLabel(ruleKey) {
+    if (RULE_I18N_MAP[ruleKey]) return t(RULE_I18N_MAP[ruleKey]);
+    if (COMPOSITE_RULE_LABELS[ruleKey]) {
+      const [baseKey, subKey] = COMPOSITE_RULE_LABELS[ruleKey];
+      return `${t(baseKey)} — ${t(subKey)}`;
+    }
+    return "";
+  }
 
   function renderSddmThemeField() {
     return el("div", { class: "toolbar" }, [
@@ -263,11 +299,56 @@
 
   // ---- Wallpaper picker: library select + live preview + drag & drop upload ----
   const WP_THUMBS = new Map();
+  const WP_DIMS = new Map();
   let WP_PICKERS = [];
   const WP_MAX_BYTES = 12 * 1024 * 1024;
+  const WP_PREVIEW_W = 192;
+  const WP_VIRTUAL_SCREEN_W = 1920;
+
+  function loadThumbDims(name, dataUrl) {
+    if (WP_DIMS.has(name)) return Promise.resolve(WP_DIMS.get(name));
+    return new Promise((resolve) => {
+      const probe = new Image();
+      probe.onload = () => {
+        const dims = { w: probe.naturalWidth || 0, h: probe.naturalHeight || 0 };
+        WP_DIMS.set(name, dims);
+        resolve(dims);
+      };
+      probe.onerror = () => resolve({ w: 0, h: 0 });
+      probe.src = dataUrl;
+    });
+  }
+
+  function applyWallpaperPreviewStyle(canvas, dataUrl, fitMode, dims) {
+    const mode = fitMode || "fill";
+    canvas.style.backgroundImage = `url("${dataUrl}")`;
+    canvas.style.backgroundPosition = "center";
+    canvas.style.backgroundRepeat = "no-repeat";
+    if (mode === "fit") {
+      canvas.style.backgroundSize = "contain";
+    } else if (mode === "stretch") {
+      canvas.style.backgroundSize = "100% 100%";
+    } else if (mode === "center") {
+      const nw = dims?.w || 0;
+      const nh = dims?.h || 0;
+      if (nw > 0 && nh > 0) {
+        const scale = WP_PREVIEW_W / WP_VIRTUAL_SCREEN_W;
+        const w = Math.max(16, Math.round(nw * scale));
+        const h = Math.max(12, Math.round(nh * scale));
+        canvas.style.backgroundSize = `${w}px ${h}px`;
+      } else {
+        canvas.style.backgroundSize = "55% auto";
+      }
+    } else {
+      canvas.style.backgroundSize = "cover";
+    }
+  }
 
   async function renderWallpaperPreview(name, box, meta, fitMode = "fill") {
     const clean = String(name || "").trim();
+    const reqId = (Number(box.dataset.reqId || "0") + 1);
+    box.dataset.reqId = String(reqId);
+    box.classList.remove("has-preview");
     box.replaceChildren();
     if (!clean) { box.textContent = t("wp_drop_here"); meta.textContent = ""; return; }
     meta.textContent = clean;
@@ -279,9 +360,13 @@
         WP_THUMBS.set(clean, `data:${res.mime};base64,${res.data_b64}`);
       } catch (_) { box.textContent = t("wp_no_preview"); return; }
     }
-    const img = el("img", { class: "wp-preview-img", src: WP_THUMBS.get(clean), alt: clean });
-    img.style.objectFit = WP_FIT_CSS[fitMode] || "cover";
-    box.replaceChildren(img);
+    const dataUrl = WP_THUMBS.get(clean);
+    const dims = await loadThumbDims(clean, dataUrl);
+    if (box.dataset.reqId !== String(reqId)) return;
+    const canvas = el("div", { class: "wp-preview-canvas", role: "img", "aria-label": clean });
+    applyWallpaperPreviewStyle(canvas, dataUrl, fitMode, dims);
+    box.classList.add("has-preview");
+    box.replaceChildren(canvas);
   }
 
   function uploadWallpaperFile(file) {
@@ -297,6 +382,7 @@
         try {
           const res = await runBackend(["upload_wallpaper"], JSON.stringify({ filename: file.name, data_b64: b64 }));
           WP_THUMBS.set(res.filename, dataUrl);
+          WP_DIMS.delete(res.filename);
           if (STATE && Array.isArray(res.wallpapers)) STATE.wallpapers = res.wallpapers;
           resolve(res);
         } catch (err) { reject(err); }
@@ -754,7 +840,11 @@
     keys.forEach((k) => {
       const v = rules[k];
       const formatted = (typeof v === "object" && v !== null) ? JSON.stringify(v) : String(v);
-      tbody.appendChild(el("tr", {}, [el("td", { text: k }), el("td", { text: formatted })]));
+      const label = getRuleHumanLabel(k);
+      const ruleCellChildren = label
+        ? [el("div", { class: "eff-rule-label", text: label }), el("code", { class: "eff-rule-key", text: k })]
+        : [el("code", { class: "eff-rule-key", text: k })];
+      tbody.appendChild(el("tr", {}, [el("td", {}, ruleCellChildren), el("td", { text: formatted })]));
     });
     out.appendChild(el("table", { class: "eff-rules-table" }, [
       el("thead", {}, [el("tr", {}, [el("th", { text: t("eff_col_rule") }), el("th", { text: t("eff_col_value") })])]),

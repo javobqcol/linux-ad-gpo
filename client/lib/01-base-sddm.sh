@@ -248,6 +248,38 @@ cat > "$ICONS_DIR/power.svg" << 'EOF_IC10'
 </svg>
 EOF_IC10
 
+cat > "$ICONS_DIR/eye-dark.svg" << 'EOF_IC11'
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+  <circle cx="12" cy="12" r="3"/>
+</svg>
+EOF_IC11
+
+cat > "$ICONS_DIR/eye-off-dark.svg" << 'EOF_IC12'
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/>
+  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/>
+  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+  <line x1="1" y1="1" x2="23" y2="23"/>
+</svg>
+EOF_IC12
+
+cat > "$ICONS_DIR/eye-light.svg" << 'EOF_IC13'
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/>
+  <circle cx="12" cy="12" r="3"/>
+</svg>
+EOF_IC13
+
+cat > "$ICONS_DIR/eye-off-light.svg" << 'EOF_IC14'
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#64748b" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/>
+  <path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/>
+  <path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/>
+  <line x1="1" y1="1" x2="23" y2="23"/>
+</svg>
+EOF_IC14
+
 cat > "$THEME_DIR/metadata.desktop" << 'EOF_META'
 [SddmGreeterTheme]
 Name=linux-ad-gpo
@@ -324,8 +356,7 @@ Rectangle {
         fillMode: root.bgFillModeName === "fit" ? Image.PreserveAspectFit
                   : (root.bgFillModeName === "center" ? Image.Pad
                      : (root.bgFillModeName === "stretch" ? Image.Stretch
-                        : (root.bgFillModeName === "tile" ? Image.Tile
-                           : Image.PreserveAspectCrop)))
+                        : Image.PreserveAspectCrop))
         visible: status === Image.Ready
     }
 
@@ -611,16 +642,17 @@ Rectangle {
 
             TextField {
                 id: passInput
+                property bool showPass: false
                 visible: !root.changeMode
                 enabled: !root.busy
                 Layout.fillWidth: true
                 placeholderText: "Password"
                 placeholderTextColor: root.placeholderFg
-                echoMode: TextInput.Password
+                echoMode: showPass ? TextInput.Normal : TextInput.Password
                 color: root.inputFg
                 font.pixelSize: 14
                 leftPadding: 12
-                rightPadding: 12
+                rightPadding: 38
                 topPadding: 10
                 bottomPadding: 10
                 background: Rectangle {
@@ -628,6 +660,34 @@ Rectangle {
                     color: root.inputBg
                     border.color: passInput.activeFocus ? "#3b82f6" : root.inputBorder
                     border.width: passInput.activeFocus ? 1.5 : 1
+                }
+                Item {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28
+                    height: 28
+                    Image {
+                        anchors.centerIn: parent
+                        source: root.isLight
+                                ? (passInput.showPass ? "icons/eye-off-light.svg" : "icons/eye-light.svg")
+                                : (passInput.showPass ? "icons/eye-off-dark.svg" : "icons/eye-dark.svg")
+                        sourceSize.width: 18
+                        sourceSize.height: 18
+                        smooth: true
+                    }
+                    HoverHandler { id: hEyePass }
+                    ToolTip.visible: hEyePass.hovered
+                    ToolTip.delay: 200
+                    ToolTip.text: passInput.showPass ? "Hide password" : "Show password"
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            passInput.showPass = !passInput.showPass;
+                            passInput.forceActiveFocus();
+                        }
+                    }
                 }
                 onAccepted: doLogin()
             }
@@ -678,16 +738,17 @@ Rectangle {
 
             TextField {
                 id: newPassInput
+                property bool showPass: false
                 visible: root.changeMode
                 enabled: !root.busy
                 Layout.fillWidth: true
                 placeholderText: "New password"
                 placeholderTextColor: root.placeholderFg
-                echoMode: TextInput.Password
+                echoMode: showPass ? TextInput.Normal : TextInput.Password
                 color: root.inputFg
                 font.pixelSize: 14
                 leftPadding: 12
-                rightPadding: 12
+                rightPadding: 38
                 topPadding: 10
                 bottomPadding: 10
                 background: Rectangle {
@@ -696,21 +757,50 @@ Rectangle {
                     border.color: newPassInput.activeFocus ? "#3b82f6" : root.inputBorder
                     border.width: newPassInput.activeFocus ? 1.5 : 1
                 }
+                Item {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28
+                    height: 28
+                    Image {
+                        anchors.centerIn: parent
+                        source: root.isLight
+                                ? (newPassInput.showPass ? "icons/eye-off-light.svg" : "icons/eye-light.svg")
+                                : (newPassInput.showPass ? "icons/eye-off-dark.svg" : "icons/eye-dark.svg")
+                        sourceSize.width: 18
+                        sourceSize.height: 18
+                        smooth: true
+                    }
+                    HoverHandler { id: hEyeNewPass }
+                    ToolTip.visible: hEyeNewPass.hovered
+                    ToolTip.delay: 200
+                    ToolTip.text: newPassInput.showPass ? "Hide password" : "Show password"
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            newPassInput.showPass = !newPassInput.showPass;
+                            newPassInput.forceActiveFocus();
+                        }
+                    }
+                }
                 onAccepted: confirmPassInput.forceActiveFocus()
             }
 
             TextField {
                 id: confirmPassInput
+                property bool showPass: false
                 visible: root.changeMode
                 enabled: !root.busy
                 Layout.fillWidth: true
                 placeholderText: "Confirm new password"
                 placeholderTextColor: root.placeholderFg
-                echoMode: TextInput.Password
+                echoMode: showPass ? TextInput.Normal : TextInput.Password
                 color: root.inputFg
                 font.pixelSize: 14
                 leftPadding: 12
-                rightPadding: 12
+                rightPadding: 38
                 topPadding: 10
                 bottomPadding: 10
                 background: Rectangle {
@@ -718,6 +808,34 @@ Rectangle {
                     color: root.inputBg
                     border.color: confirmPassInput.activeFocus ? "#3b82f6" : root.inputBorder
                     border.width: confirmPassInput.activeFocus ? 1.5 : 1
+                }
+                Item {
+                    anchors.right: parent.right
+                    anchors.rightMargin: 6
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28
+                    height: 28
+                    Image {
+                        anchors.centerIn: parent
+                        source: root.isLight
+                                ? (confirmPassInput.showPass ? "icons/eye-off-light.svg" : "icons/eye-light.svg")
+                                : (confirmPassInput.showPass ? "icons/eye-off-dark.svg" : "icons/eye-dark.svg")
+                        sourceSize.width: 18
+                        sourceSize.height: 18
+                        smooth: true
+                    }
+                    HoverHandler { id: hEyeConfirmPass }
+                    ToolTip.visible: hEyeConfirmPass.hovered
+                    ToolTip.delay: 200
+                    ToolTip.text: confirmPassInput.showPass ? "Hide password" : "Show password"
+                    MouseArea {
+                        anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: {
+                            confirmPassInput.showPass = !confirmPassInput.showPass;
+                            confirmPassInput.forceActiveFocus();
+                        }
+                    }
                 }
                 onAccepted: doPasswordChange()
             }
@@ -878,8 +996,11 @@ Rectangle {
         root.statusMsg = "";
         root.statusOk = false;
         newPassInput.text = "";
+        newPassInput.showPass = false;
         confirmPassInput.text = "";
+        confirmPassInput.showPass = false;
         passInput.text = "";
+        passInput.showPass = false;
         userInput.forceActiveFocus();
     }
 
@@ -915,7 +1036,10 @@ Rectangle {
                         var minLen = pol.min_length || 8;
                         root.policyHint = "Minimum " + minLen + " characters" + (pol.complexity === "on" ? " · Complexity required" : "");
                         newPassInput.text = "";
+                        newPassInput.showPass = false;
                         confirmPassInput.text = "";
+                        confirmPassInput.showPass = false;
+                        passInput.showPass = false;
                         root.changeMode = true;
                         newPassInput.forceActiveFocus();
                         return;
@@ -967,8 +1091,11 @@ Rectangle {
                 root.pendingCurrentPass = "";
                 root.policyHint = "";
                 newPassInput.text = "";
+                newPassInput.showPass = false;
                 confirmPassInput.text = "";
+                confirmPassInput.showPass = false;
                 passInput.text = np;
+                passInput.showPass = false;
                 root.statusOk = true;
                 root.statusMsg = "Password updated. Signing in...";
                 sddm.login(loginUser, np, root.currentSessionIndex);
@@ -1009,6 +1136,7 @@ Rectangle {
                 root.statusMsg = "Authentication failed. Please check your credentials.";
             }
             passInput.text = "";
+            passInput.showPass = false;
             passInput.forceActiveFocus();
         }
     }

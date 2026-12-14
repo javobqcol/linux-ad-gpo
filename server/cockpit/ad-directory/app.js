@@ -44,6 +44,12 @@
     document.querySelectorAll("[data-i18n-ph]").forEach((el) => {
       el.placeholder = t(el.dataset.i18nPh);
     });
+    document.querySelectorAll(".pw-toggle").forEach((btn) => {
+      const shown = btn.getAttribute("aria-pressed") === "true";
+      const lbl = t(shown ? "pw_hide" : "pw_show");
+      btn.setAttribute("aria-label", lbl);
+      btn.title = lbl;
+    });
     if ($("lang_select")) $("lang_select").value = LANG_PREF;
     if (STATE) renderAll();
   }
@@ -489,6 +495,155 @@
     return { element: wrap, getValues: () => [...selected] };
   }
 
+  const EYE_SVG_OPEN = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7S1 12 1 12z"/><circle cx="12" cy="12" r="3"/></svg>';
+  const EYE_SVG_OFF = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17.94 17.94A10.94 10.94 0 0 1 12 19c-7 0-11-7-11-7a21.8 21.8 0 0 1 5.06-5.94"/><path d="M9.9 4.24A10.94 10.94 0 0 1 12 5c7 0 11 7 11 7a21.8 21.8 0 0 1-3.17 4.26"/><path d="M14.12 14.12a3 3 0 1 1-4.24-4.24"/><line x1="1" y1="1" x2="23" y2="23"/></svg>';
+
+  function wrapPasswordInput(inp) {
+    const wrap = el("div", { class: "pw-wrap" });
+    const btn = el("button", {
+      type: "button",
+      class: "pw-toggle",
+      tabindex: "-1",
+      "aria-pressed": "false",
+      "aria-label": t("pw_show"),
+      title: t("pw_show"),
+    });
+    btn.innerHTML = EYE_SVG_OPEN;
+    btn.addEventListener("click", () => {
+      const show = inp.type === "password";
+      inp.type = show ? "text" : "password";
+      btn.setAttribute("aria-pressed", show ? "true" : "false");
+      const lbl = t(show ? "pw_hide" : "pw_show");
+      btn.setAttribute("aria-label", lbl);
+      btn.title = lbl;
+      btn.innerHTML = show ? EYE_SVG_OFF : EYE_SVG_OPEN;
+      inp.focus();
+    });
+    if (inp.parentNode) {
+      inp.parentNode.insertBefore(wrap, inp);
+    }
+    wrap.append(inp, btn);
+    return wrap;
+  }
+
+  function createWorkstationPicker(initialWorkstations = []) {
+    const selected = [];
+    const seen = new Set();
+    const validHostRe = /^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$/;
+    (initialWorkstations || []).forEach((w) => {
+      const clean = String(w || "").trim().toUpperCase();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        selected.push(clean);
+      }
+    });
+
+    const wrap = el("div", { class: "group-picker ws-picker" });
+    const chipBox = el("div", { class: "chip-list" });
+    const inp = el("input", { type: "text", placeholder: t("ph_search_workstations"), autocomplete: "off" });
+    const drop = el("div", { class: "picker-dropdown is-hidden" });
+
+    const renderChips = () => {
+      chipBox.innerHTML = "";
+      if (!selected.length) {
+        chipBox.appendChild(el("span", { class: "hint", text: t("ws_none_selected") }));
+        return;
+      }
+      selected.forEach((name, idx) => {
+        chipBox.appendChild(el("span", { class: "chip" }, [
+          name,
+          el("button", {
+            type: "button",
+            text: "×",
+            onclick: () => {
+              selected.splice(idx, 1);
+              seen.delete(name.toLowerCase());
+              renderChips();
+              if (!drop.classList.contains("is-hidden")) renderDropdown();
+            },
+          }),
+        ]));
+      });
+    };
+
+    const availableComputers = () => (STATE?.computers || []).filter((c) => !c.is_dc);
+
+    const addWorkstation = (name) => {
+      const clean = String(name || "").trim().toUpperCase();
+      if (!clean || !validHostRe.test(clean) || seen.has(clean.toLowerCase())) return;
+      seen.add(clean.toLowerCase());
+      selected.push(clean);
+      inp.value = "";
+      renderChips();
+      renderDropdown();
+    };
+
+    let currentMatches = [];
+    const renderDropdown = () => {
+      const rawQ = inp.value.trim();
+      const q = rawQ.toLowerCase();
+      currentMatches = availableComputers()
+        .filter((c) => !seen.has(String(c.name || "").toLowerCase()))
+        .filter((c) => !q
+          || String(c.name || "").toLowerCase().includes(q)
+          || String(c.dns_host || "").toLowerCase().includes(q)
+          || String(c.ou_rel || "").toLowerCase().includes(q))
+        .slice(0, 25);
+      drop.innerHTML = "";
+      currentMatches.forEach((c) => {
+        const sub = c.ou_rel || c.dns_host || "";
+        const row = el("div", { class: "picker-item" }, [
+          el("span", { text: c.name }),
+          sub ? el("span", { class: "picker-item-desc", text: sub }) : null,
+        ]);
+        row.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          addWorkstation(c.name);
+          inp.focus();
+        });
+        drop.appendChild(row);
+      });
+      const exactMatch = currentMatches.some((c) => String(c.name || "").toLowerCase() === q);
+      if (rawQ && validHostRe.test(rawQ) && !exactMatch && !seen.has(q)) {
+        const customName = rawQ.toUpperCase();
+        const customRow = el("div", { class: "picker-item" }, [
+          el("span", { text: t("ws_add_custom", { name: customName }) }),
+        ]);
+        customRow.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          addWorkstation(customName);
+          inp.focus();
+        });
+        drop.appendChild(customRow);
+      } else if (!currentMatches.length) {
+        drop.appendChild(el("div", { class: "picker-empty", text: t("no_matching_workstations") }));
+      }
+      drop.classList.remove("is-hidden");
+    };
+
+    inp.addEventListener("focus", renderDropdown);
+    inp.addEventListener("input", renderDropdown);
+    inp.addEventListener("blur", () => setTimeout(() => drop.classList.add("is-hidden"), 120));
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        if (currentMatches.length) addWorkstation(currentMatches[0].name);
+        else if (inp.value.trim()) addWorkstation(inp.value.trim());
+      } else if (ev.key === "Escape") {
+        drop.classList.add("is-hidden");
+      } else if (ev.key === "Backspace" && !inp.value && selected.length) {
+        const last = selected.pop();
+        seen.delete(last.toLowerCase());
+        renderChips();
+        renderDropdown();
+      }
+    });
+
+    renderChips();
+    wrap.append(chipBox, inp, drop);
+    return { element: wrap, getValues: () => [...selected] };
+  }
+
   function openUserModal(user = null) {
     const isEdit = Boolean(user);
     const wrap = el("div", { class: "modal-body" });
@@ -497,11 +652,12 @@
     const inGiven = el("input", { type: "text", value: user?.given_name || "" });
     const inSur = el("input", { type: "text", value: user?.surname || "" });
     const inPw = el("input", { type: "password", placeholder: t("fld_password_auto_ph") });
+    const pwWrap = wrapPasswordInput(inPw);
     const selOu = el("select");
     populateSelect(selOu, ouOptions(false), "CN=Users", false);
     if (user?.ou_rel) selOu.value = user.ou_rel;
     const grpPicker = createGroupPicker(user?.groups || []);
-    const inWs = el("input", { type: "text", value: (user?.workstations || []).join(", "), placeholder: "WKST-01, WKST-02" });
+    const wsPicker = createWorkstationPicker(user?.workstations || []);
     const inMail = el("input", { type: "text", value: user?.mail || "" });
 
     const rfc = STATE?.rfc2307 || { next_uid: 10000, domain_users_gid: 10000 };
@@ -537,10 +693,10 @@
       el("label", {}, [t("fld_username"), inUser]),
       el("label", {}, [t("fld_first_name"), inGiven]),
       el("label", {}, [t("fld_last_name"), inSur]),
-      ...(isEdit ? [] : [el("label", {}, [t("fld_password_auto"), inPw])]),
+      ...(isEdit ? [] : [el("label", {}, [t("fld_password_auto"), pwWrap])]),
       el("label", {}, [t("col_ou"), selOu]),
       el("label", {}, [t("fld_groups_picker"), grpPicker.element]),
-      el("label", {}, [t("fld_allowed_ws"), inWs]),
+      el("label", {}, [t("fld_allowed_ws"), wsPicker.element]),
       el("label", {}, [t("fld_email"), inMail]),
       unixDetails,
     );
@@ -556,7 +712,7 @@
             surname: inSur.value.trim(),
             ou_rel: selOu.value,
             groups: grpPicker.getValues(),
-            workstations: inWs.value.trim(),
+            workstations: wsPicker.getValues(),
             mail: inMail.value.trim(),
             uid_number: inUid.value.trim(),
             gid_number: inGid.value.trim(),
@@ -582,9 +738,10 @@
   function openResetPwModal(username) {
     const wrap = el("div", { class: "modal-body" });
     const inPw = el("input", { type: "password", placeholder: t("fld_password_auto_ph") });
+    const pwWrap = wrapPasswordInput(inPw);
     const chkMust = el("input", { type: "checkbox" });
     wrap.append(
-      el("label", {}, [t("fld_new_password_auto"), inPw]),
+      el("label", {}, [t("fld_new_password_auto"), pwWrap]),
       el("label", { class: "chk-inline" }, [chkMust, t("bulk_must_change")]),
       el("p", { class: "hint", text: t("hint_must_change_sddm") }),
     );
@@ -764,12 +921,29 @@
       ]);
       return;
     }
-    const payload = { op, usernames };
     if (op === "set_workstations") {
-      const ws = window.prompt(t("prompt_workstations"));
-      if (ws === null) return;
-      payload.workstations = ws;
-    } else if (op === "delete" && !window.confirm(t("confirm_delete_batch", { n: usernames.length }))) {
+      const wrap = el("div", { class: "modal-body" });
+      const wsPicker = createWorkstationPicker([]);
+      wrap.append(el("label", {}, [t("fld_allowed_ws"), wsPicker.element]));
+      openModal(`${t("batch_workstations")} (${usernames.length})`, wrap, [
+        { label: t("btn_cancel"), onClick: closeModal },
+        {
+          label: t("btn_save"), cls: "primary",
+          onClick: async () => {
+            try {
+              const res = await callBackend("batch-action", { op, usernames, workstations: wsPicker.getValues() });
+              closeModal();
+              showToast(res.message);
+              SELECTED_USERS.clear();
+              await refreshState();
+            } catch (err) { showToast(err.message, true); }
+          },
+        },
+      ]);
+      return;
+    }
+    const payload = { op, usernames };
+    if (op === "delete" && !window.confirm(t("confirm_delete_batch", { n: usernames.length }))) {
       return;
     }
     try {
@@ -818,6 +992,7 @@
   }
 
   function bindEvents() {
+    if ($("bulk_common_pw")) wrapPasswordInput($("bulk_common_pw"));
     $("lang_select").addEventListener("change", (ev) => loadLang(ev.target.value));
     $("btn_refresh").addEventListener("click", refreshState);
     $("btn_retry_admin").addEventListener("click", refreshState);

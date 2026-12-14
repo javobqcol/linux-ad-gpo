@@ -66,6 +66,15 @@ input[type="text"], input[type="search"], input[type="password"], input[type="nu
   background: #0d1218; color: var(--text); border: 1px solid var(--border);
   border-radius: 6px; padding: 7px 10px; font-size: 13px;
 }
+.pw-wrap { position: relative; display: flex; align-items: center; width: 100%; }
+.pw-wrap input { width: 100%; padding-right: 34px; }
+.pw-toggle {
+  position: absolute; right: 4px; top: 50%; transform: translateY(-50%);
+  width: 26px; height: 26px; padding: 0; border: none; border-radius: 4px;
+  background: transparent; color: var(--muted); cursor: pointer;
+  display: inline-flex; align-items: center; justify-content: center;
+}
+.pw-toggle:hover { color: var(--text); background: rgba(255,255,255,.06); }
 textarea { width: 100%; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
 .btn {
   background: #212c38; color: var(--text); border: 1px solid var(--border);

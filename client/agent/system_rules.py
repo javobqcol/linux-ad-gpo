@@ -175,20 +175,21 @@ def download_cached_wallpaper(config: AgentConfig, client: CoreApiClient, rel_na
 
 
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
-WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch", "tile"})
-# Official Qt6 QQuickImage::FillMode integers used by KDE Plasma 6 org.kde.image
-# (verified against /usr/share/plasma/wallpapers/org.kde.image/contents/config/main.xml).
+WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch"})
+# Neutral dark background fill behind Fit/Center wallpapers (matches SDDM dark theme, avoids Plasma's #ffffff default).
+DEFAULT_WALLPAPER_BG_COLOR: str = "#0f172a"
+# Official Qt6 QQuickImage::FillMode integers supported by KDE Plasma 6.6+ org.kde.image
+# (verified against /usr/share/plasma/wallpapers/org.kde.image/contents/ui/config.qml).
 PLASMA_FILL_MODE_MAP: dict[str, int] = {
     "stretch": 0,  # Image.Stretch
     "fit": 1,      # Image.PreserveAspectFit
     "fill": 2,     # Image.PreserveAspectCrop (Plasma default)
-    "tile": 3,     # Image.Tile
     "center": 6,   # Image.Pad
 }
 
 
 def normalize_wallpaper_fit(fit_mode: Any) -> str:
-    """Return canonical fit mode ('fill'|'fit'|'center'|'stretch'|'tile'), or '' if unset/invalid."""
+    """Return canonical fit mode ('fill'|'fit'|'center'|'stretch'), or '' if unset/invalid."""
     norm = str(fit_mode or "").strip().lower()
     return norm if norm in WALLPAPER_FIT_MODES else ""
 
@@ -438,7 +439,7 @@ def snapshot_appletsrc_wallpapers(appletsrc_path: str | Path) -> dict[str, dict[
         return {}
 
     snap: dict[str, dict[str, str | None]] = {
-        cid: {"wallpaper_plugin": None, "image": None, "fill_mode": None} for cid in desktop_ids
+        cid: {"wallpaper_plugin": None, "image": None, "fill_mode": None, "color": None} for cid in desktop_ids
     }
     cont_sec_map = {f"[Containments][{cid}]": cid for cid in desktop_ids}
     wp_sec_map = {f"[Containments][{cid}][Wallpaper][org.kde.image][General]": cid for cid in desktop_ids}
@@ -459,6 +460,8 @@ def snapshot_appletsrc_wallpapers(appletsrc_path: str | Path) -> dict[str, dict[
             snap[wp_sec_map[cur_sec]]["image"] = None if "gpo-desktop-" in val else val
         elif cur_sec in wp_sec_map and s.startswith("FillMode="):
             snap[wp_sec_map[cur_sec]]["fill_mode"] = s.split("=", 1)[1].strip()
+        elif cur_sec in wp_sec_map and s.startswith("Color="):
+            snap[wp_sec_map[cur_sec]]["color"] = s.split("=", 1)[1].strip()
     return snap
 
 
@@ -483,14 +486,16 @@ def update_appletsrc_wallpaper(
     gid: int,
     *,
     fill_mode: int | None = None,
+    bg_color: str | None = None,
     restore_map: dict[str, dict[str, str | None]] | None = None,
 ) -> bool:
     """Set or restore desktop containment wallpapers directly in plasma-org.kde.plasma.desktop-appletsrc.
 
     When ``wp_uri`` is a non-empty string, sets ``org.kde.image`` + ``Image=<wp_uri>`` (and
-    optional ``FillMode=<int>``) on all desktop containments (works even when Kiosk locks reject
-    D-Bus evaluateScript, R-16). When ``wp_uri`` is None, restores each containment from
-    ``restore_map`` (removing ``Image=`` and ``FillMode=`` so Plasma reverts to defaults, R-04).
+    optional ``FillMode=<int>`` / ``Color=<hex>``) on all desktop containments (works even when
+    Kiosk locks reject D-Bus evaluateScript, R-16). When ``wp_uri`` is None, restores each
+    containment from ``restore_map`` (removing ``Image=``, ``FillMode=``, and ``Color=`` so
+    Plasma reverts to defaults, R-04).
     Returns True if the file was modified.
     """
     p = Path(appletsrc_path)
@@ -519,6 +524,13 @@ def update_appletsrc_wallpaper(
         val = info.get("fill_mode")
         return str(val) if val is not None and str(val) != "" else None
 
+    def _target_color(cid: str) -> str | None:
+        if wp_uri:
+            return str(bg_color) if bg_color else None
+        info = (restore_map or {}).get(cid) or {}
+        val = info.get("color")
+        return str(val) if val else None
+
     def _target_plugin(cid: str) -> str | None:
         if wp_uri:
             return "org.kde.image"
@@ -529,6 +541,7 @@ def update_appletsrc_wallpaper(
     seen_wp_sec: set[str] = set()
     seen_wp_img: set[str] = set()
     seen_wp_fill: set[str] = set()
+    seen_wp_color: set[str] = set()
     seen_cont_plug: set[str] = set()
     out: list[str] = []
     cur_sec = ""
@@ -545,6 +558,11 @@ def update_appletsrc_wallpaper(
                 if tgt_fill is not None:
                     out.append(f"FillMode={tgt_fill}")
                 seen_wp_fill.add(sec)
+            if sec not in seen_wp_color:
+                tgt_col = _target_color(wp_sec_map[sec])
+                if tgt_col:
+                    out.append(f"Color={tgt_col}")
+                seen_wp_color.add(sec)
         if sec in cont_sec_map and sec not in seen_cont_plug:
             tgt_plug = _target_plugin(cont_sec_map[sec])
             if tgt_plug:
@@ -575,6 +593,13 @@ def update_appletsrc_wallpaper(
             seen_wp_fill.add(cur_sec)
             continue
 
+        if cur_sec in wp_sec_map and s.startswith("Color="):
+            tgt_col = _target_color(wp_sec_map[cur_sec])
+            if tgt_col:
+                out.append(f"Color={tgt_col}")
+            seen_wp_color.add(cur_sec)
+            continue
+
         if cur_sec in cont_sec_map and "=" in s:
             key_raw = s.split("=", 1)[0].strip()
             if key_raw.lower() == "wallpaperplugin":
@@ -594,13 +619,16 @@ def update_appletsrc_wallpaper(
         if sec_hdr not in seen_wp_sec:
             tgt_img = _target_image(cid)
             tgt_fill = _target_fill(cid)
-            if tgt_img or tgt_fill is not None:
+            tgt_col = _target_color(cid)
+            if tgt_img or tgt_fill is not None or tgt_col:
                 out.append("")
                 out.append(sec_hdr)
                 if tgt_img:
                     out.append(f"Image={tgt_img}")
                 if tgt_fill is not None:
                     out.append(f"FillMode={tgt_fill}")
+                if tgt_col:
+                    out.append(f"Color={tgt_col}")
 
     new_text = "\n".join(out) + "\n"
     if new_text == orig_text:
@@ -649,7 +677,7 @@ def apply_plasma_wallpaper(
     fit_norm = normalize_wallpaper_fit(fit_mode) or "fill"
     fill_int = resolve_plasma_fill_mode(fit_norm)
     sig_file = Path(config.run_dir) / f"wp_applied_{uid}"
-    cur_sig = f"set:{wp_path}:{wp_hash}:{fit_norm}"
+    cur_sig = f"set:{wp_path}:{wp_hash}:{fit_norm}:{DEFAULT_WALLPAPER_BG_COLOR}"
     if sig_file.is_file() and sig_file.read_text(encoding="utf-8").strip() == cur_sig:
         return False
     bus_path = f"/run/user/{uid}/bus"
@@ -686,7 +714,8 @@ def apply_plasma_wallpaper(
             ' var d = ds[i]; d.wallpaperPlugin = "org.kde.image";'
             ' d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];'
             f' d.writeConfig("Image", "{wp_uri}");'
-            f' d.writeConfig("FillMode", {fill_int}); }}'
+            f' d.writeConfig("FillMode", {fill_int});'
+            f' d.writeConfig("Color", "{DEFAULT_WALLPAPER_BG_COLOR}"); }}'
         )
         res2 = subprocess.run(
             [*base_cmd, "busctl", "--user", "call", "org.kde.plasmashell", "/PlasmaShell", "org.kde.PlasmaShell", "evaluateScript", "s", js],
@@ -703,7 +732,7 @@ def apply_plasma_wallpaper(
             [*base_cmd, "systemctl", "--user", "stop", "plasma-plasmashell.service"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,
         )
-        update_appletsrc_wallpaper(appletsrc, wp_uri, uid, gid, fill_mode=fill_int)
+        update_appletsrc_wallpaper(appletsrc, wp_uri, uid, gid, fill_mode=fill_int, bg_color=DEFAULT_WALLPAPER_BG_COLOR)
         subprocess.run(
             [*base_cmd, "systemctl", "--user", "start", "plasma-plasmashell.service"],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10, check=False,

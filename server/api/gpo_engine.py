@@ -26,7 +26,8 @@ FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
 
 # Portable wallpaper image scaling / fit modes (R-10: login screen, desktop, lockscreen).
-WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch", "tile"})
+# Restricted to the 4 modes officially supported by KDE Plasma 6.6+ org.kde.image, SDDM, and GDM.
+WALLPAPER_FIT_MODES: frozenset[str] = frozenset({"fill", "fit", "center", "stretch"})
 WALLPAPER_FIT_RULES: frozenset[str] = frozenset({
     "sddm_login_wallpaper_fit",
     "desktop_wallpaper_fit",

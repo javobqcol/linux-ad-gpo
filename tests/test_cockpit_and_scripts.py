@@ -234,7 +234,7 @@ class TestCockpitAndScripts(unittest.TestCase):
 
         sddm_sh = (REPO_ROOT / "client" / "lib" / "01-base-sddm.sh").read_text(encoding="utf-8")
         self.assertIn("config.backgroundFillMode", sddm_sh)
-        for qml_mode in ("Image.PreserveAspectCrop", "Image.PreserveAspectFit", "Image.Pad", "Image.Stretch", "Image.Tile"):
+        for qml_mode in ("Image.PreserveAspectCrop", "Image.PreserveAspectFit", "Image.Pad", "Image.Stretch"):
             self.assertIn(qml_mode, sddm_sh)
 
     def test_ad_directory_r13_rfc2307_helpers_and_provisioning(self) -> None:
@@ -264,6 +264,25 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn("--use-rfc2307", samba_sh)
         self.assertIn("idmap_ldb:use rfc2307 = yes", samba_sh)
         self.assertIn("gidNumber: 10000", samba_sh)
+
+    def test_small_ui_polish_batch_contracts(self) -> None:
+        """Small UI Polish (5/5): Effective Result labels, password eye toggles, workstation picker, preview scaling."""
+        gpo_js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function getRuleHumanLabel(", gpo_js)
+        self.assertIn("eff-rule-label", gpo_js)
+        self.assertIn("function applyWallpaperPreviewStyle(", gpo_js)
+        self.assertIn("WP_VIRTUAL_SCREEN_W", gpo_js)
+
+        ad_js = (REPO_ROOT / "server" / "cockpit" / "ad-directory" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("function wrapPasswordInput(", ad_js)
+        self.assertIn("function createWorkstationPicker(", ad_js)
+        self.assertIn("wsPicker.getValues()", ad_js)
+        self.assertNotIn('window.prompt(t("prompt_workstations"))', ad_js)
+
+        sddm_sh = (REPO_ROOT / "client" / "lib" / "01-base-sddm.sh").read_text(encoding="utf-8")
+        for svg in ("eye-dark.svg", "eye-off-dark.svg", "eye-light.svg", "eye-off-light.svg"):
+            self.assertIn(svg, sddm_sh)
+        self.assertGreaterEqual(sddm_sh.count("property bool showPass: false"), 3)
 
 
 if __name__ == "__main__":

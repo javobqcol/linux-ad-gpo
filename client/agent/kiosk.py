@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import AgentConfig
-from .system_rules import resolve_plasma_fill_mode
+from .system_rules import DEFAULT_WALLPAPER_BG_COLOR, resolve_plasma_fill_mode
 
 ACTION_MAP: dict[str, list[str]] = {
     "kiosk_unlocked_desktop": ["plasma/plasmashell/unlockedDesktop[$i]=false"],
@@ -342,6 +342,7 @@ def sync_kde_kiosk_and_guards(
             "[Greeter][Wallpaper][org.kde.image][General]\n"
             f"Image[$i]=file://{lockscreen_wallpaper_path}\n"
             f"FillMode[$i]={lock_fill_int}\n"
+            f"Color[$i]={DEFAULT_WALLPAPER_BG_COLOR}\n"
         )
 
     want_lock: str | None = "\n".join(lock_sections) if lock_sections else None
