@@ -15,10 +15,6 @@ _Last updated: 2026-12-14_
 - **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
 - **Open UI details (before coding):** step-by-step vs single page; which risky options stay hidden behind "advanced".
 
-### R-15 · Policies appearing to require a full reboot instead of logout/live apply
-- **Observed:** Some policies appear to only take effect after a full machine reboot instead of live (≤30 s) or at most a user logout/login.
-- **Expected behavior:** Audit every GPO rule so none require a full reboot (only future boot-level rules like GRUB should). Document clearly per rule: *live (≤30 s)* vs *next logout/login*.
-
 ### R-17 · GPO verification matrix & semi-automated test harness
 - **Need:** Systematically verify every GPO rule one by one with clear expected behavior ("what to enable → what to expect").
 - **Direction:** Build a lightweight verification script/checklist that auto-checks all deterministic client state (XDG layers, guards, browser JSON, Polkit, SDDM `theme.conf.user`, shares) so manual testing only covers pure visual checks (wallpaper, SDDM, hidden icons, silent KRunner).
@@ -31,11 +27,19 @@ _Last updated: 2026-12-14_
 - **Need:** A Cockpit plugin to onboard/deploy workstations over SSH, detect whether `linux-ad-gpo` is already installed and which `agent_version` it runs (cross-checking `/api/v1/inventory` and live SSH), and trigger `upgrade` when outdated.
 - **Architectural guardrails (before coding):** Thin UI wrapper over existing `client/deploy.sh` (zero duplicated install logic) + never persist SSH/AD passwords on disk (ephemeral stdin/env or dedicated DC deploy SSH key only).
 
+### R-23 · Flatpak App Discovery & Search UX (`plasma-gpo`, design pending)
+- **Pain point:** Typing reverse-DNS Flatpak IDs manually (`org.gimp.GIMP`, `org.libreoffice.LibreOffice`) is unfriendly — admins know app names ("GIMP", "LibreOffice", "VLC"), not reverse-DNS IDs.
+- **Candidate approaches (standard, neutral, zero bloat):**
+  1. **Search-as-you-type via Flathub API v2** (proxied through `plasma-gpo/backend.py` so the admin browser needs no direct internet) returning app name, summary, and exact App ID on click.
+  2. **Cached AppStream catalog (`appstream.xml.gz`)** synced from the configured `flatpak_remote_url` (works 100% offline / with local Flatpak mirrors too).
+  3. **Neutral category quick-picks + manual ID fallback** (e.g. Office, Graphics, Media, Dev) while keeping raw App ID input available for custom/private remotes.
+
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
 
+- **R-15 · Zero-reboot live apply & revert audit (`95435b2`, 2026-12-14):** Audited every GPO rule and fixed the 4 rules that previously required reboot/logout or failed to revert cleanly: `disable_tty` now masks/stops `autovt@.service` + `getty@tty2..6.service` live (and unmasks on `False`), `disable_sleep` restarts `plasma-powerdevil.service` and reverts managed `powerdevilrc`, `kwin_low_effects` reverts managed `/etc/xdg/kwinrc` and triggers live D-Bus `org.kde.KWin /KWin reconfigure`, and `disable_baloo` uses official `balooctl6 disable`/`enable` + clean revert. Documented full per-rule timing (*live ≤30 s* vs *next logout/login*) in [GPO-APPLY-MATRIX.md](GPO-APPLY-MATRIX.md).
 - **R-11 · Network shares rethink, pure AD DC `smb.conf`, SMB3 SSO fix & Kerberized NFSv4 (`0bf8a09`, verified live 2026-12-14):** Removed dead/hardcoded `[wallpapers]`, `[shared]`, and `[software]` stanzas from `/etc/samba/smb.conf` (keeping wallpapers served over HTTPS `:8760` from `/srv/samba/wallpapers`), added `include = /etc/samba/shares.conf` + modular `server/api/shares_store.py` & `linux-ad-gpo-share` (`share-ctl.sh`) applying both POSIX default ACLs and inheritable `OICI` NTACLs with live `smbcontrol all reload-config`; removed hardcoded quick-add share buttons from `plasma-gpo` and added NFSv4 `sec=krb5|krb5i|krb5p|sys` selector; fixed `client/agent/shares.py` to discover real user `KRB5CCNAME` (`FILE:`/`KCM:`/`KEYRING:`), refuse silent machine-keytab downgrade on `rw` SMB shares, and mount Kerberized NFSv4 (`-t nfs4`). Intentionally skipped DC-side `nfs-kernel-server` and client `usershares` GPO (unused on client workstations without `smbd`).
 - **Small UI Polish batch #1 (`955ba73`, verified live 2026-12-14):** Dispatched all 5 items — localized i18n rule names alongside raw keys in *Effective Result* (`plasma-gpo`), password visibility eye toggle on SDDM login/password-change inputs and Cockpit `ad-directory` password fields, AD computer search/chips picker for *Allowed Workstations* (modal + batch action, replacing `window.prompt`), proportional `Center` wallpaper thumbnail preview in `plasma-gpo`, and dark neutral `#0f172a` wallpaper background fill (`Color` / `Color[$i]`) in Plasma desktop & lockscreen with zero-tattooing revert. Also dropped `tile` from portable fit modes (`fill`/`fit`/`center`/`stretch`) because upstream KDE Plasma 6.6 removed `Image.Tile` from `org.kde.image` (`TransientImage`).
 
