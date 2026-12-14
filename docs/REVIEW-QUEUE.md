@@ -7,14 +7,6 @@ _Last updated: 2026-12-14_
 
 ## Open
 
-### R-08 · Optional GPO Wizard Cockpit plugin (`gpo-wizard`) — **agreed (design locked)**
-- **Architecture (2026-12-09):** Packaged as an **optional, self-contained Cockpit plugin** (`server/cockpit/gpo-wizard/`) inside `linux-ad-gpo` — zero extra daemon, port, or repo/schema drift. Power users can skip/remove it cleanly without affecting `plasma-gpo`; non-specialist admins enable it for guided creation of 100% standard GPOs and links via `:8760` `/api/v1/*`.
-- **Audience:** the person "in charge of IT" in a small organization (school, office, NGO), not necessarily a specialist. Neutral language in core; `plasma-gpo` remains the pro/advanced editor.
-- **Flow:** 1. Who (computers / people → auto scope) · 2. Which (AD tree filtered by scope + count) · 3. Plain-language statements, each with: Yes / Block / Don't care · 4. Human-readable summary + conflict warnings · 5. Name → **create + link in one step**.
-- **Extension-injectable presets:** Optional neutral presets in core ("Shared computer", "Office computer", "Unrestricted"). Extensions (e.g. `labwatch`, library, kiosk) can inject domain-specific presets into `gpo-wizard` via an optional `wizard_presets` entry in their `/etc/linux-ad-gpo/extensions.d/<ext>.json` manifest (EN/ES labels, scope, standard core rule keys, optional suggested OU).
-- **Not for end users / teachers:** teachers use the `labwatch` portal (live classroom actions), never GPOs.
-- **Open UI details (before coding):** step-by-step vs single page; which risky options stay hidden behind "advanced".
-
 ### R-22 · Cockpit Client Deployer & Version Manager plugin (`client-deploy`, design pending)
 - **Need:** A Cockpit plugin to onboard/deploy workstations over SSH, detect whether `linux-ad-gpo` is already installed and which `agent_version` it runs (cross-checking `/api/v1/inventory` and live SSH), and trigger `upgrade` when outdated.
 - **Architectural guardrails (before coding):** Thin UI wrapper over existing `client/deploy.sh` (zero duplicated install logic) + never persist SSH/AD passwords on disk (ephemeral stdin/env or dedicated DC deploy SSH key only).
@@ -24,6 +16,7 @@ _(empty — 0/5)_
 
 ## Resolved
 
+- **R-08 · Optional GPO Wizard Cockpit plugin (`c0245e5`, verified live 2026-12-14):** Added optional self-contained 5-step EN/ES Cockpit plugin [server/cockpit/gpo-wizard/](../server/cockpit/gpo-wizard/) (`INSTALL_GPO_WIZARD=0` skips cleanly), reusing `plasma-gpo/backend.py` SYSVOL/LDB primitives with zero extra daemon/port, 4 neutral core presets + Contract v1 extension-injectable `wizard_presets` from `/etc/linux-ad-gpo/extensions.d/*.json`, plain-language Allow/Block/Don't-care statements with risky controls tucked under *Advanced*, live conflict checks, and one-step create + link. Verified live on `dc01.ad.qlman.internal`.
 - **R-21 · Client standards & fragile-hack audit (`235c470`, 2026-12-14):** Audited all pre-rule client modules (`kiosk.py`, `system_rules.py`, `browsers.py`, `shares.py`, `00-ad-join.sh`, `01-base-sddm.sh`, `02-gpo-agent.sh`): deleted dead legacy `apply_lockscreen_wallpaper()` tattooer, updated `kbuildsycoca6` in `kiosk.py` (`resolve_xdg_layer_dirs()`) to respect Contract v1 `xdg-layers.d/*.conf` extension priority, added `gdm-password` to the PAM session hook loop, and documented all verified official contracts & justified pragmatic trade-offs in [R21-HACK-AUDIT.md](R21-HACK-AUDIT.md).
 - **R-17 · Semi-automated client GPO verification harness (`46835b4`, 2026-12-14):** Added [tools/verify-gpo.py](../tools/verify-gpo.py) (`--user`, `--gpo-json`, `--json`) to auto-verify deterministic workstation state (TTY/sleep/faillock/Baloo/KWin/poweroff, SDDM `theme.conf.user`, Flatpak queue, Chrome/Firefox managed JSON, XDG `kdeglobals`/KCM/silent KRunner, `*.core` guards, Polkit USB state, lockscreen/desktop wallpapers, logon scripts, SMB3/NFSv4 mounts) and output only the minimal manual visual checklist.
 - **R-23 · Flatpak app search & live progress in `plasma-gpo` (`6548ac5`, `b6f8ab6`, verified live 2026-12-14):** Added search-as-you-type Flathub API v2 proxy (`search_flatpak` in `plasma-gpo/backend.py`) with verified badges, popular-app empty-query picker, automatic 20-app neutral offline catalog fallback, auto-enable of `flatpak_enabled` on selection, live `"running"` progress reporting in `flatpak_worker.py`, and Fleet Inventory status badges (`Flatpak: applying…` / `Flatpak OK` / `Flatpak error`). Verified live on `dc01.ad.qlman.internal` (`gimp` → `org.gimp.GIMP`, `V2-ARCH` showing `org.videolan.VLC`).
