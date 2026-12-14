@@ -59,5 +59,6 @@
   "msg_deploy_fail": "Error en el despliegue",
   "msg_key_ready": "Llave SSH de despliegue del DC lista.",
   "msg_all_up_to_date": "Todas las estaciones del inventario ya están actualizadas.",
-  "msg_queued_outdated": "Se encolaron {n} estaciones desactualizadas para actualizar el agente."
+  "msg_queued_outdated": "Se encolaron {n} estaciones desactualizadas para actualizar el agente.",
+  "msg_enter_ssh_creds": "Seleccionado {host} — escribe abajo el usuario local SSH y contraseña (o instala la llave SSH del DC) y pulsa Sondear."
 }

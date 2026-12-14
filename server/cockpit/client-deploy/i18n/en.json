@@ -59,5 +59,6 @@
   "msg_deploy_fail": "Deployment failed",
   "msg_key_ready": "DC SSH deploy key is ready.",
   "msg_all_up_to_date": "All inventoried workstations are already up to date.",
-  "msg_queued_outdated": "Queued {n} outdated workstation(s) for agent update."
+  "msg_queued_outdated": "Queued {n} outdated workstation(s) for agent update.",
+  "msg_enter_ssh_creds": "Selected {host} — enter the local SSH user & password below (or install the DC SSH key), then click Probe."
 }

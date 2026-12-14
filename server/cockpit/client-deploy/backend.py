@@ -213,11 +213,18 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         raise ValueError("Invalid SSH username.")
     ssh_pass = str(payload.get("ssh_pass") or "")
 
+    if not ssh_pass and not DC_SSH_KEY.is_file():
+        return {
+            "ok": False,
+            "error": f"No DC SSH key is configured and no SSH password was provided for '{ssh_user}@{target}'. Enter the local admin SSH username & ephemeral password, or generate/install the DC SSH key first.",
+        }
+
     ssh_cmd = [
         "ssh",
         "-o", "ConnectTimeout=6",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "NumberOfPasswordPrompts=1",
+        "-o", "PreferredAuthentications=publickey,password,keyboard-interactive",
     ]
     if DC_SSH_KEY.is_file():
         ssh_cmd += ["-i", str(DC_SSH_KEY)]
@@ -250,7 +257,9 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
     res = subprocess.run(run_cmd, env=env, capture_output=True, text=True, timeout=15, check=False)
     if res.returncode != 0:
         err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
-        return {"ok": False, "error": err[:300]}
+        if "permission denied" in err.lower():
+            err = f"{err} — Check local SSH username ('{ssh_user}') and ephemeral password, or install the DC SSH key on {target} first."
+        return {"ok": False, "error": err[:380]}
 
     try:
         info = json.loads(res.stdout.strip().splitlines()[-1])

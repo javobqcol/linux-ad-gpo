@@ -161,7 +161,15 @@
         }),
         el("button", {
           class: "btn sm", type: "button", text: t("btn_probe_short"),
-          onclick: () => { $("in_hosts").value = targetAddr; runProbe(); },
+          onclick: () => {
+            $("in_hosts").value = targetAddr;
+            if (!$("in_ssh_pass").value && !STATE?.dc_ssh_key_ready) {
+              $("in_ssh_user").focus();
+              showToast(t("msg_enter_ssh_creds", { host: targetAddr }));
+              return;
+            }
+            runProbe();
+          },
         }),
       ]);
 
