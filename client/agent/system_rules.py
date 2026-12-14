@@ -16,6 +16,15 @@ from .api_client import CoreApiClient
 from .config import AgentConfig
 
 SLEEP_TARGETS = ("sleep.target", "suspend.target", "hibernate.target", "hybrid-sleep.target")
+TTY_UNITS = (
+    "autovt@.service",
+    "getty@tty2.service",
+    "getty@tty3.service",
+    "getty@tty4.service",
+    "getty@tty5.service",
+    "getty@tty6.service",
+)
+GPO_MANAGED_MARKER = "# Managed by linux-ad-gpo"
 ALLOWED_WP_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 DESKTOP_CONTAINMENT_PLUGINS = frozenset({
     "org.kde.plasma.folder",
@@ -29,14 +38,27 @@ KIOSK_DESKTOP_LOCK_RULES = (
 )
 
 
-def apply_system_rules(rules: dict[str, Any]) -> str | None:
-    """Apply machine-wide system/power rules; returns powerdevilrc text if disable_sleep=True."""
+def _write_file_if_changed(path: Path, text: str) -> bool:
+    if path.is_file() and path.read_text(encoding="utf-8", errors="ignore") == text:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return True
+
+
+def apply_system_rules(rules: dict[str, Any], *, etc_dir: str | Path = "/etc") -> dict[str, Any]:
+    """Apply machine-wide system/power rules live (zero reboot required, R-15).
+
+    Returns a summary dict consumed by ``apply_user_system_rules_live()`` to reload
+    active user services (PowerDevil, KWin, Baloo) when settings change.
+    """
+    etc = Path(etc_dir)
+
     # 1. PAM faillock
     if "disable_faillock" in rules and rules.get("disable_faillock") is not None:
-        os.makedirs("/etc/security", exist_ok=True)
         if bool(rules.get("disable_faillock")):
-            Path("/etc/security/faillock.conf").write_text("deny = 0\nfail_interval = 900\nunlock_time = 0\n", encoding="utf-8")
-            subprocess.run(["faillock", "--reset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if _write_file_if_changed(etc / "security" / "faillock.conf", "deny = 0\nfail_interval = 900\nunlock_time = 0\n"):
+                subprocess.run(["faillock", "--reset"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         else:
             try:
                 deny_n = max(1, min(50, int(rules.get("faillock_deny") or 5)))
@@ -46,57 +68,61 @@ def apply_system_rules(rules: dict[str, Any]) -> str | None:
                 unlock_s = max(0, min(86400, int(rules.get("faillock_unlock_time") if rules.get("faillock_unlock_time") is not None else 60)))
             except (TypeError, ValueError):
                 unlock_s = 60
-            Path("/etc/security/faillock.conf").write_text(f"deny = {deny_n}\nfail_interval = 900\nunlock_time = {unlock_s}\n", encoding="utf-8")
+            _write_file_if_changed(etc / "security" / "faillock.conf", f"deny = {deny_n}\nfail_interval = 900\nunlock_time = {unlock_s}\n")
 
     # 2. Power / anti-sleep
     powerdevil_content: str | None = None
+    disable_sleep_state: bool | None = None
     if "disable_sleep" in rules and rules.get("disable_sleep") is not None:
-        if bool(rules.get("disable_sleep")):
+        disable_sleep_state = bool(rules.get("disable_sleep"))
+        sleep_conf = etc / "systemd" / "sleep.conf.d" / "99-linux-ad-gpo-no-sleep.conf"
+        logind_pwr = etc / "systemd" / "logind.conf.d" / "98-linux-ad-gpo-power.conf"
+        xdg_pd = etc / "xdg" / "powerdevilrc"
+        if disable_sleep_state:
             try:
                 screen_min = max(0, min(480, int(rules.get("screen_off_minutes") if rules.get("screen_off_minutes") is not None else 15)))
             except (TypeError, ValueError):
                 screen_min = 15
 
-            Path("/etc/systemd/sleep.conf.d").mkdir(parents=True, exist_ok=True)
-            Path("/etc/systemd/sleep.conf.d/99-linux-ad-gpo-no-sleep.conf").write_text(
+            c1 = _write_file_if_changed(
+                sleep_conf,
                 "[Sleep]\nAllowSuspend=no\nAllowHibernation=no\nAllowHybridSleep=no\nAllowSuspendThenHibernate=no\n",
-                encoding="utf-8",
             )
-            Path("/etc/systemd/logind.conf.d").mkdir(parents=True, exist_ok=True)
-            Path("/etc/systemd/logind.conf.d/98-linux-ad-gpo-power.conf").write_text(
+            c2 = _write_file_if_changed(
+                logind_pwr,
                 "[Login]\nIdleAction=ignore\nHandleSuspendKey=ignore\nHandleHibernateKey=ignore\n",
-                encoding="utf-8",
             )
-            subprocess.run(["systemctl", "mask", *SLEEP_TARGETS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if c1 or c2:
+                subprocess.run(["systemctl", "mask", *SLEEP_TARGETS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
             if screen_min == 0:
                 disp = "TurnOffDisplayWhenIdle=false\nDimDisplayWhenIdle=false\n"
             else:
                 disp = f"TurnOffDisplayWhenIdle=true\nTurnOffDisplayIdleTimeoutSec={screen_min * 60}\nDimDisplayWhenIdle=false\n"
             powerdevil_content = (
+                f"{GPO_MANAGED_MARKER} (disable_sleep)\n"
                 "[AC][SuspendAndShutdown]\nAutoSuspendAction=0\n\n"
                 "[Battery][SuspendAndShutdown]\nAutoSuspendAction=0\n\n"
                 "[LowBattery][SuspendAndShutdown]\nAutoSuspendAction=0\n\n"
                 f"[AC][Display]\n{disp}\n[Battery][Display]\n{disp}\n[LowBattery][Display]\n{disp}"
             )
-            Path("/etc/xdg").mkdir(parents=True, exist_ok=True)
-            Path("/etc/xdg/powerdevilrc").write_text(powerdevil_content, encoding="utf-8")
+            _write_file_if_changed(xdg_pd, powerdevil_content)
         else:
-            for p in (
-                "/etc/systemd/sleep.conf.d/99-linux-ad-gpo-no-sleep.conf",
-                "/etc/systemd/logind.conf.d/98-linux-ad-gpo-power.conf",
-                "/etc/xdg/powerdevilrc",
-            ):
-                Path(p).unlink(missing_ok=True)
-            subprocess.run(["systemctl", "unmask", *SLEEP_TARGETS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            had_any = any(p.exists() for p in (sleep_conf, logind_pwr, xdg_pd))
+            for p in (sleep_conf, logind_pwr, xdg_pd):
+                p.unlink(missing_ok=True)
+            if had_any:
+                subprocess.run(["systemctl", "unmask", *SLEEP_TARGETS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
-    # 3. TTY consoles
-    tty_conf = Path("/etc/systemd/logind.conf.d/99-linux-ad-gpo-tty.conf")
+    # 3. TTY consoles (R-15: mask/stop getty@tty2..6 & autovt@ live so no full reboot is required)
+    tty_conf = etc / "systemd" / "logind.conf.d" / "99-linux-ad-gpo-tty.conf"
     if rules.get("disable_tty") is True or rules.get("disable_chvt") is True:
-        tty_conf.parent.mkdir(parents=True, exist_ok=True)
-        tty_conf.write_text("[Login]\nNAutoVTs=0\n", encoding="utf-8")
+        if _write_file_if_changed(tty_conf, "[Login]\nNAutoVTs=0\n"):
+            subprocess.run(["systemctl", "mask", "--now", *TTY_UNITS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
     elif rules.get("disable_tty") is False:
-        tty_conf.unlink(missing_ok=True)
+        if tty_conf.exists():
+            tty_conf.unlink(missing_ok=True)
+            subprocess.run(["systemctl", "unmask", *TTY_UNITS], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
     # 4. Bluetooth
     if "disable_bluetooth" in rules and rules.get("disable_bluetooth") is not None:
@@ -111,8 +137,8 @@ def apply_system_rules(rules: dict[str, Any]) -> str | None:
             subprocess.run(["systemctl", "enable", "--now", "bluetooth.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
     # 5. Scheduled daily poweroff
-    sd_svc = Path("/etc/systemd/system/linux-ad-gpo-poweroff.service")
-    sd_tmr = Path("/etc/systemd/system/linux-ad-gpo-poweroff.timer")
+    sd_svc = etc / "systemd" / "system" / "linux-ad-gpo-poweroff.service"
+    sd_tmr = etc / "systemd" / "system" / "linux-ad-gpo-poweroff.timer"
     if "scheduled_shutdown" in rules and rules.get("scheduled_shutdown") is not None:
         if bool(rules.get("scheduled_shutdown")):
             raw_t = str(rules.get("scheduled_shutdown_time") or "19:00").strip()
@@ -120,13 +146,7 @@ def apply_system_rules(rules: dict[str, Any]) -> str | None:
             hhmm = f"{int(m_t.group(1)):02d}:{m_t.group(2)}" if m_t else "19:00"
             svc_txt = "[Unit]\nDescription=Scheduled daily poweroff (linux-ad-gpo)\n\n[Service]\nType=oneshot\nExecStart=/usr/bin/systemctl poweroff\n"
             tmr_txt = f"[Unit]\nDescription=Daily poweroff timer at {hhmm} (linux-ad-gpo)\n\n[Timer]\nOnCalendar=*-*-* {hhmm}:00\nPersistent=false\nAccuracySec=30s\n\n[Install]\nWantedBy=timers.target\n"
-            changed = False
-            if not sd_svc.is_file() or sd_svc.read_text(encoding="utf-8", errors="ignore") != svc_txt:
-                sd_svc.write_text(svc_txt, encoding="utf-8")
-                changed = True
-            if not sd_tmr.is_file() or sd_tmr.read_text(encoding="utf-8", errors="ignore") != tmr_txt:
-                sd_tmr.write_text(tmr_txt, encoding="utf-8")
-                changed = True
+            changed = _write_file_if_changed(sd_svc, svc_txt) or _write_file_if_changed(sd_tmr, tmr_txt)
             if changed:
                 subprocess.run(["systemctl", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
                 subprocess.run(["systemctl", "enable", "--now", "linux-ad-gpo-poweroff.timer"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -136,19 +156,125 @@ def apply_system_rules(rules: dict[str, Any]) -> str | None:
             sd_svc.unlink(missing_ok=True)
             subprocess.run(["systemctl", "daemon-reload"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
-    # 6. Baloo & KWin
+    # 6. Baloo & KWin (R-15: clean revert on False + change flag for live D-Bus reconfigure)
+    baloo_rc = etc / "xdg" / "baloofilerc"
+    baloo_state: bool | None = None
     if rules.get("disable_baloo") is True:
-        Path("/etc/xdg").mkdir(parents=True, exist_ok=True)
-        Path("/etc/xdg/baloofilerc").write_text("[Basic Settings]\nIndexing-Enabled=false\n", encoding="utf-8")
-    if rules.get("kwin_low_effects") is True:
-        Path("/etc/xdg").mkdir(parents=True, exist_ok=True)
-        Path("/etc/xdg/kwinrc").write_text(
-            "[Compositing]\nGLCore=true\nWindowsBlockCompositing=false\n\n"
-            "[Plugins]\nblurEnabled=false\nkwin4_effect_translucencyEnabled=false\nslidingpopupsEnabled=false\n",
-            encoding="utf-8",
-        )
+        baloo_state = True
+        _write_file_if_changed(baloo_rc, f"{GPO_MANAGED_MARKER} (disable_baloo)\n[Basic Settings]\nIndexing-Enabled=false\n")
+    elif rules.get("disable_baloo") is False:
+        baloo_state = False
+        baloo_rc.unlink(missing_ok=True)
 
-    return powerdevil_content
+    kwin_rc = etc / "xdg" / "kwinrc"
+    kwin_changed = False
+    if rules.get("kwin_low_effects") is True:
+        kwin_txt = (
+            f"{GPO_MANAGED_MARKER} (kwin_low_effects)\n"
+            "[Compositing]\nGLCore=true\nWindowsBlockCompositing=false\n\n"
+            "[Plugins]\nblurEnabled=false\nkwin4_effect_translucencyEnabled=false\nslidingpopupsEnabled=false\n"
+        )
+        kwin_changed = _write_file_if_changed(kwin_rc, kwin_txt)
+    elif rules.get("kwin_low_effects") is False and kwin_rc.is_file():
+        txt = kwin_rc.read_text(encoding="utf-8", errors="ignore")
+        if GPO_MANAGED_MARKER in txt or "kwin4_effect_translucencyEnabled=false" in txt:
+            kwin_rc.unlink(missing_ok=True)
+            kwin_changed = True
+
+    return {
+        "powerdevil_content": powerdevil_content,
+        "disable_sleep": disable_sleep_state,
+        "baloo_state": baloo_state,
+        "kwin_changed": kwin_changed,
+    }
+
+
+def apply_user_system_rules_live(
+    config: AgentConfig,
+    *,
+    uid: int,
+    gid: int,
+    username: str,
+    uhome: str,
+    sys_result: dict[str, Any],
+) -> dict[str, bool]:
+    """Propagate machine power/Baloo/KWin changes live into the active Plasma 6 user session (R-15)."""
+    reloaded = {"powerdevil": False, "baloo": False, "kwin": False}
+    if uid < 1000 or not os.path.isdir(uhome):
+        return reloaded
+
+    has_bus = os.path.exists(f"/run/user/{uid}/bus")
+    base_cmd = _build_user_gui_cmd(uid, gid, username, uhome) if has_bus else []
+    run_dir = Path(config.run_dir)
+    run_dir.mkdir(parents=True, exist_ok=True)
+
+    # 1. PowerDevil (disable_sleep)
+    pd_content = sys_result.get("powerdevil_content")
+    disable_sleep = sys_result.get("disable_sleep")
+    pdp = Path(uhome) / ".config" / "powerdevilrc"
+    pd_changed = False
+    if pd_content is not None:
+        pdp.parent.mkdir(parents=True, exist_ok=True)
+        if not pdp.is_file() or pdp.read_text(encoding="utf-8", errors="ignore") != pd_content:
+            pdp.write_text(pd_content, encoding="utf-8")
+            if os.geteuid() == 0:
+                os.chown(pdp, uid, gid)
+            pd_changed = True
+    elif disable_sleep is False and pdp.is_file():
+        txt = pdp.read_text(encoding="utf-8", errors="ignore")
+        if GPO_MANAGED_MARKER in txt or "AutoSuspendAction=0" in txt:
+            pdp.unlink(missing_ok=True)
+            pd_changed = True
+
+    if pd_changed and has_bus:
+        subprocess.run(
+            [*base_cmd, "systemctl", "--user", "try-restart", "plasma-powerdevil.service"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+        )
+        reloaded["powerdevil"] = True
+
+    # 2. Baloo (disable_baloo)
+    baloo_state = sys_result.get("baloo_state")
+    baloo_marker = run_dir / f"baloo_state_{uid}"
+    cur_baloo_marker = baloo_marker.read_text(encoding="utf-8", errors="ignore").strip() if baloo_marker.is_file() else ""
+    if baloo_state is True and cur_baloo_marker != "disabled":
+        bp = Path(uhome) / ".config" / "baloofilerc"
+        bp.parent.mkdir(parents=True, exist_ok=True)
+        bp.write_text(f"{GPO_MANAGED_MARKER} (disable_baloo)\n[Basic Settings]\nIndexing-Enabled=false\n", encoding="utf-8")
+        if os.geteuid() == 0:
+            os.chown(bp, uid, gid)
+        if has_bus:
+            r = subprocess.run(
+                [*base_cmd, "balooctl6", "disable"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+            )
+            if r.returncode != 0:
+                subprocess.run(["pkill", "-u", str(uid), "-x", "baloo_file"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        else:
+            subprocess.run(["pkill", "-u", str(uid), "-x", "baloo_file"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        baloo_marker.write_text("disabled\n", encoding="utf-8")
+        reloaded["baloo"] = True
+    elif baloo_state is False and cur_baloo_marker != "enabled":
+        bp = Path(uhome) / ".config" / "baloofilerc"
+        if bp.is_file() and (GPO_MANAGED_MARKER in bp.read_text(encoding="utf-8", errors="ignore") or cur_baloo_marker == "disabled"):
+            bp.unlink(missing_ok=True)
+        if has_bus:
+            subprocess.run(
+                [*base_cmd, "balooctl6", "enable"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
+            )
+        baloo_marker.write_text("enabled\n", encoding="utf-8")
+        reloaded["baloo"] = True
+
+    # 3. KWin live reconfigure (kwin_low_effects)
+    if sys_result.get("kwin_changed") and has_bus:
+        subprocess.run(
+            [*base_cmd, "busctl", "--user", "call", "org.kde.KWin", "/KWin", "org.kde.KWin", "reconfigure"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=6, check=False,
+        )
+        reloaded["kwin"] = True
+
+    return reloaded
 
 
 def download_cached_wallpaper(config: AgentConfig, client: CoreApiClient, rel_name: str, file_prefix: str) -> tuple[str, str]:

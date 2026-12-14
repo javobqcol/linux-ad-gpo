@@ -32,6 +32,7 @@ from .system_rules import (
     apply_plasma_wallpaper,
     apply_sddm_theme_style,
     apply_system_rules,
+    apply_user_system_rules_live,
     cleanup_cached_wallpapers,
     clear_legacy_lockscreen_wallpaper,
     download_cached_wallpaper,
@@ -233,7 +234,7 @@ def run_full_sync(config: AgentConfig) -> int:
             rules_hash = str(gpo.get("rules_hash") or "")
 
             apply_browser_policies(config, rules)
-            powerdevil_content = apply_system_rules(rules)
+            sys_result = apply_system_rules(rules)
 
             # SDDM login wallpaper + greeter layout & scaling (zero tattooing on disabled / unset / unlinked, R-04 & R-10)
             sddm_enabled = bool(rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"))
@@ -292,21 +293,14 @@ def run_full_sync(config: AgentConfig) -> int:
                 if os.path.isdir(uhome):
                     clear_legacy_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", cur_uid, ugid)
 
-                    if rules.get("disable_baloo") is True:
-                        bp = Path(uhome) / ".config" / "baloofilerc"
-                        bp.parent.mkdir(parents=True, exist_ok=True)
-                        bp.write_text("[Basic Settings]\nIndexing-Enabled=false\n", encoding="utf-8")
-                        if os.geteuid() == 0:
-                            os.chown(bp, cur_uid, ugid)
-                        subprocess.run(["pkill", "-u", str(cur_uid), "-x", "baloo_file"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-
-                    if powerdevil_content is not None:
-                        pdp = Path(uhome) / ".config" / "powerdevilrc"
-                        pdp.parent.mkdir(parents=True, exist_ok=True)
-                        if not pdp.is_file() or pdp.read_text(encoding="utf-8", errors="ignore") != powerdevil_content:
-                            pdp.write_text(powerdevil_content, encoding="utf-8")
-                            if os.geteuid() == 0:
-                                os.chown(pdp, cur_uid, ugid)
+                    apply_user_system_rules_live(
+                        config,
+                        uid=cur_uid,
+                        gid=ugid,
+                        username=cur_user,
+                        uhome=uhome,
+                        sys_result=sys_result,
+                    )
 
                     kiosk_desktop_locked = any(rules.get(k) is True for k in KIOSK_DESKTOP_LOCK_RULES)
                     if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):

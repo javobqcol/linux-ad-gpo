@@ -32,6 +32,8 @@ from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
 from agent.system_rules import (  # noqa: E402
     apply_plasma_wallpaper,
     apply_sddm_theme_style,
+    apply_system_rules,
+    apply_user_system_rules_live,
     clear_legacy_lockscreen_wallpaper,
     revert_plasma_wallpaper,
     sync_sddm_wallpaper,
@@ -635,6 +637,74 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIn("rw,sec=krb5i,soft,timeo=50,retrans=2", nfs_calls[0])
         self.assertTrue((uhome / "Shares" / "docs").is_symlink())
         self.assertFalse((uhome / "Shares" / "dept").exists())
+
+    def test_r15_system_rules_apply_and_revert_live_without_reboot(self) -> None:
+        """R-15: disable_tty, disable_sleep, kwin_low_effects, and disable_baloo apply & revert live (no reboot)."""
+        etc = self.base / "etc"
+        uid, gid, user = 20015, 20015, "r15user"
+        uhome = self.base / "home" / user
+        uhome.mkdir(parents=True)
+
+        sys_cmds: list[list[str]] = []
+
+        def fake_run(cmd, **kwargs):
+            sys_cmds.append(list(cmd))
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+
+        real_exists = os.path.exists
+        with mock.patch("agent.system_rules.subprocess.run", side_effect=fake_run), \
+             mock.patch(
+                 "agent.system_rules.os.path.exists",
+                 side_effect=lambda p: True if str(p) == f"/run/user/{uid}/bus" else real_exists(p),
+             ), \
+             mock.patch("agent.system_rules._detect_user_gui_env", return_value={"WAYLAND_DISPLAY": "wayland-0"}):
+            # 1. Enable all four rules -> live mask/reconfigure/try-restart/balooctl6
+            res_on = apply_system_rules(
+                {"disable_tty": True, "disable_sleep": True, "screen_off_minutes": 10, "kwin_low_effects": True, "disable_baloo": True},
+                etc_dir=etc,
+            )
+            self.assertTrue(res_on["kwin_changed"])
+            self.assertIsNotNone(res_on["powerdevil_content"])
+            self.assertTrue(any(c[:3] == ["systemctl", "mask", "--now"] and "getty@tty2.service" in c for c in sys_cmds))
+
+            reloaded_on = apply_user_system_rules_live(
+                self.cfg, uid=uid, gid=gid, username=user, uhome=str(uhome), sys_result=res_on
+            )
+            self.assertEqual(reloaded_on, {"powerdevil": True, "baloo": True, "kwin": True})
+            self.assertTrue(any("plasma-powerdevil.service" in c for c in sys_cmds))
+            self.assertTrue(any("balooctl6" in c and "disable" in c for c in sys_cmds))
+            self.assertTrue(any("org.kde.KWin" in c and "reconfigure" in c for c in sys_cmds))
+
+            # 2. Idempotent second pass does not spam live reloads
+            sys_cmds.clear()
+            res_idem = apply_system_rules(
+                {"disable_tty": True, "disable_sleep": True, "screen_off_minutes": 10, "kwin_low_effects": True, "disable_baloo": True},
+                etc_dir=etc,
+            )
+            self.assertFalse(res_idem["kwin_changed"])
+            reloaded_idem = apply_user_system_rules_live(
+                self.cfg, uid=uid, gid=gid, username=user, uhome=str(uhome), sys_result=res_idem
+            )
+            self.assertEqual(reloaded_idem, {"powerdevil": False, "baloo": False, "kwin": False})
+            self.assertEqual(sys_cmds, [])
+
+            # 3. Revert all four rules -> unmask TTY/sleep, remove managed configs, live reload/re-enable
+            res_off = apply_system_rules(
+                {"disable_tty": False, "disable_sleep": False, "kwin_low_effects": False, "disable_baloo": False},
+                etc_dir=etc,
+            )
+            self.assertTrue(res_off["kwin_changed"])
+            self.assertFalse((etc / "xdg" / "kwinrc").exists())
+            self.assertFalse((etc / "xdg" / "baloofilerc").exists())
+            self.assertTrue(any(c[:2] == ["systemctl", "unmask"] and "getty@tty2.service" in c for c in sys_cmds))
+
+            reloaded_off = apply_user_system_rules_live(
+                self.cfg, uid=uid, gid=gid, username=user, uhome=str(uhome), sys_result=res_off
+            )
+            self.assertEqual(reloaded_off, {"powerdevil": True, "baloo": True, "kwin": True})
+            self.assertFalse((uhome / ".config" / "powerdevilrc").exists())
+            self.assertFalse((uhome / ".config" / "baloofilerc").exists())
+            self.assertTrue(any("balooctl6" in c and "enable" in c for c in sys_cmds))
 
 
 if __name__ == "__main__":
