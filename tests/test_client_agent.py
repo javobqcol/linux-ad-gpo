@@ -26,7 +26,7 @@ from agent.inventory_report import (  # noqa: E402
     collect_extension_snippets,
     detect_sddm_hw_state,
 )
-from agent.kiosk import sync_kde_kiosk_and_guards  # noqa: E402
+from agent.kiosk import resolve_xdg_layer_dirs, sync_kde_kiosk_and_guards  # noqa: E402
 from agent.shares import ensure_standard_file_ccache, sync_shared_resources  # noqa: E402
 from agent.sync import enforce_host_quarantine, run_check_usb  # noqa: E402
 from agent.system_rules import (  # noqa: E402
@@ -751,6 +751,17 @@ class TestClientAgentHooks(unittest.TestCase):
         checks2 = vmod.verify_effective_rules(rules, config=self.cfg, username=user, uid=uid, uhome=str(uhome), etc_dir=etc, mounts={})
         failed = [c.rule for c in checks2 if c.status == "FAIL"]
         self.assertIn("block_terminal_apps.guard", failed)
+
+    def test_r21_resolve_xdg_layer_dirs_respects_extension_priority(self) -> None:
+        """R-21: kbuildsycoca6 XDG dirs respect Contract v1 xdg-layers.d/*.conf extension priority."""
+        ldir = self.base / "xdg-layers.d"
+        ldir.mkdir()
+        (ldir / "20-sample-ext.conf").write_text("/run/sample-ext/xdg/${USER}\n", encoding="utf-8")
+        (ldir / "50-core.conf").write_text("/run/linux-ad-gpo/xdg/${USER}\n", encoding="utf-8")
+
+        cfg_dirs, data_dirs = resolve_xdg_layer_dirs("jdoe", Path("/run/linux-ad-gpo/xdg/jdoe"), layers_dir=ldir)
+        self.assertTrue(cfg_dirs.startswith("/run/sample-ext/xdg/jdoe:/run/linux-ad-gpo/xdg/jdoe:"))
+        self.assertTrue(data_dirs.startswith("/run/sample-ext/xdg/jdoe/share:/run/linux-ad-gpo/xdg/jdoe/share:"))
 
 
 if __name__ == "__main__":

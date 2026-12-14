@@ -365,33 +365,6 @@ def apply_sddm_theme_style(theme_dir: str | Path, style: Any, *, bg_fit: Any = N
     return True
 
 
-def apply_lockscreen_wallpaper(rc_path: Path, wp_path: str, uid: int = 0, gid: int = 0) -> None:
-    wp_uri = f"file://{wp_path}"
-    rc_path.parent.mkdir(parents=True, exist_ok=True)
-    cfg = configparser.RawConfigParser()
-    cfg.optionxform = str
-    if rc_path.is_file():
-        try:
-            cfg.read(rc_path, encoding="utf-8")
-        except Exception:
-            pass
-    sec_g, sec_w = "Greeter", "Greeter][Wallpaper][org.kde.image][General"
-    for s in (sec_g, sec_w):
-        if not cfg.has_section(s):
-            cfg.add_section(s)
-    if cfg.get(sec_g, "WallpaperPlugin", fallback="") == "org.kde.image" and cfg.get(sec_w, "Image", fallback="") == wp_uri:
-        return
-    cfg.set(sec_g, "WallpaperPlugin", "org.kde.image")
-    cfg.set(sec_w, "Image", wp_uri)
-    tmp = rc_path.with_name(f".{rc_path.name}.{os.getpid()}.tmp")
-    with open(tmp, "w", encoding="utf-8") as fh:
-        cfg.write(fh, space_around_delimiters=False)
-    if os.geteuid() == 0:
-        os.chown(tmp, uid, gid)
-    os.chmod(tmp, 0o644 if uid == 0 else 0o600)
-    os.replace(tmp, rc_path)
-
-
 def _detect_user_gui_env(uid: int) -> dict[str, str]:
     extra: dict[str, str] = {}
     try:

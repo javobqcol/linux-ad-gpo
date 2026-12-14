@@ -233,6 +233,38 @@ def _safe_chown(path: Path, uid: int, gid: int) -> None:
             pass
 
 
+def resolve_xdg_layer_dirs(
+    username: str,
+    fallback_dir: Path,
+    *,
+    layers_dir: str | Path = "/etc/linux-ad-gpo/xdg-layers.d",
+) -> tuple[str, str]:
+    """Build Contract v1 XDG_CONFIG_DIRS & XDG_DATA_DIRS from xdg-layers.d/*.conf (R-21)."""
+    cfg_layers: list[str] = []
+    data_layers: list[str] = []
+    ldir = Path(layers_dir)
+    if ldir.is_dir():
+        for conf in sorted(ldir.glob("*.conf")):
+            try:
+                for raw in conf.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("#"):
+                        continue
+                    expanded = line.replace("${USER}", username).replace("$USER", username)
+                    if expanded and expanded not in cfg_layers:
+                        cfg_layers.append(expanded)
+                        data_layers.append(f"{expanded}/share")
+            except OSError:
+                continue
+    fb = str(fallback_dir)
+    if fb not in cfg_layers:
+        cfg_layers.append(fb)
+        data_layers.append(f"{fb}/share")
+    xdg_cfg = ":".join([*cfg_layers, "/etc/xdg"])
+    xdg_data = ":".join([*data_layers, "/var/lib/flatpak/exports/share", "/usr/local/share", "/usr/share"])
+    return xdg_cfg, xdg_data
+
+
 def _write_text_if_changed(path: Path, text: str, gid: int, mode: int = 0o640) -> bool:
     old = path.read_text(encoding="utf-8", errors="ignore") if path.is_file() else None
     if old == text:
@@ -502,14 +534,15 @@ def sync_kde_kiosk_and_guards(
             if new_sig != old_sig:
                 _write_text_if_changed(sig_file, new_sig, gid)
                 pw = pwd.getpwnam(username)
+                xdg_cfg, xdg_data = resolve_xdg_layer_dirs(username, udir)
                 subprocess.run(
                     [
                         "setpriv", f"--reuid={uid}", f"--regid={gid}", "--clear-groups",
                         "env", f"HOME={pw.pw_dir}", f"USER={username}", "LANG=C.UTF-8",
                         f"XDG_RUNTIME_DIR=/run/user/{uid}",
                         f"DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/{uid}/bus",
-                        f"XDG_DATA_DIRS={udir}/share:/var/lib/flatpak/exports/share:/usr/local/share:/usr/share",
-                        f"XDG_CONFIG_DIRS={udir}:/etc/xdg",
+                        f"XDG_DATA_DIRS={xdg_data}",
+                        f"XDG_CONFIG_DIRS={xdg_cfg}",
                         "kbuildsycoca6", "--noincremental",
                     ],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,

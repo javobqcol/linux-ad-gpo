@@ -201,12 +201,12 @@ polkit.addRule(function(action, subject) {
 EOF_POLKIT
 chmod 0644 /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules
 
-# 8. Fast PAM login hook (applies Kiosk & guards before Plasma 6 starts; supports SDDM & plasmalogin)
+# 8. Fast PAM login hook (applies Kiosk & guards before desktop starts; DM-agnostic: SDDM, plasmalogin, GDM)
 cat > /etc/pam.d/linux-ad-gpo << 'EOF_PAM_GPO'
 session optional pam_exec.so quiet /usr/local/bin/linux-ad-gpo-sync --pam
 EOF_PAM_GPO
 
-for _dm_pam in sddm plasmalogin; do
+for _dm_pam in sddm plasmalogin gdm-password; do
     if [ ! -f "/etc/pam.d/${_dm_pam}" ] && [ -f "/usr/lib/pam.d/${_dm_pam}" ]; then
         cp "/usr/lib/pam.d/${_dm_pam}" "/etc/pam.d/${_dm_pam}"
     fi
