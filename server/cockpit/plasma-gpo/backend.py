@@ -20,6 +20,8 @@ import subprocess
 import sys
 import time
 import unicodedata
+import urllib.error
+import urllib.request
 from pathlib import Path
 
 APP_ROOT = os.environ.get("LINUX_AD_GPO_APP_ROOT", "/opt/linux-ad-gpo")
@@ -39,6 +41,31 @@ SKIP_SMB_SHARES = frozenset({"global", "netlogon", "sysvol", "profiles", "printe
 WALLPAPER_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 MAX_WALLPAPER_BYTES = 12 * 1024 * 1024
 FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
+FLATHUB_SEARCH_URL = "https://flathub.org/api/v2/search"
+
+# Neutral built-in catalog used for empty-query quick picks and offline/air-gapped fallback (R-23).
+BUILTIN_FLATPAK_CATALOG: list[dict] = [
+    {"id": "org.libreoffice.LibreOffice", "name": "LibreOffice", "summary": "Office productivity suite (Writer, Calc, Impress)", "verified": True},
+    {"id": "org.gimp.GIMP", "name": "GIMP", "summary": "Image creation and photo editing", "verified": True},
+    {"id": "org.inkscape.Inkscape", "name": "Inkscape", "summary": "Vector graphics editor (SVG)", "verified": True},
+    {"id": "org.kde.krita", "name": "Krita", "summary": "Digital painting and illustration", "verified": True},
+    {"id": "org.videolan.VLC", "name": "VLC", "summary": "Cross-platform multimedia player", "verified": True},
+    {"id": "org.blender.Blender", "name": "Blender", "summary": "3D modeling, animation, and rendering", "verified": True},
+    {"id": "org.audacityteam.Audacity", "name": "Audacity", "summary": "Multi-track audio editor and recorder", "verified": True},
+    {"id": "com.obsproject.Studio", "name": "OBS Studio", "summary": "Screen recording and live streaming", "verified": True},
+    {"id": "org.kde.kdenlive", "name": "Kdenlive", "summary": "Non-linear video editor", "verified": True},
+    {"id": "com.vscodium.codium", "name": "VSCodium", "summary": "Open-source code editor", "verified": True},
+    {"id": "org.mozilla.firefox", "name": "Firefox", "summary": "Open-source web browser", "verified": True},
+    {"id": "org.chromium.Chromium", "name": "Chromium", "summary": "Open-source web browser", "verified": True},
+    {"id": "com.brave.Browser", "name": "Brave", "summary": "Privacy-focused web browser", "verified": True},
+    {"id": "org.mozilla.Thunderbird", "name": "Thunderbird", "summary": "Email and calendar client", "verified": True},
+    {"id": "org.keepassxc.KeePassXC", "name": "KeePassXC", "summary": "Offline password manager", "verified": True},
+    {"id": "org.kde.okular", "name": "Okular", "summary": "Universal PDF and document viewer", "verified": True},
+    {"id": "org.kde.kate", "name": "Kate", "summary": "Advanced text editor", "verified": True},
+    {"id": "org.filezillaproject.Filezilla", "name": "FileZilla", "summary": "FTP / SFTP file transfer client", "verified": True},
+    {"id": "com.jgraph.drawio.desktop", "name": "draw.io", "summary": "Flowchart and diagram editor", "verified": True},
+    {"id": "com.nextcloud.desktopclient.nextcloud", "name": "Nextcloud Desktop", "summary": "File synchronization client", "verified": True},
+]
 
 SYS_USERS = frozenset({"administrator", "guest", "krbtgt"})
 SYS_GROUPS = frozenset({
@@ -704,6 +731,58 @@ def upload_wallpaper() -> None:
         print(json.dumps({"ok": False, "error": str(exc)}))
 
 
+def search_flatpak(raw_query: str = "", *, limit: int = 12, allow_remote: bool = True) -> dict:
+    """Search Flatpak applications via Flathub API v2 with automatic offline catalog fallback (R-23)."""
+    query = str(raw_query or "").strip()
+    max_hits = max(1, min(25, int(limit or 12)))
+
+    def _local_matches(q: str) -> list[dict]:
+        ql = q.lower()
+        if not ql:
+            return BUILTIN_FLATPAK_CATALOG[:max_hits]
+        return [
+            item for item in BUILTIN_FLATPAK_CATALOG
+            if ql in item["name"].lower() or ql in item["id"].lower() or ql in item["summary"].lower()
+        ][:max_hits]
+
+    if not query:
+        return {"ok": True, "source": "catalog", "offline": False, "results": _local_matches("")}
+
+    if allow_remote:
+        try:
+            body = json.dumps({"query": query, "hits_per_page": max_hits}).encode("utf-8")
+            req = urllib.request.Request(
+                FLATHUB_SEARCH_URL,
+                data=body,
+                headers={"Content-Type": "application/json", "User-Agent": "linux-ad-gpo/2.0"},
+                method="POST",
+            )
+            with urllib.request.urlopen(req, timeout=4.0) as resp:
+                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            results = []
+            seen: set[str] = set()
+            for hit in (payload.get("hits") or []):
+                if not isinstance(hit, dict):
+                    continue
+                app_id = str(hit.get("app_id") or "").strip()
+                if not app_id or not FLATPAK_ID_RE.match(app_id) or app_id.lower() in seen:
+                    continue
+                seen.add(app_id.lower())
+                results.append({
+                    "id": app_id,
+                    "name": str(hit.get("name") or app_id).strip()[:80],
+                    "summary": str(hit.get("summary") or "").strip()[:160],
+                    "verified": bool(hit.get("verification_verified")),
+                })
+                if len(results) >= max_hits:
+                    break
+            return {"ok": True, "source": "flathub", "offline": False, "results": results}
+        except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+            pass
+
+    return {"ok": True, "source": "catalog", "offline": True, "results": _local_matches(query)}
+
+
 def remove_inventory(host: str) -> None:
     safe = re.sub(r"[^A-Za-z0-9._-]", "", str(host or "").strip())
     if not safe:
@@ -778,5 +857,7 @@ if __name__ == "__main__":
         print(json.dumps(wallpaper_data(sys.argv[2] if len(sys.argv) > 2 else "")))
     elif cmd == "evaluate":
         print(json.dumps(evaluate_effective(sys.argv[2] if len(sys.argv) > 2 else "{}"), ensure_ascii=False))
+    elif cmd == "search_flatpak":
+        print(json.dumps(search_flatpak(sys.argv[2] if len(sys.argv) > 2 else ""), ensure_ascii=False))
     else:
         print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))

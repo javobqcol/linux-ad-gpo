@@ -346,6 +346,25 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertFalse((Path(td) / "data" / "projects").exists())
             self.assertNotIn("[projects]", (Path(td) / "shares.conf").read_text(encoding="utf-8"))
 
+    def test_r23_flatpak_catalog_search_and_offline_fallback(self) -> None:
+        """R-23: Flatpak search supports Flathub API v2, offline neutral catalog fallback, and UI wiring."""
+        mod = _load_module("plasma_gpo_backend_r23", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        # Empty query returns popular neutral built-in apps without hitting the network
+        pop = mod.search_flatpak("", allow_remote=False)
+        self.assertTrue(pop["ok"])
+        self.assertEqual(pop["source"], "catalog")
+        self.assertGreaterEqual(len(pop["results"]), 10)
+
+        # Offline query matches built-in catalog by human name ('gimp' -> org.gimp.GIMP)
+        off = mod.search_flatpak("gimp", allow_remote=False)
+        self.assertTrue(off["ok"])
+        self.assertTrue(off["offline"])
+        self.assertEqual(off["results"][0]["id"], "org.gimp.GIMP")
+
+        gpo_js = (REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "app.js").read_text(encoding="utf-8")
+        self.assertIn("search_flatpak", gpo_js)
+        self.assertIn("fp-search-dropdown", gpo_js)
+
 
 if __name__ == "__main__":
     unittest.main()

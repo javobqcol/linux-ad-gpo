@@ -256,8 +256,9 @@
 
   function renderFlatpakSection() {
     const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_flatpak") })]);
+    const masterSel = makeTriSelect("flatpak_enabled");
     const head = el("div", { class: "toolbar" }, [
-      el("div", { class: "field" }, [el("label", { text: t("fld_flatpak_master") }), makeTriSelect("flatpak_enabled")]),
+      el("div", { class: "field" }, [el("label", { text: t("fld_flatpak_master") }), masterSel]),
       makeTextField(t("fld_flatpak_remote_name"), "flatpak_remote_name", "flathub"),
       makeTextField(t("fld_flatpak_remote_url"), "flatpak_remote_url", "https://dl.flathub.org/repo/flathub.flatpakrepo"),
     ]);
@@ -265,6 +266,12 @@
 
     const listWrap = el("div");
     const apps = Array.isArray(CURRENT_RULES.flatpak_apps) ? CURRENT_RULES.flatpak_apps : [];
+    const enableFlatpakIfUnset = () => {
+      if (masterSel.value === "unset") {
+        masterSel.value = "true";
+        masterSel.dispatchEvent(new Event("change"));
+      }
+    };
     const rerenderList = () => {
       listWrap.innerHTML = "";
       apps.forEach((item, idx) => {
@@ -284,16 +291,110 @@
         listWrap.appendChild(el("div", { class: "item-row" }, [inpId, selSt, btnDel]));
       });
     };
+
+    const addFlatpakId = (appId) => {
+      const clean = String(appId || "").trim();
+      if (!clean) return;
+      if (apps.some((a) => String(a.id || "").toLowerCase() === clean.toLowerCase())) {
+        showToast(t("fp_already_added", { id: clean }));
+        return;
+      }
+      apps.push({ id: clean, state: "install" });
+      CURRENT_RULES.flatpak_apps = apps;
+      enableFlatpakIfUnset();
+      rerenderList();
+    };
+
+    // R-23: Search-as-you-type Flatpak catalog (Flathub API v2 + offline neutral catalog fallback)
+    const searchWrap = el("div", { class: "fp-search-wrap" });
+    const searchInp = el("input", {
+      type: "text",
+      class: "fp-search-input",
+      placeholder: t("fp_search_ph"),
+      autocomplete: "off",
+    });
+    const searchDrop = el("div", { class: "fp-search-dropdown is-hidden" });
+    let searchTimer = null;
+    let searchSeq = 0;
+
+    const runSearch = async (query) => {
+      const seq = ++searchSeq;
+      searchDrop.innerHTML = "";
+      searchDrop.appendChild(el("div", { class: "fp-search-empty", text: t("fp_searching") }));
+      searchDrop.classList.remove("is-hidden");
+      try {
+        const res = await runBackend(["search_flatpak", query]);
+        if (seq !== searchSeq) return;
+        const hits = Array.isArray(res.results) ? res.results : [];
+        searchDrop.innerHTML = "";
+        if (res.offline) {
+          searchDrop.appendChild(el("div", { class: "fp-search-meta", text: t("fp_offline_catalog_hint") }));
+        } else if (!query.trim()) {
+          searchDrop.appendChild(el("div", { class: "fp-search-meta", text: t("fp_popular_hint") }));
+        }
+        if (!hits.length) {
+          searchDrop.appendChild(el("div", { class: "fp-search-empty", text: t("fp_no_results") }));
+          return;
+        }
+        hits.forEach((h) => {
+          const already = apps.some((a) => String(a.id || "").toLowerCase() === String(h.id || "").toLowerCase());
+          const titleChildren = [el("strong", { text: h.name || h.id })];
+          if (h.verified) titleChildren.push(" ", el("span", { class: "badge ok", text: "✓" }));
+          if (already) titleChildren.push(" ", el("span", { class: "badge", text: t("fp_added_badge") }));
+          const row = el("div", { class: `fp-search-item${already ? " is-added" : ""}` }, [
+            el("div", { class: "fp-search-main" }, [
+              el("div", { class: "fp-search-title" }, titleChildren),
+              h.summary ? el("div", { class: "fp-search-sum", text: h.summary }) : null,
+            ]),
+            el("code", { class: "fp-search-id", text: h.id }),
+          ]);
+          row.addEventListener("mousedown", (ev) => {
+            ev.preventDefault();
+            addFlatpakId(h.id);
+            searchInp.value = "";
+            searchDrop.classList.add("is-hidden");
+          });
+          searchDrop.appendChild(row);
+        });
+      } catch (_) {
+        if (seq !== searchSeq) return;
+        searchDrop.innerHTML = "";
+        searchDrop.appendChild(el("div", { class: "fp-search-empty", text: t("fp_no_results") }));
+      }
+    };
+
+    searchInp.addEventListener("focus", () => {
+      clearTimeout(searchTimer);
+      runSearch(searchInp.value.trim());
+    });
+    searchInp.addEventListener("input", () => {
+      clearTimeout(searchTimer);
+      const q = searchInp.value.trim();
+      searchTimer = setTimeout(() => runSearch(q), q ? 280 : 50);
+    });
+    searchInp.addEventListener("blur", () => setTimeout(() => searchDrop.classList.add("is-hidden"), 150));
+    searchInp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Escape") searchDrop.classList.add("is-hidden");
+    });
+
+    searchWrap.append(searchInp, searchDrop);
     rerenderList();
-    sec.appendChild(listWrap);
-    sec.appendChild(el("button", {
-      class: "btn sm", type: "button", text: t("flatpak_add"),
-      onclick: () => {
-        apps.push({ id: "", state: "install" });
-        CURRENT_RULES.flatpak_apps = apps;
-        rerenderList();
-      },
-    }));
+    sec.append(
+      el("div", { class: "field", style: "margin-bottom:10px;" }, [
+        el("label", { text: t("fp_search_label") }),
+        searchWrap,
+      ]),
+      listWrap,
+      el("button", {
+        class: "btn sm", type: "button", text: t("flatpak_add"),
+        onclick: () => {
+          apps.push({ id: "", state: "install" });
+          CURRENT_RULES.flatpak_apps = apps;
+          enableFlatpakIfUnset();
+          rerenderList();
+        },
+      }),
+    );
     return sec;
   }
 

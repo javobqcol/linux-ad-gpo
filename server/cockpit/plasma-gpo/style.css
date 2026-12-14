@@ -109,3 +109,24 @@ th { color: var(--muted); font-size: 12px; text-transform: uppercase; }
 .wp-preview-canvas { width: 100%; height: 100%; background-color: #0f172a; }
 .wp-preview-meta { font-size: 12px; color: var(--muted); word-break: break-all; }
 .hint { display: block; color: var(--muted); font-size: 12px; margin-top: 4px; }
+/* Flatpak catalog search (R-23) */
+.fp-search-wrap { position: relative; }
+.fp-search-dropdown {
+  position: absolute; left: 0; right: 0; top: 100%; z-index: 30;
+  margin-top: 3px; max-height: 260px; overflow-y: auto;
+  background: #0d1218; border: 1px solid var(--border); border-radius: 7px;
+  box-shadow: 0 10px 24px rgba(0,0,0,.5);
+}
+.fp-search-meta { padding: 6px 10px; font-size: 11px; color: var(--muted); border-bottom: 1px solid var(--border); background: #10161e; }
+.fp-search-empty { padding: 10px; font-size: 12px; color: var(--muted); }
+.fp-search-item {
+  padding: 8px 10px; cursor: pointer; display: flex; justify-content: space-between;
+  align-items: center; gap: 10px; border-bottom: 1px solid rgba(42,52,65,.5);
+}
+.fp-search-item:last-child { border-bottom: none; }
+.fp-search-item:hover { background: rgba(47,129,247,.16); }
+.fp-search-item.is-added { opacity: .65; }
+.fp-search-main { min-width: 0; }
+.fp-search-title { font-size: 13px; color: var(--text); display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.fp-search-sum { font-size: 11px; color: var(--muted); margin-top: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fp-search-id { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: #79c0ff; flex-shrink: 0; }
