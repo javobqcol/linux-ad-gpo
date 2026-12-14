@@ -46,6 +46,7 @@ KCM_MAP: dict[str, list[str]] = {
 TERMINAL_DESKTOPS = (
     "org.kde.konsole.desktop", "konsole.desktop", "xterm.desktop", "uxterm.desktop",
     "kitty.desktop", "alacritty.desktop", "org.gnome.Terminal.desktop", "org.gnome.Ptyxis.desktop",
+    "org.gnome.Console.desktop",
 )
 
 DISCOVER_APPS = (
@@ -58,6 +59,7 @@ DISCOVER_APPS = (
     "org.kde.discover.apt.urlhandler.desktop",
     "org.kde.discover.flatpak.urlhandler.desktop",
     "org.kde.discover.snap.urlhandler.desktop",
+    "org.gnome.Software.desktop",
 )
 
 DISCOVER_AUTOSTART = (
@@ -69,6 +71,8 @@ SYSSETTINGS_APPS = (
     "systemsettings.desktop",
     "kdesystemsettings.desktop",
     "org.kde.systemsettings.desktop",
+    "org.gnome.Settings.desktop",
+    "gnome-control-center.desktop",
 )
 
 KRUNNER_APPS = (

@@ -20,6 +20,7 @@ from agent.api_client import CoreApiClient  # noqa: E402
 from agent.browsers import apply_browser_policies, merge_firefox_dropins  # noqa: E402
 from agent.config import AgentConfig  # noqa: E402
 from agent.flatpak_worker import compute_flatpak_plan, write_flatpak_desired_if_changed  # noqa: E402
+from agent.gnome_dconf import is_gnome_present, sync_gnome_dconf  # noqa: E402
 from agent.inventory_report import (  # noqa: E402
     MAX_SNIPPET_BYTES,
     build_inventory_payload,
@@ -762,6 +763,98 @@ class TestClientAgentHooks(unittest.TestCase):
         cfg_dirs, data_dirs = resolve_xdg_layer_dirs("jdoe", Path("/run/linux-ad-gpo/xdg/jdoe"), layers_dir=ldir)
         self.assertTrue(cfg_dirs.startswith("/run/sample-ext/xdg/jdoe:/run/linux-ad-gpo/xdg/jdoe:"))
         self.assertTrue(data_dirs.startswith("/run/sample-ext/xdg/jdoe/share:/run/linux-ad-gpo/xdg/jdoe/share:"))
+
+    def test_gnome_dconf_backend_detect_apply_idempotent_and_revert(self) -> None:
+        """GNOME dconf backend skips on KDE-only hosts, applies+locks rules cleanly, and reverts with zero tattooing."""
+        dconf_root = self.base / "dconf"
+        schemas = self.base / "schemas"
+        schemas.mkdir()
+
+        # 1. Pure KDE host (no GNOME schemas) -> automatic no-op
+        with mock.patch("agent.gnome_dconf.shutil.which", return_value="/usr/bin/dconf"), \
+             mock.patch("agent.gnome_dconf.subprocess.run") as m_run:
+            self.assertFalse(is_gnome_present(schemas_dir=schemas))
+            res_skip = sync_gnome_dconf({"kiosk_lock_screen": True}, dconf_root=dconf_root, schemas_dir=schemas)
+            self.assertEqual(res_skip, {"detected": False, "changed": False, "active": False})
+            m_run.assert_not_called()
+
+        # 2. GNOME host detected -> preserves existing distro profile, writes db + locks, runs `dconf update`
+        (schemas / "org.gnome.desktop.background.gschema.xml").write_text("<schemalist/>", encoding="utf-8")
+        (dconf_root / "profile").mkdir(parents=True)
+        (dconf_root / "profile" / "user").write_text("user-db:user\nsystem-db:local\n", encoding="utf-8")
+
+        wp_desktop = self.base / "bg.jpg"
+        wp_lock = self.base / "lock.png"
+        wp_desktop.write_bytes(b"img")
+        wp_lock.write_bytes(b"img2")
+
+        rules = {
+            "desktop_wallpaper": True,
+            "desktop_wallpaper_path": "bg.jpg",
+            "desktop_wallpaper_fit": "center",
+            "lockscreen_wallpaper": True,
+            "lockscreen_wallpaper_path": "lock.png",
+            "lockscreen_wallpaper_fit": "fit",
+            "screen_lock_autolock": True,
+            "screen_lock_timeout_minutes": 5,
+            "kiosk_lock_screen": True,
+            "kiosk_user_switching": True,
+            "block_terminal_apps": True,
+            "disable_sleep": True,
+            "kwin_low_effects": True,
+        }
+        with mock.patch("agent.gnome_dconf.shutil.which", return_value="/usr/bin/dconf"), \
+             mock.patch("agent.gnome_dconf.subprocess.run") as m_run:
+            res_apply = sync_gnome_dconf(
+                rules,
+                desktop_wallpaper_path=str(wp_desktop),
+                lockscreen_wallpaper_path=str(wp_lock),
+                dconf_root=dconf_root,
+                schemas_dir=schemas,
+            )
+            self.assertEqual(res_apply, {"detected": True, "changed": True, "active": True})
+            m_run.assert_called_once()
+            self.assertEqual(m_run.call_args[0][0], ["/usr/bin/dconf", "update"])
+
+            profile_txt = (dconf_root / "profile" / "user").read_text(encoding="utf-8")
+            self.assertIn("user-db:user", profile_txt)
+            self.assertIn("system-db:local", profile_txt)
+            self.assertIn("system-db:gpo", profile_txt)
+
+            db_txt = (dconf_root / "db" / "gpo.d" / "00-linux-ad-gpo").read_text(encoding="utf-8")
+            locks_txt = (dconf_root / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo").read_text(encoding="utf-8")
+            self.assertIn("[org/gnome/desktop/background]", db_txt)
+            self.assertIn("picture-options='centered'", db_txt)
+            self.assertIn("primary-color='#0f172a'", db_txt)
+            self.assertIn("[org/gnome/desktop/screensaver]", db_txt)
+            self.assertIn("picture-options='scaled'", db_txt)
+            self.assertIn("idle-delay=uint32 300", db_txt)
+            self.assertIn("disable-lock-screen=true", db_txt)
+            self.assertIn("disable-user-switching=true", db_txt)
+            self.assertIn("disable-command-line=true", db_txt)
+            self.assertIn("sleep-inactive-ac-type='nothing'", db_txt)
+            self.assertIn("enable-animations=false", db_txt)
+            self.assertIn("/org/gnome/desktop/background/picture-uri", locks_txt)
+            self.assertIn("/org/gnome/desktop/lockdown/disable-command-line", locks_txt)
+
+            # 3. Second pass is idempotent -> no redundant `dconf update`
+            m_run.reset_mock()
+            res_idem = sync_gnome_dconf(
+                rules,
+                desktop_wallpaper_path=str(wp_desktop),
+                lockscreen_wallpaper_path=str(wp_lock),
+                dconf_root=dconf_root,
+                schemas_dir=schemas,
+            )
+            self.assertEqual(res_idem, {"detected": True, "changed": False, "active": True})
+            m_run.assert_not_called()
+
+            # 4. Revert -> removes managed db + locks and runs `dconf update` once
+            res_rev = sync_gnome_dconf({}, dconf_root=dconf_root, schemas_dir=schemas)
+            self.assertEqual(res_rev, {"detected": True, "changed": True, "active": False})
+            self.assertFalse((dconf_root / "db" / "gpo.d" / "00-linux-ad-gpo").exists())
+            self.assertFalse((dconf_root / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo").exists())
+            m_run.assert_called_once()
 
 
 if __name__ == "__main__":

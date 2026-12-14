@@ -24,6 +24,7 @@ from .api_client import CoreApiClient
 from .browsers import apply_browser_policies, merge_firefox_dropins
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
+from .gnome_dconf import sync_gnome_dconf
 from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
 from .shares import sync_shared_resources
@@ -61,7 +62,7 @@ def detect_active_session() -> tuple[str, int]:
             uid = int(uid_s)
         except Exception:
             continue
-        if not u or u in ("sddm", "plasmalogin") or uid < 1000:
+        if not u or u in ("sddm", "plasmalogin", "gdm", "gdm-greeter") or uid < 1000:
             continue
         if not fallback_u:
             fallback_u, fallback_uid = u, uid
@@ -76,7 +77,7 @@ def run_pam_mode(config: AgentConfig) -> int:
     if os.environ.get("PAM_TYPE", "open_session") != "open_session":
         return 0
     user = (os.environ.get("PAM_USER") or "").strip()
-    if not user or user in ("root", "sddm", "plasmalogin"):
+    if not user or user in ("root", "sddm", "plasmalogin", "gdm", "gdm-greeter"):
         return 0
     try:
         pw = pwd.getpwnam(user)
@@ -266,6 +267,23 @@ def run_full_sync(config: AgentConfig) -> int:
                 cleanup_cached_wallpapers(config.backgrounds_dir, "gpo-lockscreen")
             clear_legacy_lockscreen_wallpaper(Path("/etc/xdg/kscreenlockerrc"), 0, 0)
 
+            # Desktop wallpaper cache (shared between KDE Plasma and GNOME dconf backends)
+            desktop_wp_local, desktop_wp_hash = "", ""
+            desktop_wp_enabled = bool(rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"))
+            if desktop_wp_enabled:
+                desktop_wp_local, desktop_wp_hash = download_cached_wallpaper(
+                    config, client, str(rules["desktop_wallpaper_path"]), "gpo-desktop"
+                )
+            else:
+                cleanup_cached_wallpapers(config.backgrounds_dir, "gpo-desktop")
+
+            # Native GNOME dconf backend (automatic no-op on pure KDE machines)
+            sync_gnome_dconf(
+                rules,
+                desktop_wallpaper_path=desktop_wp_local,
+                lockscreen_wallpaper_path=lock_wp,
+            )
+
             # Trigger async Flatpak worker if Machine Flatpak spec changed
             if write_flatpak_desired_if_changed(config, rules):
                 subprocess.run(["systemctl", "start", "--no-block", "linux-ad-gpo-flatpak.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
@@ -303,17 +321,14 @@ def run_full_sync(config: AgentConfig) -> int:
                     )
 
                     kiosk_desktop_locked = any(rules.get(k) is True for k in KIOSK_DESKTOP_LOCK_RULES)
-                    if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):
-                        wp_local, wp_hash = download_cached_wallpaper(config, client, str(rules["desktop_wallpaper_path"]), "gpo-desktop")
-                        if wp_local:
-                            apply_plasma_wallpaper(
-                                config, cur_uid, ugid, cur_user, uhome, wp_local, wp_hash,
-                                kiosk_locked=kiosk_desktop_locked,
-                                fit_mode=rules.get("desktop_wallpaper_fit"),
-                            )
-                    else:
+                    if desktop_wp_local:
+                        apply_plasma_wallpaper(
+                            config, cur_uid, ugid, cur_user, uhome, desktop_wp_local, desktop_wp_hash,
+                            kiosk_locked=kiosk_desktop_locked,
+                            fit_mode=rules.get("desktop_wallpaper_fit"),
+                        )
+                    elif not desktop_wp_enabled:
                         revert_plasma_wallpaper(config, cur_uid, ugid, cur_user, uhome)
-                        cleanup_cached_wallpapers(config.backgrounds_dir, "gpo-desktop")
 
                     sync_shared_resources(
                         config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
