@@ -481,6 +481,64 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertEqual(r_bad.returncode, 2)
             self.assertTrue((cockpit_dir / "plasma-gpo").is_dir())
 
+    def test_plasma_gpo_addon_toggles_and_ext_manager_cli(self) -> None:
+        """plasma-gpo toggles optional addons safely, and ext_manager validates Contract v1 lifecycle."""
+        mod = _load_module("plasma_gpo_addons_test", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        from server.api import ext_manager as ext_mod
+        with tempfile.TemporaryDirectory() as td:
+            addons_dir = Path(td) / "addons"
+            cockpit_dir = Path(td) / "cockpit"
+            (addons_dir / "gpo-wizard").mkdir(parents=True)
+            (addons_dir / "client-deploy").mkdir(parents=True)
+            mod.ADDONS_ROOT = str(addons_dir)
+            mod.COCKPIT_ROOT = str(cockpit_dir)
+            mod.AUDIT_LOG = str(Path(td) / "audit.jsonl")
+
+            res_en = mod.set_addon_enabled("client-deploy", True)
+            self.assertTrue(res_en["ok"])
+            self.assertTrue((cockpit_dir / "client-deploy").is_symlink())
+            res_dis = mod.set_addon_enabled("client-deploy", False)
+            self.assertTrue(res_dis["ok"])
+            self.assertFalse((cockpit_dir / "client-deploy").exists())
+            self.assertFalse(mod.set_addon_enabled("plasma-gpo", False)["ok"])
+
+            # Contract v1 ext_manager discovery & safe uninstaller path checks
+            ext_dir = Path(td) / "extensions.d"
+            opt_dir = Path(td) / "opt"
+            ext_dir.mkdir()
+            (opt_dir / "demo-ext" / "server").mkdir(parents=True)
+            uninst = opt_dir / "demo-ext" / "server" / "uninstall.sh"
+            uninst.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            uninst.chmod(0o755)
+            # Traversal attempt must be rejected
+            (ext_dir / "demo-ext.json").write_text(json.dumps({
+                "id": "demo-ext",
+                "name": "Demo Extension",
+                "version": "1.2.3",
+                "contract_version": "1.0",
+                "ui_url": "https://127.0.0.1:9443",
+                "uninstall_script": "/etc/passwd",
+                "wizard_presets": [{"id": "p1", "scope": "user", "rules": {"disable_doh": True}}],
+            }), encoding="utf-8")
+            items = ext_mod.load_manifests(ext_dir, opt_root=opt_dir, require_root_owner=False)
+            self.assertEqual(len(items), 1)
+            self.assertEqual(items[0]["wizard_presets"], 1)
+            # Falls back from rejected /etc/passwd to safe /opt/demo-ext/server/uninstall.sh
+            self.assertEqual(items[0]["uninstall_script"], str(uninst.resolve()))
+
+            # CLI wrapper list --json works cleanly
+            wrapper = REPO_ROOT / "server" / "scripts" / "ext-ctl.sh"
+            env = {
+                **os.environ,
+                "LINUX_AD_GPO_SERVER_DIR": str(REPO_ROOT / "server"),
+                "LINUX_AD_GPO_EXTENSIONS_DIR": str(ext_dir),
+                "LINUX_AD_GPO_OPT_ROOT": str(opt_dir),
+            }
+            r = subprocess.run(["bash", str(wrapper), "list", "--json"], capture_output=True, text=True, env=env, check=True)
+            parsed = json.loads(r.stdout)
+            self.assertTrue(parsed["ok"])
+            self.assertEqual(parsed["extensions"][0]["id"], "demo-ext")
+
 
 if __name__ == "__main__":
     unittest.main()

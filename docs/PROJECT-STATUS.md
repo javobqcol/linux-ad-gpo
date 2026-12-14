@@ -3,7 +3,7 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-14
-- **Active milestone:** **Core v2.0 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-23` all resolved/dropped)**; **59/59 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons via `linux-ad-gpo-addon {list|enable|disable}`. Multi-DE workstation agent now includes both KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert).
+- **Active milestone:** **Core v2.0 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-23` all resolved/dropped)**; **60/60 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons (toggleable via `linux-ad-gpo-addon` CLI or `plasma-gpo` UI), plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext {list|status|install|uninstall}`). Multi-DE workstation agent includes KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
 - **Next agreed step:** Core v2.0 is frozen for stability — move forward on external Contract v1 extensions (e.g., `../labwatch`) or pick future v2.1+ items from [BACKLOG.md](BACKLOG.md) only if real lab/production usage reveals a need.
 

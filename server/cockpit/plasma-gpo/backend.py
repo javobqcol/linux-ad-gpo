@@ -15,6 +15,7 @@ import datetime
 import json
 import os
 import re
+import shutil
 import socket
 import subprocess
 import sys
@@ -102,6 +103,9 @@ INVENTORY_DIR = _CFG.get("INVENTORY_DIR") or "/var/lib/linux-ad-gpo/inventory"
 WALLPAPER_DIR = _CFG.get("WALLPAPERS_DIR") or "/srv/samba/wallpapers"
 EXTENSIONS_DIR = _CFG.get("EXTENSIONS_DIR") or "/etc/linux-ad-gpo/extensions.d"
 AUDIT_LOG = _CFG.get("AUDIT_LOG_PATH") or "/var/log/linux-ad-gpo/audit.jsonl"
+ADDONS_ROOT = os.environ.get("LINUX_AD_GPO_ADDONS_DIR") or "/opt/linux-ad-gpo/cockpit-addons"
+COCKPIT_ROOT = os.environ.get("LINUX_AD_GPO_COCKPIT_DIR") or "/usr/share/cockpit"
+OPTIONAL_ADDONS = ("gpo-wizard", "client-deploy")
 
 
 def audit_record(action: str, target: str = "", ok_flag: bool = True, details: dict | None = None) -> None:
@@ -340,6 +344,45 @@ def list_extensions() -> list[dict]:
     return items
 
 
+def list_addons() -> list[dict]:
+    """List optional Cockpit addons staged under ADDONS_ROOT and their enabled status."""
+    items = []
+    for name in OPTIONAL_ADDONS:
+        src = Path(ADDONS_ROOT) / name
+        dst = Path(COCKPIT_ROOT) / name
+        items.append({
+            "id": name,
+            "available": src.is_dir(),
+            "enabled": dst.exists() or dst.is_symlink(),
+        })
+    return items
+
+
+def set_addon_enabled(addon_id: str, enabled: bool) -> dict:
+    """Enable or disable a staged optional Cockpit addon safely via symlink."""
+    addon = str(addon_id or "").strip().lower()
+    if addon not in OPTIONAL_ADDONS:
+        return {"ok": False, "error": f"Unknown optional addon: {addon}"}
+    src = Path(ADDONS_ROOT) / addon
+    dst = Path(COCKPIT_ROOT) / addon
+    if enabled:
+        if not src.is_dir():
+            return {"ok": False, "error": f"Addon source not staged at {src}"}
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if dst.exists() and not dst.is_symlink():
+            shutil.rmtree(dst)
+        elif dst.is_symlink():
+            dst.unlink()
+        os.symlink(str(src), str(dst))
+    else:
+        if dst.is_symlink():
+            dst.unlink()
+        elif dst.is_dir():
+            shutil.rmtree(dst)
+    audit_record("set_addon_enabled", addon, True, {"enabled": bool(enabled)})
+    return {"ok": True, "addon": addon, "enabled": bool(enabled), "addons": list_addons()}
+
+
 STARTER_GPOS = {
     "01-workstation-baseline": {
         "name": "01 - Workstation Power & Performance Baseline",
@@ -454,6 +497,7 @@ def get_state() -> None:
         "shares": discover_shares(),
         "wallpapers": discover_wallpapers(),
         "extensions": list_extensions(),
+        "addons": list_addons(),
         "tree": {
             "ou": sorted(ous, key=lambda x: x["label"].lower()),
             "group": sorted(groups, key=lambda x: x["id"]),
@@ -859,5 +903,9 @@ if __name__ == "__main__":
         print(json.dumps(evaluate_effective(sys.argv[2] if len(sys.argv) > 2 else "{}"), ensure_ascii=False))
     elif cmd == "search_flatpak":
         print(json.dumps(search_flatpak(sys.argv[2] if len(sys.argv) > 2 else ""), ensure_ascii=False))
+    elif cmd == "enable_addon":
+        print(json.dumps(set_addon_enabled(sys.argv[2] if len(sys.argv) > 2 else "", True), ensure_ascii=False))
+    elif cmd == "disable_addon":
+        print(json.dumps(set_addon_enabled(sys.argv[2] if len(sys.argv) > 2 else "", False), ensure_ascii=False))
     else:
         print(json.dumps({"ok": False, "error": f"Unknown command: {cmd}"}))

@@ -1089,6 +1089,51 @@
     });
   }
 
+  function renderAddons() {
+    const box = $("addons_container");
+    if (!box) return;
+    box.innerHTML = "";
+    const addons = STATE?.addons || [];
+    if (!addons.length) {
+      box.appendChild(el("p", { class: "hint", text: t("addons_empty") }));
+      return;
+    }
+    addons.forEach((addon) => {
+      const nameKey = `addon_${addon.id.replace(/-/g, "_")}_name`;
+      const descKey = `addon_${addon.id.replace(/-/g, "_")}_desc`;
+      const title = t(nameKey) !== nameKey ? t(nameKey) : addon.id;
+      const desc = t(descKey) !== descKey ? t(descKey) : "";
+      const badge = el("span", {
+        class: `badge ${addon.enabled ? "ok" : ""}`,
+        text: addon.enabled ? t("enabled") : t("disabled"),
+      });
+      const btn = el("button", {
+        type: "button",
+        class: `btn sm ${addon.enabled ? "danger" : "primary"}`,
+        text: addon.enabled ? t("btn_disable_addon") : t("btn_enable_addon"),
+        onclick: async () => {
+          btn.disabled = true;
+          try {
+            await runBackend([addon.enabled ? "disable_addon" : "enable_addon", addon.id]);
+            await refreshState();
+            showToast(t("msg_addon_updated"));
+          } catch (err) {
+            showToast(err.message, true);
+            btn.disabled = false;
+          }
+        },
+      });
+      if (!addon.available && !addon.enabled) btn.disabled = true;
+      const head = el("div", { class: "row-between" }, [el("strong", { text: title }), badge]);
+      const card = el("div", { class: "ext-card" }, [
+        head,
+        el("div", { class: "hint", text: desc }),
+        el("div", { style: "margin-top:8px;" }, [btn]),
+      ]);
+      box.appendChild(card);
+    });
+  }
+
   function renderExtensions() {
     const box = $("extensions_container");
     box.innerHTML = "";
@@ -1098,8 +1143,13 @@
       return;
     }
     exts.forEach((ext) => {
+      const presetCount = Array.isArray(ext.wizard_presets) ? ext.wizard_presets.length : 0;
+      const meta = [el("strong", { text: `${ext.name} v${ext.version || ""}` })];
+      if (presetCount) {
+        meta.push(" ", el("span", { class: "badge", text: `${presetCount} presets` }));
+      }
       const card = el("div", { class: "ext-card" }, [
-        el("strong", { text: `${ext.name} v${ext.version || ""}` }),
+        el("div", {}, meta),
         el("div", { class: "hint", text: ext.description || ext.id }),
       ]);
       if (ext.ui_url) {
@@ -1122,6 +1172,7 @@
     renderLinks();
     populateEffectiveSelectors();
     renderInventory();
+    renderAddons();
     renderExtensions();
   }
 

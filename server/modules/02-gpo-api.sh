@@ -95,6 +95,7 @@ run_mod_02_gpo_api() {
     done
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/ext-ctl.sh" /usr/local/bin/linux-ad-gpo-ext
     # Install workstation deployment bundle for client-deploy Cockpit plugin (R-22)
     local repo_client_dir="${SERVER_DIR}/../client"
     if [ -f "${repo_client_dir}/deploy.sh" ]; then
