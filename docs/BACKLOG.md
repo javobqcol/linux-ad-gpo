@@ -9,6 +9,7 @@
 - ~~**Image Fit / Scaling Modes (`R-10`):**~~ **Done** — *Fill*, *Fit*, *Center*, *Stretch* + dark `#0f172a` fill + full revert across SDDM, Plasma 6, lockscreen, and GNOME `dconf`.
 - ~~**Decoupled Samba Shares & Kerberized NFSv4 (`R-11`):**~~ **Done** — pure AD DC `smb.conf` + `include = /etc/samba/shares.conf`, `linux-ad-gpo-share` CLI with POSIX+NTACL inheritance, and Kerberized NFSv4 (`sec=krb5/krb5i/krb5p`).
 - ~~**GNOME Desktop Backend (`gnome_dconf.py`):**~~ **Done** — native `/etc/dconf/db/gpo.d/` + locks + `dconf update` auto-detected on GNOME hosts (automatic no-op on KDE-only hosts).
+- **Folder Redirection (Core GPO):** Selective Windows-style Folder Redirection (`Documents`, `Desktop`, `Pictures`, etc.) via official freedesktop XDG `user-dirs.dirs` over Kerberized NFSv4/SMB3, keeping `~/.config` and caches local with clean offline fallback (never mutating `smb.conf`).
 - **Display Manager Abstraction (`plasma-login-manager` & GDM):** Keep login-screen GPOs (wallpaper, scaling, branding) and password-expiry handling DM-agnostic. Add native `/etc/plasmalogin.conf.d/` support once upstream KDE resolves `#515108` (hide user list / username+password input for AD fleets) and `plasma-login-manager#49` (`PAM_NEW_AUTHTOK_REQD`), and `/etc/dconf/db/gdm.d/` for GDM login screen branding (GDM already handles `PAM_NEW_AUTHTOK_REQD` natively via PAM/SSSD).
 - **Printers (CUPS) GPO & Simple Native Quotas:** Machine-scope `printers` GPO deploying driverless IPP Everywhere queues via `lpadmin` (decoupled by URI — works on DC, dedicated print server, or container, zero tattooing on unlink) + optional central CUPS queue management using native `job-page-limit` / `job-quota-period` and AD group ACLs (`-u allow:@group`).
 - **User Profile Photos (`thumbnailPhoto` in AD):** Upload/crop user avatar photos in Cockpit `ad-directory` (stored in standard AD `thumbnailPhoto`) and sync automatically to `~/.face.icon` / AccountsService for Plasma 6, SDDM, and extension portals.
@@ -17,7 +18,6 @@
 
 - **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g. `0`/hidden for kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig`).
 - **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
-- **Folder Redirection (Core GPO):** Basic Windows-style Folder Redirection (`Documents`, `Desktop`, etc. to network storage) as the reliable core default.
 - **Samba `usershares` GPO:** Policy controlling whether desktop users are allowed to create local Samba `usershares` (e.g. from Dolphin).
 
 ## P3 — Future / Optional (v3.0+)
