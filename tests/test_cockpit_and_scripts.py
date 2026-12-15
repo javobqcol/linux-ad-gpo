@@ -583,6 +583,50 @@ class TestCockpitAndScripts(unittest.TestCase):
         agent_sh = (REPO_ROOT / "client" / "lib" / "02-gpo-agent.sh").read_text(encoding="utf-8")
         self.assertIn("/etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg", agent_sh)
 
+    def test_r25_client_deploy_probe_uses_stdin_python_no_shell_quoting(self) -> None:
+        """R-25: probe_host pipes PROBE_REMOTE_PY over stdin to `python3 -` with zero shell quoting."""
+        from unittest import mock
+
+        mod = _load_module("client_deploy_backend_r25", REPO_ROOT / "server" / "cockpit" / "client-deploy" / "backend.py")
+        # 1. Execute PROBE_REMOTE_PY directly via `python3 -` stdin to confirm valid syntax and JSON output
+        local_run = subprocess.run(
+            [sys.executable, "-"],
+            input=mod.PROBE_REMOTE_PY,
+            capture_output=True,
+            text=True,
+            timeout=10,
+            check=True,
+        )
+        local_info = json.loads(local_run.stdout.strip().splitlines()[-1])
+        for key in ("hostname", "distro", "installed", "agent_version", "timer", "ad_joined"):
+            self.assertIn(key, local_info)
+
+        # 2. Verify probe_host passes `python3 -` as remote cmd and PROBE_REMOTE_PY via stdin
+        fake_res = subprocess.CompletedProcess(
+            args=["ssh"],
+            returncode=0,
+            stdout=json.dumps({
+                "hostname": "V2-ARCH",
+                "distro": "Arch Linux",
+                "installed": True,
+                "agent_version": "2.0.0-dev",
+                "timer": "active",
+                "ad_joined": True,
+            }) + "\n",
+            stderr="",
+        )
+        with mock.patch.object(mod.shutil, "which", return_value="/usr/bin/sshpass"), \
+             mock.patch.object(mod.subprocess, "run", return_value=fake_res) as m_run:
+            out = mod.probe_host({"host": "10.10.0.114", "ssh_user": "estudiante", "ssh_pass": "secret"})
+
+        self.assertTrue(out["ok"])
+        self.assertEqual(out["probe"]["hostname"], "V2-ARCH")
+        self.assertEqual(out["probe"]["ad_joined"], True)
+        called_cmd = m_run.call_args[0][0]
+        self.assertEqual(called_cmd[-1], "python3 -")
+        self.assertIn("-T", called_cmd)
+        self.assertEqual(m_run.call_args.kwargs.get("input"), mod.PROBE_REMOTE_PY)
+
 
 if __name__ == "__main__":
     unittest.main()

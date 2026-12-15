@@ -52,6 +52,38 @@ HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 USER_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 OU_RE = re.compile(r"^[A-Za-z0-9,=._ -]{1,160}$")
 
+# Passed over stdin to `ssh ... "python3 -"` so zero remote shell quoting/escaping is required (R-25).
+PROBE_REMOTE_PY = r'''
+import json, re, shutil, socket, subprocess
+from pathlib import Path
+
+osr = Path("/etc/os-release").read_text(errors="ignore") if Path("/etc/os-release").is_file() else ""
+m_os = re.search(r'^PRETTY_NAME="?([^\n"]+)"?', osr, re.M)
+init_p = Path("/usr/local/lib/linux-ad-gpo/agent/__init__.py")
+m_v = (
+    re.search(r'AGENT_VERSION\s*=\s*["\']([^"\']+)["\']', init_p.read_text(errors="ignore"))
+    if init_p.is_file()
+    else None
+)
+tmr = (
+    subprocess.run(["systemctl", "is-active", "linux-ad-gpo-sync.timer"], capture_output=True, text=True).stdout.strip()
+    if shutil.which("systemctl")
+    else ""
+)
+joined = bool(
+    shutil.which("net")
+    and subprocess.run(["net", "ads", "testjoin"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+)
+print(json.dumps({
+    "hostname": socket.gethostname(),
+    "distro": m_os.group(1) if m_os else "linux",
+    "installed": init_p.is_file(),
+    "agent_version": m_v.group(1) if m_v else "",
+    "timer": tmr,
+    "ad_joined": joined,
+}))
+'''.lstrip()
+
 
 def locate_client_dir() -> Path | None:
     for cand in CLIENT_DIR_CANDS:
@@ -221,6 +253,7 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
 
     ssh_cmd = [
         "ssh",
+        "-T",
         "-o", "ConnectTimeout=6",
         "-o", "StrictHostKeyChecking=accept-new",
         "-o", "NumberOfPasswordPrompts=1",
@@ -231,20 +264,7 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
     if not ssh_pass:
         ssh_cmd += ["-o", "BatchMode=yes"]
 
-    probe_script = (
-        'python3 -c \''
-        'import json, os, re, shutil, socket, subprocess; '
-        'from pathlib import Path; '
-        'osr = Path("/etc/os-release").read_text(errors="ignore") if Path("/etc/os-release").is_file() else ""; '
-        'm_os = re.search(r"^PRETTY_NAME=\\"?([^\\n\\"]+)\\"?", osr, re.M); '
-        'init_p = Path("/usr/local/lib/linux-ad-gpo/agent/__init__.py"); '
-        'm_v = re.search(r"AGENT_VERSION\\s*=\\s*[\\\"\\\x27]([^\\\"\\\x27]+)[\\\"\\\x27]", init_p.read_text(errors="ignore")) if init_p.is_file() else None; '
-        'tmr = subprocess.run(["systemctl", "is-active", "linux-ad-gpo-sync.timer"], capture_output=True, text=True).stdout.strip(); '
-        'joined = bool(shutil.which("net") and subprocess.run(["net", "ads", "testjoin"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0); '
-        'print(json.dumps({"hostname": socket.gethostname(), "distro": m_os.group(1) if m_os else "linux", "installed": init_p.is_file(), "agent_version": m_v.group(1) if m_v else "", "timer": tmr, "ad_joined": joined}))'
-        '\''
-    )
-    ssh_cmd += [f"{ssh_user}@{target}", probe_script]
+    ssh_cmd += [f"{ssh_user}@{target}", "python3 -"]
 
     env = dict(os.environ)
     run_cmd = ssh_cmd
@@ -254,7 +274,18 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         env["SSHPASS"] = ssh_pass
         run_cmd = ["sshpass", "-e", *ssh_cmd]
 
-    res = subprocess.run(run_cmd, env=env, capture_output=True, text=True, timeout=15, check=False)
+    try:
+        res = subprocess.run(
+            run_cmd,
+            input=PROBE_REMOTE_PY,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return {"ok": False, "error": f"SSH probe timed out connecting to '{target}'."}
     if res.returncode != 0:
         err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
         if "permission denied" in err.lower():
