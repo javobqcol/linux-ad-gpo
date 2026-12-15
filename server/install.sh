@@ -36,21 +36,32 @@ fi
 
 ui_log_init
 
+_sanitize_regional() {
+    local val="${1:-}" fallback="$2"
+    val=$(printf '%s' "$val" | xargs 2>/dev/null || printf '%s' "$val")
+    case "$val" in
+        ""|"(unset)"|"n/a"|"N/A"|"none"|"None") printf '%s' "$fallback" ;;
+        *) printf '%s' "$val" ;;
+    esac
+}
+
 # --- Regional & network auto-detection ---
 detect_regional_defaults() {
     local det_loc det_tz det_km_c det_km_x
     det_loc=$(localectl status 2>/dev/null | awk -F= '/LANG=/{print $2; exit}' || true)
-    [ -z "$det_loc" ] && det_loc="${LANG:-en_US.UTF-8}"
+    det_loc=$(_sanitize_regional "$det_loc" "${LANG:-en_US.UTF-8}")
+    det_loc=$(_sanitize_regional "$det_loc" "en_US.UTF-8")
     det_tz=$(timedatectl show -p Timezone --value 2>/dev/null || cat /etc/timezone 2>/dev/null || echo "UTC")
+    det_tz=$(_sanitize_regional "$det_tz" "UTC")
     det_km_c=$(localectl status 2>/dev/null | awk -F': ' '/VC Keymap/{print $2; exit}' || true)
-    [ -z "$det_km_c" ] || [ "$det_km_c" = "(unset)" ] && det_km_c="us"
+    det_km_c=$(_sanitize_regional "$det_km_c" "us")
     det_km_x=$(localectl status 2>/dev/null | awk -F': ' '/X11 Layout/{print $2; exit}' || true)
-    [ -z "$det_km_x" ] && det_km_x="us"
+    det_km_x=$(_sanitize_regional "$det_km_x" "us")
 
-    LOCALE="${LOCALE:-$det_loc}"
-    TIMEZONE="${TIMEZONE:-$det_tz}"
-    KEYMAP_CONSOLE="${KEYMAP_CONSOLE:-$det_km_c}"
-    KEYMAP_X11="${KEYMAP_X11:-$det_km_x}"
+    LOCALE=$(_sanitize_regional "${LOCALE:-$det_loc}" "$det_loc")
+    TIMEZONE=$(_sanitize_regional "${TIMEZONE:-$det_tz}" "$det_tz")
+    KEYMAP_CONSOLE=$(_sanitize_regional "${KEYMAP_CONSOLE:-$det_km_c}" "$det_km_c")
+    KEYMAP_X11=$(_sanitize_regional "${KEYMAP_X11:-$det_km_x}" "$det_km_x")
 }
 
 detect_network_defaults() {

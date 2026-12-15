@@ -10,10 +10,11 @@ payload_base_sddm() {
     cat << EOF_BASE_VARS
 ORG_NAME="${ORG_NAME:-Example Organization}"
 DOMAIN="${DOMAIN}"
-TIMEZONE="${TIMEZONE:-UTC}"
-LOCALE="${LOCALE:-en_US.UTF-8}"
-KEYMAP_CONSOLE="${KEYMAP_CONSOLE:-us}"
-KEYMAP_X11="${KEYMAP_X11:-us}"
+OVERRIDE_REGIONAL="${OVERRIDE_REGIONAL:-0}"
+TIMEZONE="${TIMEZONE:-}"
+LOCALE="${LOCALE:-}"
+KEYMAP_CONSOLE="${KEYMAP_CONSOLE:-}"
+KEYMAP_X11="${KEYMAP_X11:-}"
 PACMAN_CACHE_URL="${PACMAN_CACHE_URL:-}"
 GPO_HEALTH_URL="${health_url}"
 SDDM_THEME_STYLE="${SDDM_THEME_STYLE:-dark}"
@@ -22,7 +23,29 @@ EOF_BASE_VARS
     cat << 'EOF_BASE_BODY'
 set -euo pipefail
 
-echo "[$_GPO_H] ── Applying workstation baseline (KDE Plasma 6 / SDDM) ──"
+# Detect desktop environment / display manager before touching DM packages (R-24)
+_has_plasma=0
+if command -v plasmashell >/dev/null 2>&1 || [ -f /usr/share/wayland-sessions/plasma.desktop ] || [ -f /usr/share/xsessions/plasma.desktop ]; then
+    _has_plasma=1
+fi
+_has_gdm=0
+for _gdm_svc in gdm.service gdm3.service; do
+    if systemctl is-active --quiet "$_gdm_svc" 2>/dev/null || systemctl is-enabled --quiet "$_gdm_svc" 2>/dev/null; then
+        _has_gdm=1
+        break
+    fi
+done
+if [ "$_has_gdm" = "0" ] && [ -L /etc/systemd/system/display-manager.service ]; then
+    case "$(readlink -f /etc/systemd/system/display-manager.service 2>/dev/null || true)" in
+        */gdm.service|*/gdm3.service) _has_gdm=1 ;;
+    esac
+fi
+_use_sddm=1
+if [ "$_has_gdm" = "1" ] && [ "$_has_plasma" = "0" ]; then
+    _use_sddm=0
+fi
+
+echo "[$_GPO_H] ── Applying workstation baseline ($([ "$_use_sddm" = "1" ] && echo "KDE Plasma 6 / SDDM" || echo "GNOME / GDM preserved")) ──"
 
 # 1. Optional Arch Linux local Pacman cache mirror
 if [ "$GPO_PKG_MGR" = "pacman" ] && [ -n "$PACMAN_CACHE_URL" ] && [ -f /etc/pacman.d/mirrorlist ]; then
@@ -32,28 +55,54 @@ if [ "$GPO_PKG_MGR" = "pacman" ] && [ -n "$PACMAN_CACHE_URL" ] && [ -f /etc/pacm
     fi
 fi
 
-# 2. Timezone, locale, and keyboard defaults
+# 2. Time sync (NTP for Kerberos) & optional regional override (R-24: preserve workstation locale/tz/keymap by default)
 if command -v timedatectl >/dev/null 2>&1; then
-    timedatectl set-timezone "$TIMEZONE" 2>/dev/null || true
     timedatectl set-ntp true 2>/dev/null || true
 fi
-if [ -f /etc/locale.gen ]; then
-    sed -i -E "s/^#[[:space:]]*(${LOCALE}[[:space:]]+UTF-8)/\1/" /etc/locale.gen
-    locale-gen >/dev/null 2>&1 || true
-fi
-printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
-printf 'KEYMAP=%s\n' "$KEYMAP_CONSOLE" > /etc/vconsole.conf
-mkdir -p /etc/X11/xorg.conf.d
-cat > /etc/X11/xorg.conf.d/00-keyboard.conf << EOF_KB
+
+_valid_regional() {
+    local v="${1:-}"
+    case "$v" in
+        ""|"(unset)"|"n/a"|"N/A"|"none"|"None") return 1 ;;
+    esac
+    [[ "$v" =~ ^[A-Za-z0-9._/@+-]+$ ]]
+}
+
+if [ "${OVERRIDE_REGIONAL:-0}" = "1" ]; then
+    if _valid_regional "$TIMEZONE" && [ -f "/usr/share/zoneinfo/${TIMEZONE}" ] && command -v timedatectl >/dev/null 2>&1; then
+        timedatectl set-timezone "$TIMEZONE" 2>/dev/null || true
+    fi
+    if _valid_regional "$LOCALE"; then
+        if [ -f /etc/locale.gen ]; then
+            sed -i -E "s/^#[[:space:]]*(${LOCALE}[[:space:]]+UTF-8)/\1/" /etc/locale.gen
+            locale-gen >/dev/null 2>&1 || true
+        fi
+        printf 'LANG=%s\n' "$LOCALE" > /etc/locale.conf
+    fi
+    if _valid_regional "$KEYMAP_CONSOLE"; then
+        printf 'KEYMAP=%s\n' "$KEYMAP_CONSOLE" > /etc/vconsole.conf
+    fi
+    if _valid_regional "$KEYMAP_X11"; then
+        mkdir -p /etc/X11/xorg.conf.d
+        cat > /etc/X11/xorg.conf.d/00-keyboard.conf << EOF_KB
 Section "InputClass"
     Identifier "system-keyboard"
     MatchIsKeyboard "on"
     Option "XkbLayout" "${KEYMAP_X11}"
 EndSection
 EOF_KB
+    fi
+    echo "[$_GPO_H] Applied explicit regional override (OVERRIDE_REGIONAL=1)."
+else
+    echo "[$_GPO_H] Preserving existing workstation locale/timezone/keymap (NTP enabled)."
+fi
 
 # 3. Core workstation packages
-gpo_pkg_install sddm avahi earlyoom ethtool zram flatpak
+if [ "$_use_sddm" = "1" ]; then
+    gpo_pkg_install sddm avahi earlyoom ethtool zram flatpak
+else
+    gpo_pkg_install avahi earlyoom ethtool zram flatpak
+fi
 
 if command -v flatpak >/dev/null 2>&1; then
     flatpak remote-add --if-not-exists --system flathub https://dl.flathub.org/repo/flathub.flatpakrepo >/dev/null 2>&1 || true
@@ -155,7 +204,8 @@ for fdir in /etc/chromium /etc/opt/chrome; do
 done
 printf '%s\n' '--password-store=basic' > /etc/chromium-flags.conf
 
-# 9. Neutral SDDM Qt6 QML greeter theme (linux-ad-gpo — 3 presets: dark | light | split + SVG status icons)
+# 9. Neutral SDDM Qt6 QML greeter theme (skipped on pure GNOME/GDM workstations without Plasma, R-24)
+if [ "$_use_sddm" = "1" ]; then
 THEME_DIR="/usr/share/sddm/themes/linux-ad-gpo"
 ICONS_DIR="${THEME_DIR}/icons"
 mkdir -p "$THEME_DIR" "$ICONS_DIR" /usr/local/share/backgrounds /etc/sddm.conf.d /var/lib/sddm
@@ -1181,5 +1231,9 @@ systemctl enable --force sddm.service >/dev/null 2>&1 || true
 gpo_selinux_relabel /usr/share/sddm/themes/linux-ad-gpo /etc/sddm.conf.d /usr/local/bin/linux-ad-gpo-enable-wol
 
 echo "[$_GPO_H] ✔ Workstation baseline & SDDM theme configured."
+else
+    gpo_selinux_relabel /usr/local/bin/linux-ad-gpo-enable-wol
+    echo "[$_GPO_H] ✔ Workstation baseline configured (GDM preserved; SDDM skipped on GNOME-only host)."
+fi
 EOF_BASE_BODY
 }

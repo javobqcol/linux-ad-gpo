@@ -116,6 +116,12 @@ run_mod_02_gpo_api() {
         _generate_internal_pki
     fi
 
+    # Guard against headless localectl placeholders such as "(unset)" or "n/a" (R-24)
+    case "${LOCALE:-}" in ""|"(unset)"|"n/a"|"N/A"|"none") LOCALE="en_US.UTF-8" ;; esac
+    case "${TIMEZONE:-}" in ""|"(unset)"|"n/a"|"N/A"|"none") TIMEZONE="UTC" ;; esac
+    case "${KEYMAP_CONSOLE:-}" in ""|"(unset)"|"n/a"|"N/A"|"none") KEYMAP_CONSOLE="us" ;; esac
+    case "${KEYMAP_X11:-}" in ""|"(unset)"|"n/a"|"N/A"|"none") KEYMAP_X11="us" ;; esac
+
     # Write Contract v1 discovery file /etc/linux-ad-gpo/server.conf
     ui_step "Writing /etc/linux-ad-gpo/server.conf (0640 root:linux-ad-gpo)"
     cat << EOF_CONF > /etc/linux-ad-gpo/server.conf

@@ -539,6 +539,50 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertTrue(parsed["ok"])
             self.assertEqual(parsed["extensions"][0]["id"], "demo-ext")
 
+    def test_r24_regional_sanitization_and_gdm_preservation(self) -> None:
+        """R-24: never persist (unset), preserve workstation regional defaults, respect GDM, systemd XDG generator."""
+        # 1. ServerConfig sanitizes legacy "(unset)" / "n/a" values from server.conf
+        sys.path.insert(0, str(REPO_ROOT))
+        from server.api.config import ServerConfig
+
+        with tempfile.TemporaryDirectory() as td:
+            conf = Path(td) / "server.conf"
+            conf.write_text(
+                'DOMAIN="ad.example.internal"\n'
+                'LOCALE="(unset)"\n'
+                'TIMEZONE="n/a"\n'
+                'KEYMAP_CONSOLE="(unset)"\n'
+                'KEYMAP_X11="(unset)"\n',
+                encoding="utf-8",
+            )
+            cfg = ServerConfig.from_file(conf)
+            self.assertEqual(cfg.locale, "en_US.UTF-8")
+            self.assertEqual(cfg.timezone, "UTC")
+            self.assertEqual(cfg.keymap_console, "us")
+            self.assertEqual(cfg.keymap_x11, "us")
+
+        # 2. server/install.sh _sanitize_regional strips "(unset)" / "n/a"
+        install_sh = (REPO_ROOT / "server" / "install.sh").read_text(encoding="utf-8")
+        self.assertIn("_sanitize_regional()", install_sh)
+        self.assertIn('"(unset)"', install_sh)
+
+        # 3. 01-base-sddm.sh renders valid bash, preserves regional by default (NTP only), and respects GDM
+        render_cmd = (
+            f'source "{REPO_ROOT / "client" / "lib" / "01-base-sddm.sh"}"; '
+            'DOMAIN="ad.example.internal" SERVER_IP="10.10.0.10" KEYMAP_X11="(unset)" payload_base_sddm'
+        )
+        rendered = subprocess.run(["bash", "-c", render_cmd], capture_output=True, text=True, check=True).stdout
+        subprocess.run(["bash", "-n"], input=rendered, text=True, check=True)
+        self.assertIn('OVERRIDE_REGIONAL="0"', rendered)
+        self.assertIn('timedatectl set-ntp true', rendered)
+        self.assertIn('if [ "${OVERRIDE_REGIONAL:-0}" = "1" ]; then', rendered)
+        self.assertIn('if [ "$_has_gdm" = "1" ] && [ "$_has_plasma" = "0" ]; then', rendered)
+        self.assertIn('if [ "$_use_sddm" = "1" ]; then', rendered)
+
+        # 4. 02-gpo-agent.sh installs systemd user-environment-generator for GNOME Wayland XDG_DATA_DIRS
+        agent_sh = (REPO_ROOT / "client" / "lib" / "02-gpo-agent.sh").read_text(encoding="utf-8")
+        self.assertIn("/etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg", agent_sh)
+
 
 if __name__ == "__main__":
     unittest.main()

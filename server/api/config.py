@@ -97,6 +97,12 @@ class ServerConfig:
             except ValueError:
                 return default
 
+        def _clean_regional(val: str | None, default: str) -> str:
+            cleaned = (val or "").strip()
+            if not cleaned or cleaned.lower() in ("(unset)", "n/a", "none"):
+                return default
+            return cleaned
+
         dc_servers_raw = raw.get("DC_SERVERS", "")
         dc_servers = [s.strip() for s in dc_servers_raw.split(",") if s.strip()]
 
@@ -123,9 +129,9 @@ class ServerConfig:
             audit_log_path=raw.get("AUDIT_LOG_PATH", "/var/log/linux-ad-gpo/audit.jsonl"),
             sam_ldb_path=raw.get("SAM_LDB_PATH", "/var/lib/samba/private/sam.ldb"),
             sysvol_gpo_dir=raw.get("SYSVOL_GPO_DIR", ""),
-            locale=raw.get("LOCALE", "en_US.UTF-8"),
-            timezone=raw.get("TIMEZONE", "UTC"),
-            keymap_console=raw.get("KEYMAP_CONSOLE", "us"),
-            keymap_x11=raw.get("KEYMAP_X11", "us"),
+            locale=_clean_regional(raw.get("LOCALE"), "en_US.UTF-8"),
+            timezone=_clean_regional(raw.get("TIMEZONE"), "UTC"),
+            keymap_console=_clean_regional(raw.get("KEYMAP_CONSOLE"), "us"),
+            keymap_x11=_clean_regional(raw.get("KEYMAP_X11"), "us"),
             require_token=_bool("GPO_API_REQUIRE_TOKEN", True),
         )

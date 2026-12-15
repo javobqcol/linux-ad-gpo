@@ -856,6 +856,44 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse((dconf_root / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo").exists())
             m_run.assert_called_once()
 
+    def test_r24_hide_unmanaged_epiphany_when_browser_restrictions_active(self) -> None:
+        """R-24: hide org.gnome.Epiphany.desktop when managed browser restrictions are active and revert cleanly."""
+        uid, gid, user = 20015, 20015, "gnomeuser"
+        apps_dir = self.cfg.xdg_base / user / "share" / "applications"
+
+        # Homepage-only policy does NOT hide Epiphany (no security restriction)
+        res_hp = sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user,
+            rules={"browser_homepage": True, "browser_homepage_url": "https://intranet.example.internal"},
+            pam_mode=False,
+        )
+        self.assertFalse(res_hp["block_unmanaged_browsers"])
+        self.assertFalse((apps_dir / "org.gnome.Epiphany.desktop").exists())
+
+        # Any browser restriction hides org.gnome.Epiphany.desktop + epiphany.desktop
+        res_on = sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user,
+            rules={"browser_url_blocklist": True, "browser_url_blocklist_list": "social.example.com"},
+            pam_mode=False,
+        )
+        self.assertTrue(res_on["block_unmanaged_browsers"])
+        ep_file = apps_dir / "org.gnome.Epiphany.desktop"
+        self.assertTrue(ep_file.is_file())
+        txt = ep_file.read_text(encoding="utf-8")
+        self.assertIn("Hidden=true", txt)
+        self.assertIn("NoDisplay=true", txt)
+        self.assertTrue((apps_dir / "epiphany.desktop").is_file())
+
+        # Disabling browser restrictions removes the hidden overlays cleanly
+        res_off = sync_kde_kiosk_and_guards(
+            self.cfg, uid=uid, gid=gid, username=user,
+            rules={"browser_url_blocklist": False},
+            pam_mode=False,
+        )
+        self.assertFalse(res_off["block_unmanaged_browsers"])
+        self.assertFalse(ep_file.exists())
+        self.assertFalse((apps_dir / "epiphany.desktop").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

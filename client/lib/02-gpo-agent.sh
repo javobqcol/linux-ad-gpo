@@ -147,10 +147,44 @@ if [ -n "${USER:-}" ] && [ -d /etc/linux-ad-gpo/xdg-layers.d ]; then
     unset _gpo_cfg _gpo_data _f _line _dir
 fi
 '
-install -d -m 0755 /etc/profile.d /etc/xdg/plasma-workspace/env
+install -d -m 0755 /etc/profile.d /etc/xdg/plasma-workspace/env /etc/systemd/user-environment-generators
 printf '%s' "$XDG_LOADER" > /etc/profile.d/linux-ad-gpo-xdg.sh
 printf '%s' "$XDG_LOADER" > /etc/xdg/plasma-workspace/env/linux-ad-gpo-xdg.sh
 chmod 0755 /etc/profile.d/linux-ad-gpo-xdg.sh /etc/xdg/plasma-workspace/env/linux-ad-gpo-xdg.sh
+
+cat > /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg << 'EOF_XDG_GEN'
+#!/usr/bin/env sh
+# linux-ad-gpo Contract v1 — systemd user environment generator (GNOME Wayland / Plasma 6)
+_user="${USER:-$(id -un 2>/dev/null || true)}"
+[ -n "$_user" ] && [ -d /etc/linux-ad-gpo/xdg-layers.d ] || exit 0
+_gpo_cfg=""
+_gpo_data=""
+for _f in /etc/linux-ad-gpo/xdg-layers.d/*.conf; do
+    [ -r "$_f" ] || continue
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        case "$_line" in
+            ""|\#*) continue ;;
+        esac
+        _dir=$(printf "%s" "$_line" | sed "s|\${USER}|${_user}|g")
+        [ -n "$_dir" ] || continue
+        _gpo_cfg="${_gpo_cfg:+${_gpo_cfg}:}${_dir}"
+        _gpo_data="${_gpo_data:+${_gpo_data}:}${_dir}/share"
+    done < "$_f"
+done
+if [ -n "$_gpo_cfg" ]; then
+    case ":${XDG_CONFIG_DIRS:-}:" in
+        *":${_gpo_cfg}:"*) ;;
+        *) printf 'XDG_CONFIG_DIRS=%s\n' "${_gpo_cfg}:${XDG_CONFIG_DIRS:-/etc/xdg}" ;;
+    esac
+fi
+if [ -n "$_gpo_data" ]; then
+    case ":${XDG_DATA_DIRS:-}:" in
+        *":${_gpo_data}:"*) ;;
+        *) printf 'XDG_DATA_DIRS=%s\n' "${_gpo_data}:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}" ;;
+    esac
+fi
+EOF_XDG_GEN
+chmod 0755 /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg
 
 # 6. Contract v1 Hook #3: Non-destructive execution guards (/run/linux-ad-gpo/guards/$USER/<app>.*)
 for app in konsole plasma-discover systemsettings; do
@@ -292,6 +326,7 @@ gpo_selinux_relabel \
     /usr/local/bin/plasma-discover \
     /usr/local/bin/systemsettings \
     /etc/linux-ad-gpo \
+    /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg \
     /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules \
     /etc/pam.d/sddm \
     /etc/pam.d/linux-ad-gpo

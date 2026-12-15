@@ -80,6 +80,22 @@ KRUNNER_APPS = (
     "krunner.desktop",
 )
 
+# Unmanaged browsers lacking enterprise policy support (hidden while browser restrictions are active, R-24)
+UNMANAGED_BROWSER_APPS = (
+    "org.gnome.Epiphany.desktop",
+    "epiphany.desktop",
+)
+
+BROWSER_RESTRICTION_RULES = (
+    "block_incognito",
+    "block_devtools",
+    "block_add_person",
+    "safe_search",
+    "disable_doh",
+    "block_extensions",
+    "browser_url_blocklist",
+)
+
 KRUNNER_SHORTCUTS_CONTENT = (
     "[services][org.kde.krunner.desktop]\n"
     "_launch[$i]=none\n"
@@ -456,12 +472,14 @@ def sync_kde_kiosk_and_guards(
     block_term = rules.get("block_terminal_apps") is True
     block_disc = rules.get("disable_discover") is True
     block_ss = rules.get("block_systemsettings") is True
+    block_unmanaged_browsers = any(rules.get(k) is True for k in BROWSER_RESTRICTION_RULES)
 
     _toggle_desktop_hides(block_term, TERMINAL_DESKTOPS, "Terminal", apps_dir)
     _toggle_desktop_hides(block_disc, DISCOVER_APPS, "Discover", apps_dir)
     _toggle_desktop_hides(block_disc, DISCOVER_AUTOSTART, "Discover", autostart_dir)
     _toggle_desktop_hides(block_ss, SYSSETTINGS_APPS, "System Settings", apps_dir)
     _toggle_desktop_hides(block_krunner, KRUNNER_APPS, "KRunner", apps_dir, silent_exec=True)
+    _toggle_desktop_hides(block_unmanaged_browsers, UNMANAGED_BROWSER_APPS, "Web", apps_dir)
 
     config.guards_base.mkdir(parents=True, exist_ok=True)
     os.chmod(config.guards_base, 0o755)
@@ -562,4 +580,5 @@ def sync_kde_kiosk_and_guards(
         "block_discover": block_disc,
         "block_systemsettings": block_ss,
         "block_krunner": block_krunner,
+        "block_unmanaged_browsers": block_unmanaged_browsers,
     }

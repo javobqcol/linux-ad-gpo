@@ -22,11 +22,13 @@ TOTAL_HOSTS=20
 SSH_USER="admin"
 DC_SSH_USER="admin"
 
-# Regional defaults (inherited from server.conf when available)
-TIMEZONE="UTC"
-LOCALE="en_US.UTF-8"
-KEYMAP_CONSOLE="us"
-KEYMAP_X11="us"
+# Regional settings: workstations preserve their own locale/timezone/keymap by default (NTP is always enabled).
+# Set OVERRIDE_REGIONAL="1" only if you explicitly want deploy.sh --tasks base to overwrite them.
+OVERRIDE_REGIONAL="0"
+TIMEZONE=""
+LOCALE=""
+KEYMAP_CONSOLE=""
+KEYMAP_X11=""
 
 # Optional Arch Linux local Pacman cache URL (leave empty if unused)
 PACMAN_CACHE_URL=""
