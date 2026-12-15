@@ -46,6 +46,7 @@ CLIENT_DIR_CANDS = [
     _HERE.parents[2] / "client",
 ]
 DC_SSH_KEY = Path(os.environ.get("LINUX_AD_GPO_SSH_KEY", "/root/.ssh/linux_ad_gpo_ed25519"))
+DEPLOY_SVC_USER = "linux-ad-gpo-deploy"
 
 VALID_TASKS: tuple[str, ...] = ("ad-join", "base", "agent", "upgrade", "ssh-key", "reboot", "poweroff")
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -253,7 +254,7 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
             "error": f"No DC SSH key is configured and no SSH password was provided for '{ssh_user}@{target}'. Enter the local admin SSH username & ephemeral password, or generate/install the DC SSH key first.",
         }
 
-    ssh_cmd = [
+    ssh_base = [
         "ssh",
         "-T",
         "-o", "ConnectTimeout=6",
@@ -262,32 +263,41 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         "-o", "PreferredAuthentications=publickey,password,keyboard-interactive",
     ]
     if DC_SSH_KEY.is_file():
-        ssh_cmd += ["-i", str(DC_SSH_KEY)]
+        ssh_base += ["-i", str(DC_SSH_KEY)]
     if not ssh_pass:
-        ssh_cmd += ["-o", "BatchMode=yes"]
+        ssh_base += ["-o", "BatchMode=yes"]
 
-    ssh_cmd += [f"{ssh_user}@{target}", "python3 -"]
+    # When probing passwordless with the DC SSH key, try the dedicated key-only service account first.
+    cand_users = [ssh_user]
+    if not ssh_pass and DC_SSH_KEY.is_file() and ssh_user != DEPLOY_SVC_USER:
+        cand_users = [DEPLOY_SVC_USER, ssh_user]
 
     env = dict(os.environ)
-    run_cmd = ssh_cmd
     if ssh_pass:
         if not shutil.which("sshpass"):
             return {"ok": False, "error": "sshpass is not installed on the DC. Install sshpass or use DC SSH key authentication."}
         env["SSHPASS"] = ssh_pass
-        run_cmd = ["sshpass", "-e", *ssh_cmd]
 
-    try:
-        res = subprocess.run(
-            run_cmd,
-            input=PROBE_REMOTE_PY,
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=15,
-            check=False,
-        )
-    except subprocess.TimeoutExpired:
-        return {"ok": False, "error": f"SSH probe timed out connecting to '{target}'."}
+    res = None
+    for cand_u in cand_users:
+        ssh_cmd = [*ssh_base, f"{cand_u}@{target}", "python3 -"]
+        run_cmd = ["sshpass", "-e", *ssh_cmd] if ssh_pass else ssh_cmd
+        try:
+            res = subprocess.run(
+                run_cmd,
+                input=PROBE_REMOTE_PY,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=15,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            return {"ok": False, "error": f"SSH probe timed out connecting to '{target}'."}
+        if res.returncode == 0:
+            break
+
+    assert res is not None
     if res.returncode != 0:
         err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
         if "permission denied" in err.lower():

@@ -629,6 +629,14 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn("-T", called_cmd)
         self.assertEqual(m_run.call_args.kwargs.get("input"), mod.PROBE_REMOTE_PY)
 
+        # 3. Key-only deployment service account contract (ssh-runner.sh + client-deploy)
+        ssh_runner = (REPO_ROOT / "client" / "lib" / "ssh-runner.sh").read_text(encoding="utf-8")
+        self.assertIn('DEPLOY_SVC_USER="${DEPLOY_SVC_USER:-linux-ad-gpo-deploy}"', ssh_runner)
+        self.assertIn('usermod -p "*"', ssh_runner)
+        self.assertIn("visudo -cf", ssh_runner)
+        self.assertIn("/etc/sudoers.d/40-linux-ad-gpo-deploy", ssh_runner)
+        self.assertIn("sudo -n ", ssh_runner)
+
     def test_r26_cockpit_patternfly6_light_dark_theme_sync(self) -> None:
         """R-26: all 4 Cockpit plugins use PatternFly 6 Light/Dark tokens and sync via shell:style."""
         for plugin in ("ad-directory", "plasma-gpo", "gpo-wizard", "client-deploy"):
