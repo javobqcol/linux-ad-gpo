@@ -3,7 +3,7 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-15
-- **Active milestone:** **v2.1 P1 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-26`)**; **71/71 tests passing**. Core includes declarative AD `sudo_groups` GPO (`visudo -cf`), closed GNOME/GDM scope ([DE-SUPPORT-MATRIX.md](DE-SUPPORT-MATRIX.md)), key-only `linux-ad-gpo-deploy` service account, `client-deploy` LAN SSH/mDNS discovery + 30–100+ fleet scale UX + Contract v1 `client_deploy` extension hook, Machine CUPS Printers GPO (`printers.py` IPP Everywhere), and User XDG Folder Redirection GPO (`folder_redirection.py` with automatic offline fallback).
+- **Active milestone:** **v2.1 P1 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-26`)**; **71/71 tests passing**. Core includes declarative AD `sudo_groups` GPO (`visudo -cf`), closed GNOME/GDM scope ([DE-SUPPORT-MATRIX.md](DE-SUPPORT-MATRIX.md)) with DE-agnostic Cockpit UI terminology & separated KDE-specific sections, key-only `linux-ad-gpo-deploy` service account, `client-deploy` LAN SSH/mDNS discovery + 30–100+ fleet scale UX + Contract v1 `client_deploy` extension hook, Machine CUPS Printers GPO (`printers.py` IPP Everywhere), and User XDG Folder Redirection GPO (`folder_redirection.py` with automatic offline fallback).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
 - **Next agreed step:** Live end-to-end validation + v2.0.0/v2.1.0 public launch package (README screenshots/GIF, clean VM lab quickstart dry-run, GitHub Release & Samba list announcement).
 

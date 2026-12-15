@@ -126,9 +126,8 @@
     if (STATE) renderAll();
   }
 
-  const MACHINE_TOGGLES = [
+  const MACHINE_COMMON_TOGGLES = [
     ["disable_tty", "rule_disable_tty"],
-    ["disable_baloo", "rule_disable_baloo"],
     ["kwin_low_effects", "rule_kwin_low_effects"],
     ["disable_faillock", "rule_disable_faillock"],
     ["disable_sleep", "rule_disable_sleep"],
@@ -136,8 +135,23 @@
     ["scheduled_shutdown", "rule_scheduled_shutdown"],
   ];
 
-  const USER_KIOSK_TOGGLES = [
+  const MACHINE_KDE_TOGGLES = [
+    ["disable_baloo", "rule_disable_baloo"],
+  ];
+
+  const USER_DESKTOP_COMMON_TOGGLES = [
     ["kiosk_unlocked_desktop", "rule_kiosk_unlocked_desktop"],
+    ["block_terminal_apps", "rule_block_terminal_apps"],
+    ["disable_discover", "rule_disable_discover"],
+    ["block_systemsettings", "rule_block_systemsettings"],
+    ["screen_lock_autolock", "rule_screen_lock_autolock"],
+    ["kiosk_lock_screen", "rule_kiosk_lock_screen"],
+    ["kiosk_user_switching", "rule_kiosk_user_switching"],
+    ["block_usb_storage", "rule_block_usb_storage"],
+    ["clean_downloads_on_login", "rule_clean_downloads_on_login"],
+  ];
+
+  const USER_KDE_KIOSK_TOGGLES = [
     ["kiosk_configure_locked", "rule_kiosk_configure_locked"],
     ["kiosk_config_desktop", "rule_kiosk_config_desktop"],
     ["kiosk_menuedit", "rule_kiosk_menuedit"],
@@ -145,20 +159,12 @@
     ["kiosk_editable_toolbars", "rule_kiosk_editable_toolbars"],
     ["kiosk_run_command", "rule_kiosk_run_command"],
     ["kiosk_shell_access", "rule_kiosk_shell_access"],
-    ["block_terminal_apps", "rule_block_terminal_apps"],
-    ["kiosk_lock_screen", "rule_kiosk_lock_screen"],
-    ["screen_lock_autolock", "rule_screen_lock_autolock"],
-    ["kiosk_user_switching", "rule_kiosk_user_switching"],
     ["kiosk_start_new_session", "rule_kiosk_start_new_session"],
-    ["disable_discover", "rule_disable_discover"],
-    ["block_systemsettings", "rule_block_systemsettings"],
     ["kcm_networkmanagement", "rule_kcm_networkmanagement"],
     ["kcm_kscreen", "rule_kcm_kscreen"],
     ["kcm_powerdevil", "rule_kcm_powerdevil"],
     ["kcm_users", "rule_kcm_users"],
     ["kcm_autostart", "rule_kcm_autostart"],
-    ["block_usb_storage", "rule_block_usb_storage"],
-    ["clean_downloads_on_login", "rule_clean_downloads_on_login"],
   ];
 
   const BROWSER_TOGGLES = [
@@ -216,8 +222,10 @@
 
   // Map every GPO rule key to a localized human-readable label for Effective Result (Small UI Polish #1).
   const RULE_I18N_MAP = Object.fromEntries([
-    ...MACHINE_TOGGLES,
-    ...USER_KIOSK_TOGGLES,
+    ...MACHINE_COMMON_TOGGLES,
+    ...MACHINE_KDE_TOGGLES,
+    ...USER_DESKTOP_COMMON_TOGGLES,
+    ...USER_KDE_KIOSK_TOGGLES,
     ...BROWSER_TOGGLES,
     ["faillock_deny", "fld_faillock_deny"],
     ["faillock_unlock_time", "fld_faillock_unlock"],
@@ -287,12 +295,15 @@
     return el("div", { class: "field" }, [el("label", { text: label }), inp]);
   }
 
-  function makeToggleSection(title, items, extras = []) {
+  function makeToggleSection(title, items, extras = [], hintText = "") {
     const grid = el("div", { class: "rule-grid" });
     items.forEach(([key, i18nKey]) => {
       grid.appendChild(el("div", { class: "tri-row" }, [el("span", { text: t(i18nKey) }), makeTriSelect(key)]));
     });
-    const sec = el("div", { class: "rule-sec" }, [el("h3", { text: title }), grid]);
+    const headChildren = [el("h3", { text: title })];
+    if (hintText) headChildren.push(el("p", { class: "hint", text: hintText }));
+    headChildren.push(grid);
+    const sec = el("div", { class: "rule-sec" }, headChildren);
     if (extras.length) {
       const tb = el("div", { class: "toolbar" }, extras);
       tb.style.marginTop = "10px";
@@ -620,7 +631,8 @@
   }
 
   function renderWallpaperSection(scope) {
-    const sec = el("div", { class: "rule-sec" }, [el("h3", { text: t("sec_wallpapers") })]);
+    const title = scope === "machine" ? t("sec_wallpapers_machine") : t("sec_wallpapers_user");
+    const sec = el("div", { class: "rule-sec" }, [el("h3", { text: title })]);
     WP_PICKERS = [];
     const cards = [];
     if (scope === "machine") {
@@ -877,7 +889,7 @@
       printers.forEach((p, idx) => {
         const inName = el("input", { type: "text", class: "prn-name-inp", value: p.name || "", placeholder: "Lab1_LaserJet" });
         inName.addEventListener("input", () => { p.name = inName.value.trim(); CURRENT_RULES.printers = printers; });
-        const inUri = el("input", { type: "text", value: p.uri || "", placeholder: "ipp://10.10.0.50/ipp/print" });
+        const inUri = el("input", { type: "text", value: p.uri || "", placeholder: "ipp://printer01.corp.internal/ipp/print" });
         inUri.addEventListener("input", () => { p.uri = inUri.value.trim(); CURRENT_RULES.printers = printers; });
         const inLoc = el("input", { type: "text", class: "prn-loc-inp", value: p.location || "", placeholder: t("prn_location_ph") });
         inLoc.addEventListener("input", () => { p.location = inLoc.value.trim(); CURRENT_RULES.printers = printers; });
@@ -988,12 +1000,13 @@
     container.innerHTML = "";
     if (scope === "machine") {
       container.append(
-        makeToggleSection(t("sec_system"), MACHINE_TOGGLES, [
+        makeToggleSection(t("sec_system"), MACHINE_COMMON_TOGGLES, [
           makeTextField(t("fld_faillock_deny"), "faillock_deny", "5", "number"),
           makeTextField(t("fld_faillock_unlock"), "faillock_unlock_time", "60", "number"),
           makeTextField(t("fld_screen_off"), "screen_off_minutes", "15", "number"),
           makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
         ]),
+        makeToggleSection(t("sec_kde_machine"), MACHINE_KDE_TOGGLES, [], t("hint_kde_only")),
         renderSudoGroupsSection(),
         renderPrintersSection(),
         renderFlatpakSection(),
@@ -1011,9 +1024,10 @@
       taBm.addEventListener("input", () => { CURRENT_RULES.browser_bookmarks_list = taBm.value; });
 
       container.append(
-        makeToggleSection(t("sec_kiosk"), USER_KIOSK_TOGGLES, [
+        makeToggleSection(t("sec_desktop_common"), USER_DESKTOP_COMMON_TOGGLES, [
           makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
         ]),
+        makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
         makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
           makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
           el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),

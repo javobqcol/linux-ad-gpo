@@ -19,6 +19,7 @@
 
 ## P2 — Scale & Enterprise (v2.2)
 
+- **Async Offline Folder Sync ("Roaming Light" for Unstable Wi-Fi / Laptops):** Optional async, compressed (`rsync`/delta over Kerberos GSSAPI SSH or dedicated sync endpoint) mode complementing live SMB3/NFSv4 Folder Redirection — keeps user work 100 % on local SSD (zero UI freezes on Wi-Fi dropouts), enforces `--max-size` / `--bwlimit` / exclusions, and handles safe first-login pull before push + conflict policy. Can also be packaged standalone via Logon Scripts / `examples/` for constrained Wi-Fi deployments without bloating Core v2.0.
 - **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g. `0`/hidden for kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig`).
 - **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
 - **Samba `usershares` GPO:** Policy controlling whether desktop users are allowed to create local Samba `usershares` (e.g. from Dolphin).
