@@ -3,9 +3,9 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-15
-- **Active milestone:** **Core v2.0 + v2.1 P1 (`sudo_groups`)** — Review Queue **100 % cleared (`R-01..R-26` all resolved/dropped)**; **67/67 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons, all 4 aligned to PatternFly 6 Light/Dark synced with Cockpit 337, plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext`) and Machine-scope declarative AD `sudo_groups` GPO (`/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`).
+- **Active milestone:** **Core v2.0 + v2.1 P1 (`sudo_groups` & closed GNOME/GDM scope)** — Review Queue **100 % cleared (`R-01..R-26` all resolved/dropped)**; **67/67 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons, all 4 aligned to PatternFly 6 Light/Dark synced with Cockpit 337, plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext`), Machine-scope declarative AD `sudo_groups` GPO (`/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`), and closed GNOME/GDM scope ([DE-SUPPORT-MATRIX.md](DE-SUPPORT-MATRIX.md): GDM `disable-user-list=true`, `disable-user-extensions=true`).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** In sibling repo `../labwatch`: Portal AD Group access selector (`admin_groups`, `teacher_groups`, room `allowed_groups` via Core `/api/v1/directory/groups`).
+- **Next agreed step:** Evaluate next P1 from [BACKLOG.md](BACKLOG.md) (*LAN Discovery & Fleet Scale UX for 30–100+ hosts*, *Printers CUPS GPO*, or *Folder Redirection*).
 
 ---
 

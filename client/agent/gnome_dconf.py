@@ -144,6 +144,11 @@ def render_gnome_dconf(
         or rules.get("block_terminal_apps") is True
     ):
         set_key("org/gnome/desktop/lockdown", "disable-command-line", "true")
+    if (
+        rules.get("kiosk_unlocked_desktop") is True
+        or rules.get("kiosk_configure_locked") is True
+    ):
+        set_key("org/gnome/shell", "disable-user-extensions", "true")
 
     # 5. Power / sleep inhibition
     if rules.get("disable_sleep") is True:

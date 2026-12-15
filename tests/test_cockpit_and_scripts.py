@@ -578,6 +578,8 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn('if [ "${OVERRIDE_REGIONAL:-0}" = "1" ]; then', rendered)
         self.assertIn('if [ "$_has_gdm" = "1" ] && [ "$_has_plasma" = "0" ]; then', rendered)
         self.assertIn('if [ "$_use_sddm" = "1" ]; then', rendered)
+        self.assertIn('/etc/dconf/db/gdm.d/00-linux-ad-gpo', rendered)
+        self.assertIn('disable-user-list=true', rendered)
 
         # 4. 02-gpo-agent.sh installs systemd user-environment-generator for GNOME Wayland XDG_DATA_DIRS
         agent_sh = (REPO_ROOT / "client" / "lib" / "02-gpo-agent.sh").read_text(encoding="utf-8")

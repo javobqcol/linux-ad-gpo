@@ -1232,8 +1232,30 @@ gpo_selinux_relabel /usr/share/sddm/themes/linux-ad-gpo /etc/sddm.conf.d /usr/lo
 
 echo "[$_GPO_H] ✔ Workstation baseline & SDDM theme configured."
 else
-    gpo_selinux_relabel /usr/local/bin/linux-ad-gpo-enable-wol
-    echo "[$_GPO_H] ✔ Workstation baseline configured (GDM preserved; SDDM skipped on GNOME-only host)."
+    # Pure GNOME/GDM host: apply official GDM AD login hygiene (hide local user list) via dconf
+    if command -v dconf >/dev/null 2>&1; then
+        mkdir -p /etc/dconf/profile /etc/dconf/db/gdm.d/locks
+        if [ ! -f /etc/dconf/profile/gdm ]; then
+            cat > /etc/dconf/profile/gdm << 'EOF_GDM_PROF'
+user-db:user
+system-db:gdm
+file-db:/usr/share/gdm/greeter-dconf-defaults
+EOF_GDM_PROF
+        elif ! grep -q '^system-db:gdm$' /etc/dconf/profile/gdm; then
+            printf 'system-db:gdm\n' >> /etc/dconf/profile/gdm
+        fi
+        cat > /etc/dconf/db/gdm.d/00-linux-ad-gpo << 'EOF_GDM_DB'
+# Managed by linux-ad-gpo (AD login screen hygiene for GDM)
+[org/gnome/login-screen]
+disable-user-list=true
+EOF_GDM_DB
+        cat > /etc/dconf/db/gdm.d/locks/00-linux-ad-gpo << 'EOF_GDM_LOCK'
+/org/gnome/login-screen/disable-user-list
+EOF_GDM_LOCK
+        dconf update >/dev/null 2>&1 || true
+    fi
+    gpo_selinux_relabel /usr/local/bin/linux-ad-gpo-enable-wol /etc/dconf
+    echo "[$_GPO_H] ✔ Workstation baseline configured (GDM preserved with disable-user-list=true; SDDM skipped on GNOME-only host)."
 fi
 EOF_BASE_BODY
 }

@@ -800,6 +800,7 @@ class TestClientAgentHooks(unittest.TestCase):
             "screen_lock_timeout_minutes": 5,
             "kiosk_lock_screen": True,
             "kiosk_user_switching": True,
+            "kiosk_unlocked_desktop": True,
             "block_terminal_apps": True,
             "disable_sleep": True,
             "kwin_low_effects": True,
@@ -833,10 +834,12 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertIn("disable-lock-screen=true", db_txt)
             self.assertIn("disable-user-switching=true", db_txt)
             self.assertIn("disable-command-line=true", db_txt)
+            self.assertIn("disable-user-extensions=true", db_txt)
             self.assertIn("sleep-inactive-ac-type='nothing'", db_txt)
             self.assertIn("enable-animations=false", db_txt)
             self.assertIn("/org/gnome/desktop/background/picture-uri", locks_txt)
             self.assertIn("/org/gnome/desktop/lockdown/disable-command-line", locks_txt)
+            self.assertIn("/org/gnome/shell/disable-user-extensions", locks_txt)
 
             # 3. Second pass is idempotent -> no redundant `dconf update`
             m_run.reset_mock()
