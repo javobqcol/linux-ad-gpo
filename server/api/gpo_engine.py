@@ -21,6 +21,7 @@ from . import SCHEMA_VERSION
 from .ad_directory import ADPrincipal
 
 FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
+SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 
 # Allowed SDDM greeter layout presets (shipped by client/lib/01-base-sddm.sh).
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
@@ -37,9 +38,14 @@ WALLPAPER_FIT_RULES: frozenset[str] = frozenset({
 # Allowed NFSv4 security flavors (Kerberized sec=krb5 recommended for AD fleets; sys for legacy/NAS exports).
 NFS_SEC_MODES: frozenset[str] = frozenset({"krb5", "krb5i", "krb5p", "sys"})
 
-# Rules that only make sense machine-wide (login screen / boot). Ignored in user-scope
-# policies so the greeter configuration never flaps with whoever is logged in.
-MACHINE_ONLY_RULES: frozenset[str] = frozenset({"sddm_theme_style", "sddm_login_wallpaper_fit"})
+# Rules that only make sense machine-wide (login screen / boot / privileged sudo). Ignored in user-scope
+# policies so greeter or sudoers configuration never depends on who is logged in.
+MACHINE_ONLY_RULES: frozenset[str] = frozenset({
+    "sddm_theme_style",
+    "sddm_login_wallpaper_fit",
+    "sudo_groups_enabled",
+    "sudo_groups",
+})
 
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.
 DEPENDENT_GUARDS: dict[str, str] = {
@@ -57,6 +63,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "screen_lock_timeout_minutes": "screen_lock_autolock",
     "flatpak_remote_name": "flatpak_enabled",
     "flatpak_remote_url": "flatpak_enabled",
+    "sudo_groups": "sudo_groups_enabled",
 }
 
 
@@ -217,6 +224,33 @@ def _merge_flatpak_apps(target: dict[str, dict[str, str]], items: list[Any]) -> 
         }
 
 
+def _merge_sudo_groups(target: dict[str, dict[str, Any]], items: list[Any]) -> None:
+    for item in items:
+        if isinstance(item, str):
+            raw_grp = item.strip()
+            nopasswd = False
+            enabled = True
+        elif isinstance(item, dict):
+            raw_grp = str(item.get("group") or "").strip()
+            nopasswd = bool(item.get("nopasswd", False))
+            state = str(item.get("state") or "").strip().lower()
+            if state == "unset":
+                continue
+            enabled = (state != "absent") if state in ("present", "absent") else bool(item.get("enabled", True))
+        else:
+            continue
+        if not raw_grp or not SUDO_GROUP_RE.match(raw_grp):
+            continue
+        gkey = raw_grp.lower()
+        if not enabled:
+            target.pop(gkey, None)
+            continue
+        target[gkey] = {
+            "group": raw_grp,
+            "nopasswd": nopasswd,
+        }
+
+
 def compute_rules_hash(rules: dict[str, Any]) -> str:
     """Compute a stable SHA-256 hash over canonical JSON of resolved rules."""
     canonical = json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -262,6 +296,7 @@ def evaluate_gpo(
     merged_shares: dict[tuple[str, str], dict[str, Any]] = {}
     merged_scripts: dict[str, dict[str, str]] = {}
     merged_flatpak: dict[str, dict[str, str]] = {}
+    merged_sudo: dict[str, dict[str, Any]] = {}
     applied_names: list[str] = []
     applied_ids: list[str] = []
 
@@ -278,6 +313,10 @@ def evaluate_gpo(
         if fp_master is False:
             merged_flatpak.clear()
 
+        sudo_master = pol_rules.get("sudo_groups_enabled") if pol_scope == "machine" else None
+        if sudo_master is False:
+            merged_sudo.clear()
+
         for rk, rv in pol_rules.items():
             if rv is None:
                 continue
@@ -290,6 +329,8 @@ def evaluate_gpo(
             if rk == "logon_scripts_enabled":
                 merged_rules[rk] = bool(rv)
             elif rk == "flatpak_enabled":
+                merged_rules[rk] = bool(rv)
+            elif rk == "sudo_groups_enabled":
                 merged_rules[rk] = bool(rv)
             elif rk == "sddm_theme_style":
                 style = str(rv).strip().lower()
@@ -310,6 +351,10 @@ def evaluate_gpo(
                 if fp_master is False:
                     continue
                 _merge_flatpak_apps(merged_flatpak, rv)
+            elif rk == "sudo_groups" and isinstance(rv, list):
+                if sudo_master is False:
+                    continue
+                _merge_sudo_groups(merged_sudo, rv)
             else:
                 merged_rules[rk] = rv
 
@@ -322,6 +367,8 @@ def evaluate_gpo(
         merged_rules["logon_scripts"] = list(merged_scripts.values())
     if merged_flatpak:
         merged_rules["flatpak_apps"] = list(merged_flatpak.values())
+    if merged_sudo:
+        merged_rules["sudo_groups"] = list(merged_sudo.values())
 
     return {
         "ok": True,

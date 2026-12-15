@@ -208,5 +208,13 @@
   "wp_uploading": "Subiendo {name}…",
   "msg_wp_uploaded": "Imagen \"{name}\" subida — pulsa Guardar GPO para aplicar",
   "err_wp_format": "Formato no admitido. Usa imágenes JPG, PNG o WebP.",
-  "err_wp_size": "La imagen supera el límite de 12 MB."
+  "err_wp_size": "La imagen supera el límite de 12 MB.",
+  "sec_sudo": "Acceso Privilegiado (Grupos sudo)",
+  "hint_sudo": "Concede sudo en estaciones Linux mediante /etc/sudoers.d/50-linux-ad-gpo (validado con visudo -cf). Pide contraseña por defecto.",
+  "fld_sudo_master": "Gestionar grupos AD con sudo",
+  "sudo_ad_group_label": "Añadir grupo de Active Directory",
+  "sudo_pick_ad_group": "— Selecciona un grupo AD (o deja vacío para escribir) —",
+  "sudo_add_group": "+ Añadir grupo",
+  "sudo_nopasswd_hint": "Permite usar sudo sin pedir contraseña AD",
+  "sudo_already_added": "El grupo \"{group}\" ya está en la lista"
 }

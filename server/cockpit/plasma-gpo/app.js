@@ -239,6 +239,8 @@
     ["shared_resources", "sec_shares"],
     ["logon_scripts_enabled", "fld_scripts_master"],
     ["logon_scripts", "sec_scripts"],
+    ["sudo_groups_enabled", "fld_sudo_master"],
+    ["sudo_groups", "sec_sudo"],
   ]);
 
   const COMPOSITE_RULE_LABELS = {
@@ -747,6 +749,106 @@
     return sec;
   }
 
+  function renderSudoGroupsSection() {
+    const sec = el("div", { class: "rule-sec" }, [
+      el("h3", { text: t("sec_sudo") }),
+      el("p", { class: "hint", text: t("hint_sudo") }),
+    ]);
+    const masterSel = makeTriSelect("sudo_groups_enabled");
+    sec.appendChild(el("div", { class: "toolbar" }, [
+      el("div", { class: "field" }, [el("label", { text: t("fld_sudo_master") }), masterSel]),
+    ]));
+
+    const rawGroups = Array.isArray(CURRENT_RULES.sudo_groups) ? CURRENT_RULES.sudo_groups : [];
+    const groups = rawGroups.map((g) => (typeof g === "string"
+      ? { group: g, nopasswd: false }
+      : { group: String(g?.group || ""), nopasswd: Boolean(g?.nopasswd) }));
+    if (Array.isArray(CURRENT_RULES.sudo_groups)) CURRENT_RULES.sudo_groups = groups;
+
+    const enableMasterIfUnset = () => {
+      if (CURRENT_RULES.sudo_groups_enabled === undefined) {
+        CURRENT_RULES.sudo_groups_enabled = true;
+        masterSel.value = "true";
+      }
+    };
+
+    // AD group choices: always offer Domain Admins first + all custom AD groups from STATE.tree.group
+    const adChoices = ["Domain Admins"];
+    (STATE?.tree?.group || []).forEach((g) => {
+      const lbl = String(g.label || g.id || "").trim();
+      if (lbl && !adChoices.some((x) => x.toLowerCase() === lbl.toLowerCase())) {
+        adChoices.push(lbl);
+      }
+    });
+
+    const pickerSel = el("select", {}, [
+      el("option", { value: "", text: t("sudo_pick_ad_group") }),
+      ...adChoices.map((g) => el("option", { value: g, text: g })),
+    ]);
+
+    const listWrap = el("div");
+    const rerenderList = () => {
+      listWrap.innerHTML = "";
+      groups.forEach((item, idx) => {
+        const inp = el("input", { type: "text", value: item.group || "", placeholder: "Domain Admins" });
+        inp.addEventListener("input", () => {
+          item.group = inp.value.trim();
+          CURRENT_RULES.sudo_groups = groups;
+        });
+        const chk = el("input", { type: "checkbox" });
+        chk.checked = Boolean(item.nopasswd);
+        chk.addEventListener("change", () => {
+          item.nopasswd = chk.checked;
+          CURRENT_RULES.sudo_groups = groups;
+        });
+        const lblNp = el("label", { class: "chk-inline", title: t("sudo_nopasswd_hint") }, [
+          chk,
+          el("span", { text: "NOPASSWD" }),
+        ]);
+        const btnDel = el("button", {
+          class: "btn danger sm", type: "button", text: "✕",
+          onclick: () => {
+            groups.splice(idx, 1);
+            CURRENT_RULES.sudo_groups = groups;
+            rerenderList();
+          },
+        });
+        listWrap.appendChild(el("div", { class: "sudo-row" }, [inp, lblNp, btnDel]));
+      });
+    };
+
+    const addGroup = (name) => {
+      const clean = String(name || "").trim();
+      if (clean && groups.some((x) => String(x.group || "").toLowerCase() === clean.toLowerCase())) {
+        showToast(t("sudo_already_added", { group: clean }));
+        return;
+      }
+      groups.push({ group: clean, nopasswd: false });
+      CURRENT_RULES.sudo_groups = groups;
+      enableMasterIfUnset();
+      rerenderList();
+    };
+
+    const btnAddPicked = el("button", {
+      class: "btn sm", type: "button", text: t("sudo_add_group"),
+      onclick: () => {
+        const picked = pickerSel.value;
+        addGroup(picked);
+        pickerSel.value = "";
+      },
+    });
+
+    rerenderList();
+    sec.append(
+      el("div", { class: "toolbar" }, [
+        el("div", { class: "field" }, [el("label", { text: t("sudo_ad_group_label") }), pickerSel]),
+        btnAddPicked,
+      ]),
+      listWrap,
+    );
+    return sec;
+  }
+
   function renderEditor() {
     const scope = $("gpo_scope").value;
     const container = $("rules_container");
@@ -759,6 +861,7 @@
           makeTextField(t("fld_screen_off"), "screen_off_minutes", "15", "number"),
           makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
         ]),
+        renderSudoGroupsSection(),
         renderFlatpakSection(),
         renderWallpaperSection("machine"),
       );

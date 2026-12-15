@@ -42,6 +42,7 @@ SKIP_SMB_SHARES = frozenset({"global", "netlogon", "sysvol", "profiles", "printe
 WALLPAPER_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 MAX_WALLPAPER_BYTES = 12 * 1024 * 1024
 FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
+SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 FLATHUB_SEARCH_URL = "https://flathub.org/api/v2/search"
 
 # Neutral built-in catalog used for empty-query quick picks and offline/air-gapped fallback (R-23).
@@ -577,12 +578,37 @@ def _sanitize_flatpak_apps(raw_list) -> list[dict]:
     return clean
 
 
+def _sanitize_sudo_groups(raw_list) -> list[dict]:
+    if not isinstance(raw_list, list):
+        return []
+    clean, seen = [], set()
+    for item in raw_list[:50]:
+        if isinstance(item, str):
+            grp, nopw = item.strip(), False
+        elif isinstance(item, dict):
+            grp = str(item.get("group") or "").strip()
+            nopw = bool(item.get("nopasswd", False))
+        else:
+            continue
+        if not grp or not SUDO_GROUP_RE.match(grp):
+            continue
+        gkey = grp.lower()
+        if gkey in seen:
+            continue
+        seen.add(gkey)
+        clean.append({"group": grp, "nopasswd": nopw})
+    return clean
+
+
 def save_gpo(payload_str: str) -> None:
     data = json.loads(payload_str)
     gpo_id = slugify(data.get("id") or data["name"])
+    scope = "machine" if str(data.get("scope") or "user").lower() == "machine" else "user"
     clean_rules: dict = {}
     for k, v in (data.get("rules") or {}).items():
         if v is None:
+            continue
+        if k in ("sudo_groups", "sudo_groups_enabled") and scope != "machine":
             continue
         if k == "shared_resources":
             sr = _sanitize_shared_resources(v)
@@ -596,6 +622,10 @@ def save_gpo(payload_str: str) -> None:
             fp = _sanitize_flatpak_apps(v)
             if fp:
                 clean_rules[k] = fp
+        elif k == "sudo_groups":
+            sg = _sanitize_sudo_groups(v)
+            if sg:
+                clean_rules[k] = sg
         elif k in ("faillock_deny", "faillock_unlock_time", "screen_off_minutes", "screen_lock_timeout_minutes"):
             try:
                 clean_rules[k] = max(0, min(86400, int(v)))
@@ -614,7 +644,7 @@ def save_gpo(payload_str: str) -> None:
 
     obj = {
         "name": str(data.get("name") or gpo_id).strip(),
-        "scope": "machine" if str(data.get("scope") or "user").lower() == "machine" else "user",
+        "scope": scope,
         "rules": clean_rules,
     }
     write_json_atomic(os.path.join(POLICIES_DIR, f"{gpo_id}.json"), obj)

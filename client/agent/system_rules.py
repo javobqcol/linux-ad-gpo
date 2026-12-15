@@ -8,6 +8,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 from pathlib import Path
 from typing import Any
@@ -25,6 +26,8 @@ TTY_UNITS = (
     "getty@tty6.service",
 )
 GPO_MANAGED_MARKER = "# Managed by linux-ad-gpo"
+SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
+SUDOERS_DROPIN_NAME = "50-linux-ad-gpo"
 ALLOWED_WP_EXTS = frozenset({".jpg", ".jpeg", ".png", ".webp"})
 DESKTOP_CONTAINMENT_PLUGINS = frozenset({
     "org.kde.plasma.folder",
@@ -44,6 +47,95 @@ def _write_file_if_changed(path: Path, text: str) -> bool:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8")
     return True
+
+
+def format_sudoers_group(group: str) -> str:
+    """Normalize an AD group name for SSSD+sudoers (lowercase + space escaping)."""
+    norm = str(group or "").strip().lower()
+    if not norm or not SUDO_GROUP_RE.match(norm):
+        return ""
+    return "%" + norm.replace(" ", r"\ ")
+
+
+def render_sudoers_dropin(sudo_groups: list[Any]) -> str:
+    """Render deterministic /etc/sudoers.d/50-linux-ad-gpo content from Machine GPO rules."""
+    entries: dict[str, tuple[str, bool]] = {}
+    for item in sudo_groups:
+        if isinstance(item, str):
+            raw_grp, nopasswd = item.strip(), False
+        elif isinstance(item, dict):
+            raw_grp = str(item.get("group") or "").strip()
+            nopasswd = bool(item.get("nopasswd", False))
+        else:
+            continue
+        spec = format_sudoers_group(raw_grp)
+        if not spec:
+            continue
+        entries[spec] = (spec, nopasswd)
+
+    if not entries:
+        return ""
+
+    lines = [f"{GPO_MANAGED_MARKER} (sudo_groups) — do not edit manually"]
+    for spec, nopasswd in entries.values():
+        if nopasswd:
+            lines.append(f"{spec} ALL=(ALL:ALL) NOPASSWD: ALL")
+        else:
+            lines.append(f"{spec} ALL=(ALL:ALL) ALL")
+    return "\n".join(lines) + "\n"
+
+
+def sync_sudo_groups(
+    rules: dict[str, Any],
+    *,
+    etc_dir: str | Path = "/etc",
+    visudo_bin: str | None = None,
+) -> dict[str, Any]:
+    """Apply or cleanly revert /etc/sudoers.d/50-linux-ad-gpo, strictly gated by `visudo -cf`."""
+    sudoers_dir = Path(etc_dir) / "sudoers.d"
+    target = sudoers_dir / SUDOERS_DROPIN_NAME
+    enabled = rules.get("sudo_groups_enabled") is True and isinstance(rules.get("sudo_groups"), list)
+    content = render_sudoers_dropin(rules.get("sudo_groups") or []) if enabled else ""
+
+    if not content:
+        if target.exists():
+            target.unlink(missing_ok=True)
+            return {"active": False, "changed": True, "validated": True}
+        return {"active": False, "changed": False, "validated": True}
+
+    if target.is_file():
+        try:
+            cur_mode = target.stat().st_mode & 0o777
+            if cur_mode == 0o440 and target.read_text(encoding="utf-8", errors="ignore") == content:
+                return {"active": True, "changed": False, "validated": True}
+        except OSError:
+            pass
+
+    visudo = visudo_bin or shutil.which("visudo") or ("/usr/sbin/visudo" if os.path.isfile("/usr/sbin/visudo") else "")
+    if not visudo:
+        return {"active": False, "changed": False, "validated": False, "error": "visudo not found"}
+
+    sudoers_dir.mkdir(parents=True, exist_ok=True)
+    tmp = sudoers_dir / f".{SUDOERS_DROPIN_NAME}.{os.getpid()}.tmp"
+    try:
+        tmp.write_text(content, encoding="utf-8")
+        if os.geteuid() == 0:
+            os.chown(tmp, 0, 0)
+        os.chmod(tmp, 0o440)
+        check = subprocess.run([visudo, "-cf", str(tmp)], capture_output=True, text=True, timeout=5, check=False)
+        if check.returncode != 0:
+            tmp.unlink(missing_ok=True)
+            return {
+                "active": False,
+                "changed": False,
+                "validated": False,
+                "error": (check.stderr or check.stdout or f"visudo failed (exit {check.returncode})").strip(),
+            }
+        os.replace(tmp, target)
+        return {"active": True, "changed": True, "validated": True}
+    except Exception as exc:
+        tmp.unlink(missing_ok=True)
+        return {"active": False, "changed": False, "validated": False, "error": str(exc)}
 
 
 def apply_system_rules(rules: dict[str, Any], *, etc_dir: str | Path = "/etc") -> dict[str, Any]:
@@ -181,11 +273,15 @@ def apply_system_rules(rules: dict[str, Any], *, etc_dir: str | Path = "/etc") -
             kwin_rc.unlink(missing_ok=True)
             kwin_changed = True
 
+    # 7. Declarative AD sudo groups (/etc/sudoers.d/50-linux-ad-gpo validated with visudo -cf)
+    sudo_result = sync_sudo_groups(rules, etc_dir=etc)
+
     return {
         "powerdevil_content": powerdevil_content,
         "disable_sleep": disable_sleep_state,
         "baloo_state": baloo_state,
         "kwin_changed": kwin_changed,
+        "sudo_groups": sudo_result,
     }
 
 

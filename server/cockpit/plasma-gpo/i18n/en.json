@@ -208,5 +208,13 @@
   "wp_uploading": "Uploading {name}…",
   "msg_wp_uploaded": "Image \"{name}\" uploaded — press Save GPO to apply",
   "err_wp_format": "Unsupported format. Use JPG, PNG or WebP images.",
-  "err_wp_size": "The image exceeds the 12 MB limit."
+  "err_wp_size": "The image exceeds the 12 MB limit.",
+  "sec_sudo": "Privileged Access (sudo Groups)",
+  "hint_sudo": "Grants sudo on target Linux workstations via /etc/sudoers.d/50-linux-ad-gpo (validated with visudo -cf). Password required by default.",
+  "fld_sudo_master": "Manage AD sudo groups",
+  "sudo_ad_group_label": "Add Active Directory group",
+  "sudo_pick_ad_group": "— Select an AD group (or leave empty to type) —",
+  "sudo_add_group": "+ Add Group",
+  "sudo_nopasswd_hint": "Allow sudo without prompting for the user's AD password",
+  "sudo_already_added": "Group \"{group}\" is already in the list"
 }

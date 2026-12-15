@@ -38,6 +38,7 @@ from agent.system_rules import (  # noqa: E402
     clear_legacy_lockscreen_wallpaper,
     revert_plasma_wallpaper,
     sync_sddm_wallpaper,
+    sync_sudo_groups,
 )
 
 
@@ -893,6 +894,57 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertFalse(res_off["block_unmanaged_browsers"])
         self.assertFalse(ep_file.exists())
         self.assertFalse((apps_dir / "epiphany.desktop").exists())
+
+    def test_sudo_groups_visudo_validation_idempotency_and_revert(self) -> None:
+        """Declarative sudo_groups writes 0440 drop-in only if visudo -cf passes and reverts cleanly."""
+        etc = self.base / "etc"
+        sudo_file = etc / "sudoers.d" / "50-linux-ad-gpo"
+        rules_on = {
+            "sudo_groups_enabled": True,
+            "sudo_groups": [
+                {"group": "Domain Admins", "nopasswd": False},
+                {"group": "Linux-Ops", "nopasswd": True},
+                {"group": "bad;injection", "nopasswd": True},
+            ],
+        }
+
+        # 1. Failed visudo -cf refuses to create target and cleans up temp file
+        fail_proc = mock.MagicMock(returncode=1, stdout="", stderr="syntax error")
+        with mock.patch("agent.system_rules.subprocess.run", return_value=fail_proc) as m_run:
+            res_fail = sync_sudo_groups(rules_on, etc_dir=etc, visudo_bin="/usr/sbin/visudo")
+            self.assertFalse(res_fail["validated"])
+            self.assertFalse(res_fail["active"])
+            self.assertFalse(sudo_file.exists())
+            self.assertEqual(list((etc / "sudoers.d").glob("*.tmp")), [])
+            self.assertEqual(m_run.call_args[0][0][:2], ["/usr/sbin/visudo", "-cf"])
+
+        # 2. Passing visudo -cf writes 0440 file with SSSD lowercase + escaped spaces
+        ok_proc = mock.MagicMock(returncode=0, stdout="parsed OK", stderr="")
+        with mock.patch("agent.system_rules.subprocess.run", return_value=ok_proc) as m_run:
+            res_ok = sync_sudo_groups(rules_on, etc_dir=etc, visudo_bin="/usr/sbin/visudo")
+            self.assertTrue(res_ok["validated"])
+            self.assertTrue(res_ok["active"])
+            self.assertTrue(res_ok["changed"])
+            self.assertTrue(sudo_file.is_file())
+            self.assertEqual(oct(sudo_file.stat().st_mode & 0o777), "0o440")
+            txt = sudo_file.read_text(encoding="utf-8")
+            self.assertIn(r"%domain\ admins ALL=(ALL:ALL) ALL", txt)
+            self.assertIn("%linux-ops ALL=(ALL:ALL) NOPASSWD: ALL", txt)
+            self.assertNotIn("bad;injection", txt)
+            m_run.assert_called_once()
+
+            # 3. Second call is idempotent -> skips visudo
+            m_run.reset_mock()
+            res_idem = sync_sudo_groups(rules_on, etc_dir=etc, visudo_bin="/usr/sbin/visudo")
+            self.assertTrue(res_idem["active"])
+            self.assertFalse(res_idem["changed"])
+            m_run.assert_not_called()
+
+        # 4. Disable/unset removes 50-linux-ad-gpo cleanly (zero tattooing)
+        res_off = sync_sudo_groups({"sudo_groups_enabled": False}, etc_dir=etc, visudo_bin="/usr/sbin/visudo")
+        self.assertFalse(res_off["active"])
+        self.assertTrue(res_off["changed"])
+        self.assertFalse(sudo_file.exists())
 
 
 if __name__ == "__main__":

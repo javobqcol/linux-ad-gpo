@@ -650,6 +650,33 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertIn("prefers-color-scheme: dark", js, plugin)
             self.assertNotIn("<script>", html, f"{plugin} index.html must not use inline <script> (Cockpit CSP)")
 
+    def test_plasma_gpo_sudo_groups_sanitizer_and_machine_guard(self) -> None:
+        """plasma-gpo sanitizes sudo_groups safely and strips them from user-scope GPOs."""
+        mod = _load_module("plasma_gpo_sudo_test", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")
+        cleaned = mod._sanitize_sudo_groups([
+            "Domain Admins",
+            {"group": "domain admins", "nopasswd": True},  # case-insensitive duplicate ignored
+            {"group": "IT-Support", "nopasswd": True},
+            {"group": "bad\nroot ALL=ALL", "nopasswd": True},
+            {"group": "bad;cmd", "nopasswd": False},
+        ])
+        self.assertEqual(cleaned, [
+            {"group": "Domain Admins", "nopasswd": False},
+            {"group": "IT-Support", "nopasswd": True},
+        ])
+        with tempfile.TemporaryDirectory() as td:
+            mod.POLICIES_DIR = td
+            mod.AUDIT_LOG = str(Path(td) / "audit.jsonl")
+            mod.save_gpo(json.dumps({
+                "id": "u-test",
+                "name": "User Test",
+                "scope": "user",
+                "rules": {"sudo_groups_enabled": True, "sudo_groups": [{"group": "Domain Admins", "nopasswd": False}]},
+            }))
+            saved = json.loads((Path(td) / "u-test.json").read_text(encoding="utf-8"))
+            self.assertNotIn("sudo_groups", saved["rules"])
+            self.assertNotIn("sudo_groups_enabled", saved["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()

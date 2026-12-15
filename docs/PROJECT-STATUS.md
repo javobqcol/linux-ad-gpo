@@ -3,9 +3,9 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-15
-- **Active milestone:** **Core v2.0 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-26` all resolved/dropped)**; **64/64 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons (toggleable via `linux-ad-gpo-addon` CLI or `plasma-gpo` UI), all 4 aligned to PatternFly 6 Light/Dark synced with Cockpit 337, plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext {list|status|install|uninstall}`). Multi-DE workstation agent includes KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert) plus systemd user-environment-generator XDG layer propagation.
+- **Active milestone:** **Core v2.0 + v2.1 P1 (`sudo_groups`)** — Review Queue **100 % cleared (`R-01..R-26` all resolved/dropped)**; **67/67 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons, all 4 aligned to PatternFly 6 Light/Dark synced with Cockpit 337, plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext`) and Machine-scope declarative AD `sudo_groups` GPO (`/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** Build **Declarative AD `sudo` Groups GPO (`sudo_groups`)** → `/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`, followed by `labwatch` Portal AD Group picker (`admin_groups`, `teacher_groups`, `allowed_groups`).
+- **Next agreed step:** In sibling repo `../labwatch`: Portal AD Group access selector (`admin_groups`, `teacher_groups`, room `allowed_groups` via Core `/api/v1/directory/groups`).
 
 ---
 

@@ -34,6 +34,8 @@ from agent.shares import normalize_nfs_sec, read_proc_mounts  # noqa: E402
 from agent.sync import detect_active_session  # noqa: E402
 from agent.system_rules import (  # noqa: E402
     DEFAULT_WALLPAPER_BG_COLOR,
+    SUDOERS_DROPIN_NAME,
+    format_sudoers_group,
     normalize_wallpaper_fit,
     resolve_plasma_fill_mode,
 )
@@ -146,6 +148,23 @@ def verify_effective_rules(
         fp_file = Path(config.run_dir) / "flatpak-desired.json"
         fp_data = _read_json(fp_file)
         add("flatpak_apps", bool(fp_data.get("apps")), f"{len(fp_data.get('apps') or [])} apps queued in {fp_file}", f"missing/empty {fp_file}")
+
+    if "sudo_groups_enabled" in rules and rules["sudo_groups_enabled"] is not None:
+        sudo_file = etc / "sudoers.d" / SUDOERS_DROPIN_NAME
+        if rules.get("sudo_groups_enabled") is True and isinstance(rules.get("sudo_groups"), list) and rules["sudo_groups"]:
+            txt = _read_text(sudo_file)
+            mode_ok = sudo_file.is_file() and (sudo_file.stat().st_mode & 0o777) == 0o440
+            missing = []
+            for item in rules["sudo_groups"]:
+                grp = item.get("group") if isinstance(item, dict) else str(item)
+                nopw = bool(item.get("nopasswd", False)) if isinstance(item, dict) else False
+                spec = format_sudoers_group(str(grp or ""))
+                expected = f"{spec} ALL=(ALL:ALL) {'NOPASSWD: ALL' if nopw else 'ALL'}"
+                if spec and expected not in txt:
+                    missing.append(expected)
+            add("sudo_groups", mode_ok and not missing, f"{sudo_file} (0440) matches {len(rules['sudo_groups'])} group(s)", f"mode_ok={mode_ok}, missing={missing}")
+        else:
+            add("sudo_groups", not sudo_file.exists(), f"{sudo_file} cleanly removed", f"{sudo_file} still exists")
 
     # --- 2. Managed browsers ---
     chrome_pol: dict[str, Any] = {}

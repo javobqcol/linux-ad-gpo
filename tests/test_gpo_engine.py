@@ -421,6 +421,84 @@ class TestGpoEngine(unittest.TestCase):
             self.assertEqual(res["policy"], "Base")
             self.assertTrue(res["rules"]["disable_tty"])
 
+    def test_sudo_groups_machine_only_precedence_and_sanitization(self) -> None:
+        """sudo_groups is Machine-only, guarded by sudo_groups_enabled, and rejects injection chars."""
+        policies = {
+            "m-root": {
+                "name": "Root Sudo",
+                "scope": "machine",
+                "rules": {
+                    "sudo_groups_enabled": True,
+                    "sudo_groups": [
+                        "Domain Admins",
+                        {"group": "IT-Support", "nopasswd": False},
+                        {"group": "bad\nroot ALL=ALL", "nopasswd": True},
+                        {"group": "-invalid", "nopasswd": True},
+                    ],
+                },
+            },
+            "m-leaf-override": {
+                "name": "Leaf Sudo Override",
+                "scope": "machine",
+                "rules": {
+                    "sudo_groups_enabled": True,
+                    "sudo_groups": [
+                        {"group": "IT-Support", "nopasswd": True},
+                        {"group": "Linux Ops", "nopasswd": False},
+                    ],
+                },
+            },
+            "m-leaf-disable": {
+                "name": "Leaf Sudo Disable",
+                "scope": "machine",
+                "rules": {
+                    "sudo_groups_enabled": False,
+                },
+            },
+            "u-evil": {
+                "name": "User GPO Attempt",
+                "scope": "user",
+                "rules": {
+                    "sudo_groups_enabled": True,
+                    "sudo_groups": [{"group": "Domain Users", "nopasswd": True}],
+                },
+            },
+        }
+        comp = ADPrincipal(name="wkst-01", ancestor_ous=["ou=workstations", "ou=lab1,ou=workstations"])
+        usr = ADPrincipal(name="alice", ancestor_ous=["ou=users"])
+
+        # 1. Machine root + leaf override + user attempt (user GPO ignored!)
+        res = evaluate_gpo(
+            host="WKST-01",
+            user="alice",
+            computer=comp,
+            user_principal=usr,
+            policies=policies,
+            links=[
+                {"gpo_id": "m-root", "target_type": "ou", "target_id": "ou=workstations", "enabled": True},
+                {"gpo_id": "m-leaf-override", "target_type": "ou", "target_id": "ou=lab1,ou=workstations", "enabled": True},
+                {"gpo_id": "u-evil", "target_type": "ou", "target_id": "ou=users", "enabled": True},
+            ],
+        )
+        self.assertTrue(res["rules"]["sudo_groups_enabled"])
+        by_grp = {g["group"]: g["nopasswd"] for g in res["rules"]["sudo_groups"]}
+        self.assertEqual(by_grp, {"Domain Admins": False, "IT-Support": True, "Linux Ops": False})
+
+        # 2. Leaf machine GPO with sudo_groups_enabled=False clears parent sudo_groups
+        res_off = evaluate_gpo(
+            host="WKST-01",
+            user="alice",
+            computer=comp,
+            user_principal=usr,
+            policies=policies,
+            links=[
+                {"gpo_id": "m-root", "target_type": "ou", "target_id": "ou=workstations", "enabled": True},
+                {"gpo_id": "m-leaf-disable", "target_type": "ou", "target_id": "ou=lab1,ou=workstations", "enabled": True},
+            ],
+        )
+        self.assertFalse(res_off["rules"]["sudo_groups_enabled"])
+        self.assertNotIn("sudo_groups", res_off["rules"])
+
 
 if __name__ == "__main__":
     unittest.main()
