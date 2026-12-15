@@ -139,6 +139,32 @@ input:focus, select:focus {
 .lang-select { width: auto; padding: 4px 8px; font-size: 12px; font-weight: 600; }
 .tasks-box { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--surface-alt); margin-bottom: 10px; }
 .tasks-label { font-size: 12px; color: var(--muted); font-weight: 600; margin-bottom: 8px; }
+.ext-tasks-wrap { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
+.fleet-toolbar {
+  display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 10px;
+}
+.fleet-toolbar input[type="search"] { flex: 1 1 220px; max-width: 340px; }
+.fleet-toolbar select { width: auto; flex: 0 0 auto; }
+.fleet-summary { margin-left: auto; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+tr.row-not-installed { background: var(--danger-bg); }
+tr.row-outdated { background: var(--warn-bg); }
+.pager {
+  display: flex; justify-content: space-between; align-items: center; gap: 10px;
+  margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--border-subtle); font-size: 12px; color: var(--muted);
+}
+.lan-box {
+  margin-bottom: 12px; padding: 12px; border-radius: 8px;
+  border: 1px solid var(--primary-border); background: var(--primary-soft);
+}
+.lan-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.lan-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 8px; }
+.lan-item {
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 7px; border: 1px solid var(--border); background: var(--card);
+}
+.lan-item.is-new { border-color: var(--danger-border); background: var(--danger-bg); }
+.lan-item-info { min-width: 0; font-size: 12px; }
+.lan-item-info strong { display: block; font-size: 13px; }
 .checks-row, .row-actions { display: flex; gap: 8px 14px; flex-wrap: wrap; align-items: center; }
 .chk { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; cursor: pointer; }
 .table-wrap { overflow-x: auto; }

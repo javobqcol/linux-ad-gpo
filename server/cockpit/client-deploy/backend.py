@@ -11,11 +11,14 @@ Thin UI wrapper over /opt/linux-ad-gpo/client/deploy.sh (zero duplicated install
 
 from __future__ import annotations
 
+import concurrent.futures
 import importlib.util
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 from pathlib import Path
@@ -47,6 +50,9 @@ CLIENT_DIR_CANDS = [
 ]
 DC_SSH_KEY = Path(os.environ.get("LINUX_AD_GPO_SSH_KEY", "/root/.ssh/linux_ad_gpo_ed25519"))
 DEPLOY_SVC_USER = "linux-ad-gpo-deploy"
+EXTENSIONS_DIR = Path(os.environ.get("LINUX_AD_GPO_EXTENSIONS_DIR", "/etc/linux-ad-gpo/extensions.d"))
+OPT_ROOT = Path(os.environ.get("LINUX_AD_GPO_OPT_ROOT", "/opt"))
+EXT_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 
 VALID_TASKS: tuple[str, ...] = ("ad-join", "base", "agent", "upgrade", "ssh-key", "reboot", "poweroff")
 HOST_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
@@ -135,7 +141,7 @@ def parse_host_list(raw_hosts: Any) -> list[str]:
     return clean
 
 
-def parse_tasks(raw_tasks: Any) -> list[str]:
+def parse_tasks(raw_tasks: Any, *, allow_empty: bool = False) -> list[str]:
     if isinstance(raw_tasks, list):
         tokens = [str(x).strip().lower() for x in raw_tasks]
     else:
@@ -143,9 +149,207 @@ def parse_tasks(raw_tasks: Any) -> list[str]:
     clean = [t for t in tokens if t in VALID_TASKS]
     # Preserve order while deduplicating
     dedup = list(dict.fromkeys(clean))
-    if not dedup:
+    if not dedup and not allow_empty:
         raise ValueError("Select at least one deployment task.")
     return dedup
+
+
+def discover_extension_deployers(
+    *,
+    extensions_dir: Path | None = None,
+    opt_root: Path | None = None,
+    require_root_owner: bool = True,
+) -> list[dict[str, Any]]:
+    """Discover Contract v1 extensions declaring a safe root-owned `client_deploy` hook."""
+    ext_dir = extensions_dir or EXTENSIONS_DIR
+    opt_base = (opt_root or OPT_ROOT).resolve()
+    if not ext_dir.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for entry in sorted(ext_dir.glob("*.json")):
+        try:
+            data = json.loads(entry.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not isinstance(data, dict):
+            continue
+        ext_id = str(data.get("id") or entry.stem).strip().lower()
+        if not EXT_ID_RE.match(ext_id):
+            continue
+        cd = data.get("client_deploy")
+        if not isinstance(cd, dict):
+            continue
+        raw_script = str(cd.get("script") or "").strip()
+        if not raw_script:
+            continue
+        try:
+            script_path = Path(raw_script).resolve()
+            allowed_dir = (opt_base / ext_id).resolve()
+            if allowed_dir not in script_path.parents or not script_path.is_file():
+                continue
+            st = script_path.stat()
+            if require_root_owner and st.st_uid != 0:
+                continue
+            if not os.access(script_path, os.X_OK):
+                continue
+        except OSError:
+            continue
+        raw_lbl = cd.get("label")
+        if isinstance(raw_lbl, dict):
+            lbl_en = str(raw_lbl.get("en") or "").strip() or f"Install / Update {data.get('name') or ext_id}"
+            lbl_es = str(raw_lbl.get("es") or lbl_en).strip()
+            label = {"en": lbl_en, "es": lbl_es}
+        else:
+            lbl_s = str(raw_lbl or "").strip() or f"Install / Update {data.get('name') or ext_id}"
+            label = {"en": lbl_s, "es": lbl_s}
+        out.append({
+            "id": ext_id,
+            "name": str(data.get("name") or ext_id),
+            "version": str(data.get("version") or ""),
+            "label": label,
+            "script": str(script_path),
+        })
+    return out
+
+
+def _detect_local_ipv4_networks() -> tuple[list[ipaddress.IPv4Network], set[str]]:
+    """Detect local non-loopback IPv4 /24 scan ranges and local host IPs."""
+    nets: list[ipaddress.IPv4Network] = []
+    local_ips: set[str] = {"127.0.0.1"}
+    try:
+        out = subprocess.check_output(["ip", "-o", "-4", "addr", "show", "scope", "global"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+    except Exception:
+        return nets, local_ips
+    seen_nets: set[str] = set()
+    for line in out.splitlines():
+        m = re.search(r"\binet\s+(\d+\.\d+\.\d+\.\d+)/(\d+)", line)
+        if not m:
+            continue
+        ip_s, pfx = m.group(1), int(m.group(2))
+        local_ips.add(ip_s)
+        # Cap scan width to /24 around the local IP so large subnets stay fast (<1s)
+        scan_pfx = max(pfx, 24)
+        try:
+            net = ipaddress.IPv4Interface(f"{ip_s}/{scan_pfx}").network
+        except ValueError:
+            continue
+        key = str(net)
+        if key not in seen_nets:
+            seen_nets.add(key)
+            nets.append(net)
+    return nets, local_ips
+
+
+def _avahi_ssh_map() -> dict[str, str]:
+    """Optional best-effort IP -> hostname map from avahi-browse (if installed)."""
+    if not shutil.which("avahi-browse"):
+        return {}
+    mapping: dict[str, str] = {}
+    try:
+        out = subprocess.check_output(
+            ["avahi-browse", "-rtpk", "_ssh._tcp"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+            timeout=2.5,
+        )
+    except Exception:
+        return mapping
+    for line in out.splitlines():
+        if not line.startswith("=;"):
+            continue
+        parts = line.split(";")
+        if len(parts) >= 8 and parts[2] == "IPv4":
+            host, ip_s = parts[6].strip(), parts[7].strip()
+            if ip_s and host:
+                mapping[ip_s] = host
+    return mapping
+
+
+def _probe_tcp_ssh(ip_str: str, timeout: float = 0.35) -> tuple[str, str] | None:
+    """Attempt quick TCP :22 connect and read SSH banner if open."""
+    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    sock.settimeout(timeout)
+    try:
+        if sock.connect_ex((ip_str, 22)) != 0:
+            return None
+        banner = ""
+        try:
+            sock.settimeout(0.35)
+            raw = sock.recv(128)
+            banner = raw.decode("utf-8", errors="ignore").splitlines()[0].strip() if raw else ""
+        except OSError:
+            pass
+        return ip_str, banner
+    except OSError:
+        return None
+    finally:
+        sock.close()
+
+
+def discover_lan_hosts(
+    *,
+    known_ips: dict[str, str] | None = None,
+    networks: list[ipaddress.IPv4Network] | None = None,
+    local_ips: set[str] | None = None,
+    probe_fn=None,
+) -> dict[str, Any]:
+    """Fast on-demand LAN discovery (parallel TCP :22 + optional Avahi/rDNS enrichment)."""
+    if networks is None or local_ips is None:
+        det_nets, det_local = _detect_local_ipv4_networks()
+        networks = networks if networks is not None else det_nets
+        local_ips = local_ips if local_ips is not None else det_local
+
+    if known_ips is None:
+        known_ips = {}
+        try:
+            for item in CORE.read_inventory():
+                ip_s = str(item.get("ip") or "").strip()
+                h_s = str(item.get("host") or "").strip().upper()
+                if ip_s and h_s:
+                    known_ips[ip_s] = h_s
+        except Exception:
+            pass
+
+    targets: list[str] = []
+    for net in networks[:2]:
+        for addr in net.hosts():
+            ip_s = str(addr)
+            if ip_s not in local_ips:
+                targets.append(ip_s)
+
+    prober = probe_fn or _probe_tcp_ssh
+    open_hosts: list[tuple[str, str]] = []
+    if targets:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(64, len(targets))) as pool:
+            for res in pool.map(prober, targets):
+                if res is not None:
+                    open_hosts.append(res)
+
+    avahi_map = _avahi_ssh_map() if open_hosts else {}
+    results: list[dict[str, Any]] = []
+    for ip_s, banner in open_hosts:
+        hname = avahi_map.get(ip_s, "")
+        if not hname:
+            try:
+                hname = socket.gethostbyaddr(ip_s)[0]
+            except OSError:
+                hname = ""
+        known_name = known_ips.get(ip_s, "")
+        results.append({
+            "ip": ip_s,
+            "hostname": hname,
+            "banner": banner[:80],
+            "known": bool(known_name),
+            "known_host": known_name,
+        })
+
+    # Unmanaged / new hosts FIRST, then numeric IP order
+    results.sort(key=lambda r: (1 if r["known"] else 0, tuple(int(p) for p in r["ip"].split("."))))
+    return {
+        "ok": True,
+        "subnets": [str(n) for n in networks[:2]],
+        "hosts": results,
+    }
 
 
 def build_state() -> dict[str, Any]:
@@ -218,6 +422,7 @@ def build_state() -> dict[str, Any]:
         "dc_ssh_pubkey": pub_key,
         "ous": ous,
         "fleet": fleet,
+        "extension_deployers": discover_extension_deployers(),
     }
 
 
@@ -317,14 +522,19 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
 
 
 def run_deploy_stream(payload: dict[str, Any]) -> int:
-    """Invoke client/deploy.sh with ephemeral env secrets and stream output line-by-line."""
+    """Invoke client/deploy.sh and/or registered Contract v1 extension deployers with ephemeral env secrets."""
     cdir = locate_client_dir()
-    if not cdir:
+    hosts = parse_host_list(payload.get("hosts"))
+    ext_req_raw = payload.get("ext_deploy")
+    ext_req = [str(x).strip().lower() for x in ext_req_raw] if isinstance(ext_req_raw, list) else []
+    ext_map = {e["id"]: e for e in discover_extension_deployers()}
+    ext_selected = [ext_map[eid] for eid in dict.fromkeys(ext_req) if eid in ext_map]
+
+    tasks = parse_tasks(payload.get("tasks"), allow_empty=bool(ext_selected))
+    if tasks and not cdir:
         sys.stdout.write("ERROR: /opt/linux-ad-gpo/client/deploy.sh not found on server.\n")
         return 1
 
-    hosts = parse_host_list(payload.get("hosts"))
-    tasks = parse_tasks(payload.get("tasks"))
     ssh_user = str(payload.get("ssh_user") or "admin").strip()
     if not USER_RE.match(ssh_user):
         raise ValueError("Invalid SSH username.")
@@ -341,42 +551,61 @@ def run_deploy_stream(payload: dict[str, Any]) -> int:
         sys.stdout.write("ERROR: sshpass is not installed on this DC. Install 'sshpass' or use DC SSH key authentication.\n")
         return 1
 
-    cmd = [
-        "bash",
-        str(cdir / "deploy.sh"),
-        "--host", ",".join(hosts),
-        "--tasks", ",".join(tasks),
-        "--ssh-user", ssh_user,
-        "--ad-user", ad_user,
-    ]
-    if ad_ou:
-        cmd += ["--ad-ou", ad_ou]
-
     env = dict(os.environ)
     env["GPO_NON_INTERACTIVE"] = "1"
     env["SSH_KEY_FILE"] = str(DC_SSH_KEY)
     env["SUDO_PASS"] = ssh_pass
     env["AD_JOIN_PASS"] = ad_pass
 
-    proc = subprocess.Popen(
-        cmd,
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-        bufsize=1,
-    )
-    assert proc.stdout is not None
-    for line in proc.stdout:
-        sys.stdout.write(line)
-        sys.stdout.flush()
-    rc = proc.wait()
+    def _stream_cmd(cmd: list[str]) -> int:
+        proc = subprocess.Popen(
+            cmd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        )
+        assert proc.stdout is not None
+        for line in proc.stdout:
+            sys.stdout.write(line)
+            sys.stdout.flush()
+        return proc.wait()
+
+    rc = 0
+    if tasks:
+        assert cdir is not None
+        cmd = [
+            "bash",
+            str(cdir / "deploy.sh"),
+            "--host", ",".join(hosts),
+            "--tasks", ",".join(tasks),
+            "--ssh-user", ssh_user,
+            "--ad-user", ad_user,
+        ]
+        if ad_ou:
+            cmd += ["--ad-ou", ad_ou]
+        rc = _stream_cmd(cmd)
+
+    if rc == 0 and ext_selected:
+        for ext in ext_selected:
+            sys.stdout.write(f"\n══ Extension Deploy: {ext['name']} ({ext['id']}) ══\n")
+            sys.stdout.flush()
+            ext_rc = _stream_cmd([
+                "bash",
+                ext["script"],
+                "--host", ",".join(hosts),
+                "--ssh-user", ssh_user,
+            ])
+            if ext_rc != 0:
+                rc = ext_rc
+                break
 
     CORE.audit_record(
         "client_deploy",
         ",".join(hosts),
         rc == 0,
-        {"tasks": tasks, "ssh_user": ssh_user, "exit_code": rc},
+        {"tasks": tasks, "extensions": [e["id"] for e in ext_selected], "ssh_user": ssh_user, "exit_code": rc},
     )
     return rc
 
@@ -388,6 +617,8 @@ if __name__ == "__main__":
             print(json.dumps(build_state(), ensure_ascii=False))
         elif cmd == "init_key":
             print(json.dumps(init_dc_ssh_key(), ensure_ascii=False))
+        elif cmd == "discover":
+            print(json.dumps(discover_lan_hosts(), ensure_ascii=False))
         elif cmd == "probe":
             payload = json.loads(sys.stdin.read() or "{}")
             print(json.dumps(probe_host(payload), ensure_ascii=False))

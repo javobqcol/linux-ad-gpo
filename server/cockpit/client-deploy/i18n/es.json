@@ -60,5 +60,19 @@
   "msg_key_ready": "Llave SSH de despliegue del DC lista.",
   "msg_all_up_to_date": "Todas las estaciones del inventario ya están actualizadas.",
   "msg_queued_outdated": "Se encolaron {n} estaciones desactualizadas para actualizar el agente.",
-  "msg_enter_ssh_creds": "Seleccionado {host} — escribe abajo el usuario local SSH y contraseña (o instala la llave SSH del DC) y pulsa Sondear."
+  "msg_enter_ssh_creds": "Seleccionado {host} — escribe abajo el usuario local SSH y contraseña (o instala la llave SSH del DC) y pulsa Sondear.",
+  "btn_discover_lan": "Descubrir en LAN",
+  "ph_fleet_search": "Filtrar por equipo, IP, OU o distro...",
+  "filter_all": "Todos los estados",
+  "fleet_no_match": "Ninguna estación coincide con el filtro actual.",
+  "pager_showing": "Mostrando {a}–{b} de {total}",
+  "lan_scanning": "Escaneando subred local (TCP :22 + mDNS)...",
+  "lan_found_title": "Descubrimiento LAN SSH ({subnets}): {n} equipo(s) ({new_n} sin incorporar)",
+  "lan_none_found": "No se encontraron equipos con SSH abierto en la subred local.",
+  "lan_new_badge": "Nuevo / Sin incorporar",
+  "lan_known_badge": "En inventario",
+  "btn_queue_one": "Añadir",
+  "btn_queue_all_new": "Encolar los {n} nuevos",
+  "msg_queued_new": "Se encolaron {n} equipo(s) nuevos de la LAN para incorporar.",
+  "fld_ext_tasks": "Extensiones Registradas (Contract v1)"
 }

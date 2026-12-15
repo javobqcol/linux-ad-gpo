@@ -42,8 +42,20 @@
           <p class="hint" data-i18n="fleet_hint">Cross-checks AD computers and live inventory against the server's bundled agent version.</p>
         </div>
         <div class="row-actions">
+          <button id="btn_discover_lan" class="btn sm" type="button" data-i18n="btn_discover_lan">Discover on LAN</button>
           <button id="btn_select_outdated" class="btn sm" type="button" data-i18n="btn_select_outdated">Queue Outdated for Agent Update</button>
         </div>
+      </div>
+      <div id="lan_discover_box" class="lan-box is-hidden"></div>
+      <div class="fleet-toolbar">
+        <input id="fleet_search" type="search" data-i18n-ph="ph_fleet_search" placeholder="Filter by host, IP, OU, or distro...">
+        <select id="fleet_status_filter">
+          <option value="" data-i18n="filter_all">All statuses</option>
+          <option value="not_installed" data-i18n="st_not_installed">Not deployed</option>
+          <option value="outdated" data-i18n="st_outdated">Update available</option>
+          <option value="up_to_date" data-i18n="st_up_to_date">Up to date</option>
+        </select>
+        <div id="fleet_summary" class="fleet-summary"></div>
       </div>
       <div class="table-wrap">
         <table>
@@ -60,6 +72,7 @@
           <tbody id="fleet_tbody"></tbody>
         </table>
       </div>
+      <div id="fleet_pager" class="pager is-hidden"></div>
     </section>
 
     <!-- Card 2: SSH Onboard / Upgrade Runner -->
@@ -100,6 +113,10 @@
           <label class="chk"><input type="checkbox" class="task-chk" value="ssh-key"> <span data-i18n="task_ssh_key">Install DC SSH Key</span></label>
           <label class="chk"><input type="checkbox" class="task-chk" value="upgrade"> <span data-i18n="task_upgrade">OS Package Upgrade</span></label>
           <label class="chk"><input type="checkbox" class="task-chk" value="reboot"> <span data-i18n="task_reboot">Reboot After</span></label>
+        </div>
+        <div id="ext_tasks_wrap" class="ext-tasks-wrap is-hidden">
+          <div class="tasks-label" data-i18n="fld_ext_tasks">Registered Extensions (Contract v1)</div>
+          <div id="ext_tasks_row" class="checks-row"></div>
         </div>
       </div>
 

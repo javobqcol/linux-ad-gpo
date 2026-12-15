@@ -687,6 +687,61 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertNotIn("sudo_groups", saved["rules"])
             self.assertNotIn("sudo_groups_enabled", saved["rules"])
 
+    def test_client_deploy_lan_discovery_and_contract_v1_ext_hook(self) -> None:
+        """client-deploy LAN discovery orders unmanaged hosts first and validates Contract v1 client_deploy scripts."""
+        import ipaddress
+
+        mod = _load_module("client_deploy_lan_ext", REPO_ROOT / "server" / "cockpit" / "client-deploy" / "backend.py")
+        # 1. LAN discovery puts new/unmanaged hosts before known hosts
+        def fake_probe(ip_s: str):
+            if ip_s in ("10.10.0.114", "10.10.0.199"):
+                return (ip_s, "SSH-2.0-OpenSSH_9.9")
+            return None
+
+        res = mod.discover_lan_hosts(
+            known_ips={"10.10.0.114": "V2-ARCH"},
+            networks=[ipaddress.IPv4Network("10.10.0.0/29")],
+            local_ips={"10.10.0.10"},
+            probe_fn=fake_probe,
+        )
+        # /29 only contains .1..6, test /24 mock range explicitly:
+        res2 = mod.discover_lan_hosts(
+            known_ips={"10.10.0.114": "V2-ARCH"},
+            networks=[ipaddress.IPv4Network("10.10.0.0/24")],
+            local_ips={"10.10.0.10"},
+            probe_fn=fake_probe,
+        )
+        self.assertTrue(res["ok"])
+        self.assertEqual([h["ip"] for h in res2["hosts"]], ["10.10.0.199", "10.10.0.114"])
+        self.assertFalse(res2["hosts"][0]["known"])
+        self.assertTrue(res2["hosts"][1]["known"])
+
+        # 2. Contract v1 extension client_deploy discovery rejects traversal & non-executable scripts
+        with tempfile.TemporaryDirectory() as td:
+            ext_dir = Path(td) / "extensions.d"
+            opt_root = Path(td) / "opt"
+            ext_dir.mkdir()
+            good_script = opt_root / "sample-ext" / "client" / "deploy.sh"
+            good_script.parent.mkdir(parents=True)
+            good_script.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+            good_script.chmod(0o755)
+            (ext_dir / "sample-ext.json").write_text(json.dumps({
+                "id": "sample-ext",
+                "name": "Sample Ext",
+                "version": "1.0.0",
+                "client_deploy": {"script": str(good_script), "label": {"en": "Install Sample", "es": "Instalar Sample"}},
+            }), encoding="utf-8")
+            (ext_dir / "evil-ext.json").write_text(json.dumps({
+                "id": "evil-ext",
+                "name": "Evil",
+                "client_deploy": {"script": "/bin/sh"},
+            }), encoding="utf-8")
+
+            found = mod.discover_extension_deployers(extensions_dir=ext_dir, opt_root=opt_root, require_root_owner=False)
+            self.assertEqual(len(found), 1)
+            self.assertEqual(found[0]["id"], "sample-ext")
+            self.assertEqual(found[0]["label"]["es"], "Instalar Sample")
+
 
 if __name__ == "__main__":
     unittest.main()

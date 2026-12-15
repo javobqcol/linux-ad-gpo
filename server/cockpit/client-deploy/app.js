@@ -167,24 +167,107 @@
 
   function setBusy(on) {
     BUSY = on;
-    $("btn_run").disabled = on || !STATE?.deploy_ready;
+    const hasCore = getSelectedTasks().length > 0;
+    const hasExt = getSelectedExtDeployers().length > 0;
+    $("btn_run").disabled = on || (!STATE?.deploy_ready && hasCore) || (!hasCore && !hasExt && !STATE?.deploy_ready);
     $("btn_probe").disabled = on;
     $("btn_init_key").disabled = on;
+    if ($("btn_discover_lan")) $("btn_discover_lan").disabled = on;
+  }
+
+  let FLEET_PAGE = 1;
+  const FLEET_PAGE_SIZE = 25;
+
+  function getSelectedExtDeployers() {
+    return Array.from(document.querySelectorAll(".ext-task-chk:checked")).map((c) => c.value);
+  }
+
+  function appendHostsToInput(addrs) {
+    const existing = $("in_hosts").value.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    const seen = new Set(existing.map((s) => s.toLowerCase()));
+    addrs.forEach((a) => {
+      const clean = String(a || "").trim();
+      if (clean && !seen.has(clean.toLowerCase())) {
+        seen.add(clean.toLowerCase());
+        existing.push(clean);
+      }
+    });
+    $("in_hosts").value = existing.join(", ");
+  }
+
+  function renderExtDeployers() {
+    const wrap = $("ext_tasks_wrap");
+    const row = $("ext_tasks_row");
+    if (!wrap || !row) return;
+    const exts = STATE?.extension_deployers || [];
+    const prevChecked = new Set(getSelectedExtDeployers());
+    row.innerHTML = "";
+    if (!exts.length) {
+      wrap.classList.add("is-hidden");
+      return;
+    }
+    wrap.classList.remove("is-hidden");
+    exts.forEach((ext) => {
+      const lblObj = ext.label || {};
+      const lblTxt = typeof lblObj === "string" ? lblObj : (lblObj[LANG] || lblObj.en || ext.name || ext.id);
+      const chk = el("input", { type: "checkbox", class: "ext-task-chk", value: ext.id });
+      chk.checked = prevChecked.has(ext.id);
+      row.appendChild(el("label", { class: "chk" }, [
+        chk,
+        el("span", { text: lblTxt }),
+        ext.version ? el("span", { class: "badge", text: `v${ext.version}` }) : null,
+      ]));
+    });
   }
 
   function renderFleet() {
     const tbody = $("fleet_tbody");
+    const pager = $("fleet_pager");
+    const summary = $("fleet_summary");
     tbody.innerHTML = "";
-    const fleet = STATE?.fleet || [];
-    if (!fleet.length) {
-      tbody.appendChild(el("tr", {}, [el("td", { colspan: "6", class: "hint", text: t("fleet_empty") })]));
+    const rawFleet = STATE?.fleet || [];
+
+    // Counters across full fleet
+    const cntNew = rawFleet.filter((h) => h.status === "not_installed").length;
+    const cntOut = rawFleet.filter((h) => h.status === "outdated").length;
+    const cntOk = rawFleet.filter((h) => h.status === "up_to_date").length;
+    if (summary) {
+      summary.replaceChildren(
+        el("span", { class: "badge err", text: `${t("st_not_installed")}: ${cntNew}` }),
+        el("span", { class: "badge warn", text: `${t("st_outdated")}: ${cntOut}` }),
+        el("span", { class: "badge ok", text: `${t("st_up_to_date")}: ${cntOk}` }),
+      );
+    }
+
+    // Priority sort: not_installed FIRST -> outdated -> up_to_date
+    const prio = { not_installed: 0, outdated: 1, up_to_date: 2 };
+    const q = ($("fleet_search")?.value || "").trim().toLowerCase();
+    const stFilter = $("fleet_status_filter")?.value || "";
+    const filtered = rawFleet
+      .filter((h) => {
+        if (stFilter && h.status !== stFilter) return false;
+        if (!q) return true;
+        return [h.host, h.ip, h.dns_host, h.ou_rel, h.distro].some((v) => String(v || "").toLowerCase().includes(q));
+      })
+      .sort((a, b) => (prio[a.status] ?? 9) - (prio[b.status] ?? 9) || String(a.host).localeCompare(String(b.host)));
+
+    if (!filtered.length) {
+      tbody.appendChild(el("tr", {}, [el("td", { colspan: "6", class: "hint", text: rawFleet.length ? t("fleet_no_match") : t("fleet_empty") })]));
+      if (pager) pager.classList.add("is-hidden");
       return;
     }
-    fleet.forEach((h) => {
-      let stCls = "badge";
+
+    const totalPages = Math.max(1, Math.ceil(filtered.length / FLEET_PAGE_SIZE));
+    if (FLEET_PAGE > totalPages) FLEET_PAGE = totalPages;
+    const startIdx = (FLEET_PAGE - 1) * FLEET_PAGE_SIZE;
+    const pageItems = filtered.slice(startIdx, startIdx + FLEET_PAGE_SIZE);
+
+    pageItems.forEach((h) => {
+      let stCls = "badge err";
+      let rowCls = "row-not-installed";
       let stTxt = t("st_not_installed");
-      if (h.status === "up_to_date") { stCls = "badge ok"; stTxt = t("st_up_to_date"); }
-      else if (h.status === "outdated") { stCls = "badge warn"; stTxt = t("st_outdated"); }
+      if (h.status === "up_to_date") { stCls = "badge ok"; rowCls = ""; stTxt = t("st_up_to_date"); }
+      else if (h.status === "outdated") { stCls = "badge warn"; rowCls = "row-outdated"; stTxt = t("st_outdated"); }
 
       const targetAddr = h.ip || h.dns_host || h.host;
       const acts = el("div", { class: "row-actions" }, [
@@ -193,7 +276,7 @@
           text: h.status === "not_installed" ? t("btn_onboard") : t("btn_update_agent"),
           onclick: () => {
             $("in_hosts").value = targetAddr;
-            setTasks(h.status === "not_installed" ? ["ad-join", "base", "agent"] : ["agent"]);
+            setTasks(h.status === "not_installed" ? ["ad-join", "base", "agent", "ssh-key"] : ["agent"]);
             $("in_hosts").focus();
             showToast(t("msg_target_selected", { host: targetAddr }));
           },
@@ -212,7 +295,7 @@
         }),
       ]);
 
-      tbody.appendChild(el("tr", {}, [
+      tbody.appendChild(el("tr", { class: rowCls }, [
         el("td", {}, [el("strong", { text: h.host }), h.ou_rel ? el("div", { class: "hint", text: h.ou_rel }) : null]),
         el("td", { text: h.ip || h.dns_host || "-" }),
         el("td", { text: h.distro || "-" }),
@@ -221,6 +304,86 @@
         el("td", {}, [acts]),
       ]));
     });
+
+    if (pager) {
+      if (totalPages > 1) {
+        pager.classList.remove("is-hidden");
+        const endIdx = Math.min(filtered.length, startIdx + pageItems.length);
+        pager.replaceChildren(
+          el("span", { text: t("pager_showing", { a: startIdx + 1, b: endIdx, total: filtered.length }) }),
+          el("div", { class: "row-actions" }, [
+            el("button", {
+              class: "btn sm", type: "button", text: "←",
+              ...(FLEET_PAGE <= 1 ? { disabled: "disabled" } : {}),
+              onclick: () => { FLEET_PAGE = Math.max(1, FLEET_PAGE - 1); renderFleet(); },
+            }),
+            el("span", { text: `${FLEET_PAGE} / ${totalPages}` }),
+            el("button", {
+              class: "btn sm", type: "button", text: "→",
+              ...(FLEET_PAGE >= totalPages ? { disabled: "disabled" } : {}),
+              onclick: () => { FLEET_PAGE = Math.min(totalPages, FLEET_PAGE + 1); renderFleet(); },
+            }),
+          ]),
+        );
+      } else {
+        pager.classList.add("is-hidden");
+      }
+    }
+  }
+
+  async function runLanDiscovery() {
+    const box = $("lan_discover_box");
+    if (!box) return;
+    setBusy(true);
+    box.replaceChildren(el("div", { class: "hint", text: t("lan_scanning") }));
+    box.classList.remove("is-hidden");
+    try {
+      const res = await callBackendJson("discover");
+      const hosts = res.hosts || [];
+      const newHosts = hosts.filter((h) => !h.known);
+      const head = el("div", { class: "lan-head" }, [
+        el("strong", { text: t("lan_found_title", { n: hosts.length, new_n: newHosts.length, subnets: (res.subnets || []).join(", ") || "-" }) }),
+        el("div", { class: "row-actions" }, [
+          newHosts.length ? el("button", {
+            class: "btn primary sm", type: "button", text: t("btn_queue_all_new", { n: newHosts.length }),
+            onclick: () => {
+              appendHostsToInput(newHosts.map((h) => h.ip));
+              setTasks(["ad-join", "base", "agent", "ssh-key"]);
+              showToast(t("msg_queued_new", { n: newHosts.length }));
+            },
+          }) : null,
+          el("button", {
+            class: "btn sm", type: "button", text: "✕",
+            onclick: () => box.classList.add("is-hidden"),
+          }),
+        ]),
+      ]);
+      if (!hosts.length) {
+        box.replaceChildren(head, el("div", { class: "hint", text: t("lan_none_found") }));
+        return;
+      }
+      const grid = el("div", { class: "lan-grid" }, hosts.map((h) => el("div", { class: `lan-item${h.known ? "" : " is-new"}` }, [
+        el("div", { class: "lan-item-info" }, [
+          el("strong", { text: `${h.ip}${h.known_host ? ` (${h.known_host})` : (h.hostname ? ` (${h.hostname})` : "")}` }),
+          el("span", { class: `badge ${h.known ? "ok" : "err"}`, text: h.known ? t("lan_known_badge") : t("lan_new_badge") }),
+          h.banner ? el("div", { class: "hint", text: h.banner }) : null,
+        ]),
+        el("button", {
+          class: "btn sm", type: "button", text: "+ " + t("btn_queue_one"),
+          onclick: () => {
+            appendHostsToInput([h.ip]);
+            if (!h.known) setTasks(["ad-join", "base", "agent", "ssh-key"]);
+            showToast(t("msg_target_selected", { host: h.ip }));
+          },
+        }),
+      ])));
+      box.replaceChildren(head, grid);
+    } catch (err) {
+      box.textContent = err.message || String(err);
+      showToast(err.message, true);
+    } finally {
+      setBusy(false);
+    }
   }
 
   function renderState() {
@@ -251,6 +414,7 @@
     }
 
     setBusy(BUSY);
+    renderExtDeployers();
     renderFleet();
   }
 
@@ -308,17 +472,20 @@
   function runDeploy() {
     const hosts = $("in_hosts").value.trim();
     const tasks = getSelectedTasks();
+    const extDeploy = getSelectedExtDeployers();
     if (!hosts) { showToast(t("err_hosts_required"), true); return; }
-    if (!tasks.length) { showToast(t("err_tasks_required"), true); return; }
+    if (!tasks.length && !extDeploy.length) { showToast(t("err_tasks_required"), true); return; }
 
+    const summaryTasks = [...tasks, ...extDeploy.map((e) => `ext:${e}`)].join(", ");
     const logBox = $("deploy_log");
-    logBox.textContent = `${t("msg_deploy_started", { hosts, tasks: tasks.join(", ") })}\n`;
+    logBox.textContent = `${t("msg_deploy_started", { hosts, tasks: summaryTasks })}\n`;
     logBox.classList.remove("is-hidden");
     setBusy(true);
 
     const payload = {
       hosts,
       tasks,
+      ext_deploy: extDeploy,
       ssh_user: $("in_ssh_user").value.trim() || "admin",
       ssh_pass: $("in_ssh_pass").value,
       ad_ou: $("in_ad_ou").value,
@@ -357,6 +524,9 @@
     $("btn_retry_admin").addEventListener("click", refreshState);
     $("btn_probe").addEventListener("click", runProbe);
     $("btn_run").addEventListener("click", runDeploy);
+    if ($("btn_discover_lan")) $("btn_discover_lan").addEventListener("click", runLanDiscovery);
+    if ($("fleet_search")) $("fleet_search").addEventListener("input", () => { FLEET_PAGE = 1; renderFleet(); });
+    if ($("fleet_status_filter")) $("fleet_status_filter").addEventListener("change", () => { FLEET_PAGE = 1; renderFleet(); });
     $("btn_clear_log").addEventListener("click", () => {
       $("deploy_log").textContent = "";
       $("deploy_log").classList.add("is-hidden");

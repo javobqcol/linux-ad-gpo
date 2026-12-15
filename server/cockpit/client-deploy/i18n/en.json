@@ -60,5 +60,19 @@
   "msg_key_ready": "DC SSH deploy key is ready.",
   "msg_all_up_to_date": "All inventoried workstations are already up to date.",
   "msg_queued_outdated": "Queued {n} outdated workstation(s) for agent update.",
-  "msg_enter_ssh_creds": "Selected {host} — enter the local SSH user & password below (or install the DC SSH key), then click Probe."
+  "msg_enter_ssh_creds": "Selected {host} — enter the local SSH user & password below (or install the DC SSH key), then click Probe.",
+  "btn_discover_lan": "Discover on LAN",
+  "ph_fleet_search": "Filter by host, IP, OU, or distro...",
+  "filter_all": "All statuses",
+  "fleet_no_match": "No workstations match the current filter.",
+  "pager_showing": "Showing {a}–{b} of {total}",
+  "lan_scanning": "Scanning local subnet (TCP :22 + mDNS)...",
+  "lan_found_title": "LAN SSH Discovery ({subnets}): {n} host(s) found ({new_n} unmanaged)",
+  "lan_none_found": "No SSH hosts responded on the local subnet.",
+  "lan_new_badge": "New / Unmanaged",
+  "lan_known_badge": "In Inventory",
+  "btn_queue_one": "Queue",
+  "btn_queue_all_new": "Queue All {n} Unmanaged",
+  "msg_queued_new": "Queued {n} unmanaged LAN host(s) for onboarding.",
+  "fld_ext_tasks": "Registered Extensions (Contract v1)"
 }
