@@ -224,5 +224,17 @@
   "prn_present": "Instalar",
   "prn_absent": "Eliminar",
   "prn_default": "Predeterminada",
-  "prn_add": "+ Añadir impresora"
+  "prn_add": "+ Añadir impresora",
+  "sec_folder_redirection": "Redirección de Carpetas (XDG User Dirs)",
+  "hint_folder_redirection": "Redirige las carpetas elegidas a un recurso montado en ~/Shares/<Nombre> vía ~/.config/user-dirs.dirs (~/.config y ~/.cache quedan locales; vuelve a local si no hay red).",
+  "fld_fr_master": "Activar redirección de carpetas XDG",
+  "fld_fr_share": "Nombre de la carpeta compartida (de Recursos de Red)",
+  "fld_fr_per_user": "Crear subcarpeta por usuario (~/Shares/<Recurso>/<usuario>/)",
+  "fld_fr_folders": "Carpetas a redirigir",
+  "fr_dir_desktop": "Escritorio",
+  "fr_dir_documents": "Documentos",
+  "fr_dir_download": "Descargas",
+  "fr_dir_pictures": "Imágenes",
+  "fr_dir_music": "Música",
+  "fr_dir_videos": "Vídeos"
 }

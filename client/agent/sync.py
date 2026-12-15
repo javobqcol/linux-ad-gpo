@@ -24,6 +24,7 @@ from .api_client import CoreApiClient
 from .browsers import apply_browser_policies, merge_firefox_dropins
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
+from .folder_redirection import sync_folder_redirection
 from .gnome_dconf import sync_gnome_dconf
 from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
@@ -335,6 +336,11 @@ def run_full_sync(config: AgentConfig) -> int:
                     sync_shared_resources(
                         config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
                         shared_list=rules.get("shared_resources") or [],
+                    )
+
+                    sync_folder_redirection(
+                        config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
+                        rules=rules,
                     )
 
         inv_payload = build_inventory_payload(

@@ -243,6 +243,10 @@
     ["sudo_groups", "sec_sudo"],
     ["printers_enabled", "fld_printers_master"],
     ["printers", "sec_printers"],
+    ["folder_redirection_enabled", "fld_fr_master"],
+    ["folder_redirection_share", "fld_fr_share"],
+    ["folder_redirection_folders", "fld_fr_folders"],
+    ["folder_redirection_per_user_subdir", "fld_fr_per_user"],
   ]);
 
   const COMPOSITE_RULE_LABELS = {
@@ -914,6 +918,70 @@
     return sec;
   }
 
+  function renderFolderRedirectionSection() {
+    const sec = el("div", { class: "rule-sec" }, [
+      el("h3", { text: t("sec_folder_redirection") }),
+      el("p", { class: "hint", text: t("hint_folder_redirection") }),
+    ]);
+    const masterSel = makeTriSelect("folder_redirection_enabled");
+    const enableIfUnset = () => {
+      if (CURRENT_RULES.folder_redirection_enabled === undefined) {
+        CURRENT_RULES.folder_redirection_enabled = true;
+        masterSel.value = "true";
+      }
+    };
+    const shareInp = el("input", {
+      type: "text",
+      value: CURRENT_RULES.folder_redirection_share || "",
+      placeholder: "Homes",
+    });
+    shareInp.addEventListener("input", () => {
+      const val = shareInp.value.trim();
+      if (val) { CURRENT_RULES.folder_redirection_share = val; enableIfUnset(); }
+      else delete CURRENT_RULES.folder_redirection_share;
+    });
+    const perUserChk = el("input", { type: "checkbox" });
+    perUserChk.checked = CURRENT_RULES.folder_redirection_per_user_subdir !== false;
+    perUserChk.addEventListener("change", () => {
+      CURRENT_RULES.folder_redirection_per_user_subdir = perUserChk.checked;
+    });
+
+    const selected = new Set(Array.isArray(CURRENT_RULES.folder_redirection_folders) ? CURRENT_RULES.folder_redirection_folders : []);
+    const folderDefs = [
+      ["DESKTOP", "fr_dir_desktop"],
+      ["DOCUMENTS", "fr_dir_documents"],
+      ["DOWNLOAD", "fr_dir_download"],
+      ["PICTURES", "fr_dir_pictures"],
+      ["MUSIC", "fr_dir_music"],
+      ["VIDEOS", "fr_dir_videos"],
+    ];
+    const folderChecks = folderDefs.map(([code, i18nKey]) => {
+      const chk = el("input", { type: "checkbox" });
+      chk.checked = selected.has(code);
+      chk.addEventListener("change", () => {
+        if (chk.checked) { selected.add(code); enableIfUnset(); }
+        else selected.delete(code);
+        CURRENT_RULES.folder_redirection_folders = Array.from(selected);
+      });
+      return el("label", { class: "chk-inline" }, [chk, el("span", { text: t(i18nKey) })]);
+    });
+
+    sec.append(
+      el("div", { class: "toolbar" }, [
+        el("div", { class: "field" }, [el("label", { text: t("fld_fr_master") }), masterSel]),
+        el("div", { class: "field" }, [el("label", { text: t("fld_fr_share") }), shareInp]),
+      ]),
+      el("div", { class: "row-actions", style: "margin-bottom:8px;" }, [
+        el("label", { class: "chk-inline" }, [perUserChk, el("span", { text: t("fld_fr_per_user") })]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", { text: t("fld_fr_folders") }),
+        el("div", { class: "row-actions" }, folderChecks),
+      ]),
+    );
+    return sec;
+  }
+
   function renderEditor() {
     const scope = $("gpo_scope").value;
     const container = $("rules_container");
@@ -954,6 +1022,7 @@
         ]),
         renderWallpaperSection("user"),
         renderSharesSection(),
+        renderFolderRedirectionSection(),
         renderScriptsSection(),
       );
     }

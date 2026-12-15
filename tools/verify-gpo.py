@@ -172,7 +172,10 @@ def verify_effective_rules(
         queues = mp.get("queues") if isinstance(mp.get("queues"), dict) else {}
         wanted = [str(p.get("name") or "") for p in rules["printers"] if isinstance(p, dict) and p.get("name")]
         missing = [n for n in wanted if n not in queues]
-        add("printers", not missing, f"{len(wanted)} CUPS printer(s) managed in {mp_file}", f"missing managed printers: {missing}")
+        if not missing:
+            add("printers", True, f"{len(wanted)} CUPS printer(s) managed in {mp_file}", "")
+        else:
+            add("printers", False, "", f"missing managed printers: {missing}")
 
     # --- 2. Managed browsers ---
     chrome_pol: dict[str, Any] = {}

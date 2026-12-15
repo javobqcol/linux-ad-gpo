@@ -24,6 +24,8 @@ FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 PRINTER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 PRINTER_URI_RE = re.compile(r"^(ipps?|socket|lpd)://[A-Za-z0-9._:@%/-]{3,240}$")
+REDIRECTABLE_XDG_FOLDERS: tuple[str, ...] = ("DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS")
+SHARE_FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 
 # Allowed SDDM greeter layout presets (shipped by client/lib/01-base-sddm.sh).
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
@@ -69,6 +71,9 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "flatpak_remote_url": "flatpak_enabled",
     "sudo_groups": "sudo_groups_enabled",
     "printers": "printers_enabled",
+    "folder_redirection_share": "folder_redirection_enabled",
+    "folder_redirection_folders": "folder_redirection_enabled",
+    "folder_redirection_per_user_subdir": "folder_redirection_enabled",
 }
 
 
@@ -402,6 +407,26 @@ def evaluate_gpo(
                 if prn_master is False:
                     continue
                 _merge_printers(merged_printers, rv)
+            elif rk == "folder_redirection_enabled":
+                merged_rules[rk] = bool(rv)
+                if rv is False:
+                    merged_rules.pop("folder_redirection_share", None)
+                    merged_rules.pop("folder_redirection_folders", None)
+                    merged_rules.pop("folder_redirection_per_user_subdir", None)
+            elif rk == "folder_redirection_share":
+                sh_name = str(rv).strip().lstrip(".")
+                if sh_name and SHARE_FOLDER_NAME_RE.match(sh_name):
+                    merged_rules[rk] = sh_name
+            elif rk == "folder_redirection_folders" and isinstance(rv, list):
+                valid_f = list(dict.fromkeys(
+                    str(f).strip().upper()
+                    for f in rv
+                    if str(f).strip().upper() in REDIRECTABLE_XDG_FOLDERS
+                ))
+                if valid_f:
+                    merged_rules[rk] = valid_f
+            elif rk == "folder_redirection_per_user_subdir":
+                merged_rules[rk] = bool(rv)
             else:
                 merged_rules[rk] = rv
 

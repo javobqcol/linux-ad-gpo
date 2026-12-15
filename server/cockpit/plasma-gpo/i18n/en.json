@@ -224,5 +224,17 @@
   "prn_present": "Install",
   "prn_absent": "Remove",
   "prn_default": "Default",
-  "prn_add": "+ Add Printer"
+  "prn_add": "+ Add Printer",
+  "sec_folder_redirection": "Folder Redirection (XDG User Dirs)",
+  "hint_folder_redirection": "Redirects selected folders into a mounted share under ~/Shares/<Share Name> via ~/.config/user-dirs.dirs (~/.config & ~/.cache stay local; falls back to local folders when offline).",
+  "fld_fr_master": "Enable XDG folder redirection",
+  "fld_fr_share": "Backing Share Folder Name (from Network Shares)",
+  "fld_fr_per_user": "Create per-user subfolder (~/Shares/<Share>/<username>/)",
+  "fld_fr_folders": "Folders to Redirect",
+  "fr_dir_desktop": "Desktop",
+  "fr_dir_documents": "Documents",
+  "fr_dir_download": "Downloads",
+  "fr_dir_pictures": "Pictures",
+  "fr_dir_music": "Music",
+  "fr_dir_videos": "Videos"
 }

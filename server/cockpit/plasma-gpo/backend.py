@@ -45,6 +45,8 @@ FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 PRINTER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
 PRINTER_URI_RE = re.compile(r"^(ipps?|socket|lpd)://[A-Za-z0-9._:@%/-]{3,240}$")
+REDIRECTABLE_XDG_FOLDERS = frozenset({"DESKTOP", "DOCUMENTS", "DOWNLOAD", "PICTURES", "MUSIC", "VIDEOS"})
+SHARE_FOLDER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
 FLATHUB_SEARCH_URL = "https://flathub.org/api/v2/search"
 
 # Neutral built-in catalog used for empty-query quick picks and offline/air-gapped fallback (R-23).
@@ -662,6 +664,17 @@ def save_gpo(payload_str: str) -> None:
             pr = _sanitize_printers(v)
             if pr:
                 clean_rules[k] = pr
+        elif k == "folder_redirection_folders":
+            if isinstance(v, list):
+                valid_f = list(dict.fromkeys(
+                    str(f).strip().upper() for f in v if str(f).strip().upper() in REDIRECTABLE_XDG_FOLDERS
+                ))
+                if valid_f:
+                    clean_rules[k] = valid_f
+        elif k == "folder_redirection_share":
+            sh_n = str(v or "").strip().lstrip(".")
+            if sh_n and SHARE_FOLDER_NAME_RE.match(sh_n):
+                clean_rules[k] = sh_n
         elif k in ("faillock_deny", "faillock_unlock_time", "screen_off_minutes", "screen_lock_timeout_minutes"):
             try:
                 clean_rules[k] = max(0, min(86400, int(v)))

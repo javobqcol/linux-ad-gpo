@@ -988,6 +988,48 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse(any("Local_USB" in c for c in cmds))
             self.assertFalse((Path(self.cfg.cache_dir) / "managed-printers.json").exists())
 
+    def test_xdg_folder_redirection_online_offline_fallback_and_revert(self) -> None:
+        """XDG Folder Redirection redirects selected dirs only when share is mounted and restores local dirs offline/on disable."""
+        from agent.folder_redirection import sync_folder_redirection
+
+        uid, gid, user = 20020, 20020, "alice"
+        uhome = self.base / "home" / user
+        (uhome / ".config").mkdir(parents=True)
+        udirs = uhome / ".config" / "user-dirs.dirs"
+        orig_content = 'XDG_DESKTOP_DIR="$HOME/Escritorio"\nXDG_DOCUMENTS_DIR="$HOME/Documentos"\n'
+        udirs.write_text(orig_content, encoding="utf-8")
+
+        share_root = uhome / "Shares" / "Homes"
+        share_root.mkdir(parents=True)
+        rules_on = {
+            "folder_redirection_enabled": True,
+            "folder_redirection_share": "Homes",
+            "folder_redirection_per_user_subdir": True,
+            "folder_redirection_folders": ["DOCUMENTS", "DESKTOP"],
+        }
+
+        # 1. Offline (share not in /proc/mounts) -> does NOT modify user-dirs.dirs
+        r_off = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts={})
+        self.assertFalse(r_off["active"])
+        self.assertTrue(r_off["offline_fallback"])
+        self.assertEqual(udirs.read_text(encoding="utf-8"), orig_content)
+
+        # 2. Online (share mounted) -> snapshots original & redirects ONLY selected folders
+        mounts = {str(share_root.resolve()): {"fstype": "nfs4", "source": "fs01:/exports/homes"}}
+        r_on = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts=mounts)
+        self.assertTrue(r_on["active"])
+        self.assertTrue(r_on["changed"])
+        txt = udirs.read_text(encoding="utf-8")
+        self.assertIn('XDG_DOCUMENTS_DIR="$HOME/Shares/Homes/alice/Documents"', txt)
+        self.assertIn('XDG_DESKTOP_DIR="$HOME/Shares/Homes/alice/Desktop"', txt)
+        self.assertTrue((share_root / "alice" / "Documents").is_dir())
+
+        # 3. Network drops (share unmounted) -> automatic offline fallback restores original user-dirs.dirs!
+        r_drop = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts={})
+        self.assertFalse(r_drop["active"])
+        self.assertTrue(r_drop["offline_fallback"])
+        self.assertEqual(udirs.read_text(encoding="utf-8"), orig_content)
+
 
 if __name__ == "__main__":
     unittest.main()
