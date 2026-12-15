@@ -2,6 +2,45 @@
 (() => {
   "use strict";
 
+  function initCockpitThemeSync() {
+    const mql = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
+    function resolveDark() {
+      let style = "auto";
+      try {
+        style = (localStorage.getItem("shell:style") || "auto").toLowerCase();
+      } catch (_) {}
+      if (style === "dark") return true;
+      if (style === "light") return false;
+      try {
+        const p = window.parent && window.parent !== window ? window.parent.document.documentElement : null;
+        if (p && (p.classList.contains("pf-v6-theme-dark") || p.classList.contains("pf-v5-theme-dark"))) return true;
+      } catch (_) {}
+      return Boolean(mql && mql.matches);
+    }
+    function apply() {
+      const dark = resolveDark();
+      const root = document.documentElement;
+      root.classList.toggle("pf-v6-theme-dark", dark);
+      root.classList.toggle("pf-v5-theme-dark", dark);
+      root.style.colorScheme = dark ? "dark" : "light";
+    }
+    apply();
+    window.addEventListener("storage", (ev) => {
+      if (!ev || ev.key === null || ev.key === "shell:style") apply();
+    });
+    if (mql) {
+      if (typeof mql.addEventListener === "function") mql.addEventListener("change", apply);
+      else if (typeof mql.addListener === "function") mql.addListener(apply);
+    }
+    try {
+      const parentRoot = window.parent && window.parent !== window ? window.parent.document.documentElement : null;
+      if (parentRoot && typeof MutationObserver === "function") {
+        new MutationObserver(apply).observe(parentRoot, { attributes: true, attributeFilter: ["class"] });
+      }
+    } catch (_) {}
+  }
+  initCockpitThemeSync();
+
   const BACKEND = "/usr/share/cockpit/plasma-gpo/backend.py";
   const SUPPORTED_LANGS = ["en", "es"];
   let STATE = null;

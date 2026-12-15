@@ -627,6 +627,29 @@ class TestCockpitAndScripts(unittest.TestCase):
         self.assertIn("-T", called_cmd)
         self.assertEqual(m_run.call_args.kwargs.get("input"), mod.PROBE_REMOTE_PY)
 
+    def test_r26_cockpit_patternfly6_light_dark_theme_sync(self) -> None:
+        """R-26: all 4 Cockpit plugins use PatternFly 6 Light/Dark tokens and sync via shell:style."""
+        for plugin in ("ad-directory", "plasma-gpo", "gpo-wizard", "client-deploy"):
+            pdir = REPO_ROOT / "server" / "cockpit" / plugin
+            css = (pdir / "style.css").read_text(encoding="utf-8")
+            js = (pdir / "app.js").read_text(encoding="utf-8")
+            html = (pdir / "index.html").read_text(encoding="utf-8")
+
+            # PF6 Light default + .pf-v6-theme-dark tokens, zero GitHub-dark hardcodes
+            self.assertIn("--bg: #f2f2f2;", css, plugin)
+            self.assertIn(":root.pf-v6-theme-dark", css, plugin)
+            self.assertIn("--bg: #151515;", css, plugin)
+            self.assertIn("RedHatText", css, plugin)
+            for legacy_hex in ("#0f1419", "#161d26", "#0d1218", "#10161e", "#212c38"):
+                self.assertNotIn(legacy_hex, css, f"{plugin} still has legacy {legacy_hex}")
+
+            # Live theme sync in external app.js (CSP-safe: no inline <script> in index.html)
+            self.assertIn('localStorage.getItem("shell:style")', js, plugin)
+            self.assertIn('"pf-v6-theme-dark"', js, plugin)
+            self.assertIn('addEventListener("storage"', js, plugin)
+            self.assertIn("prefers-color-scheme: dark", js, plugin)
+            self.assertNotIn("<script>", html, f"{plugin} index.html must not use inline <script> (Cockpit CSP)")
+
 
 if __name__ == "__main__":
     unittest.main()
