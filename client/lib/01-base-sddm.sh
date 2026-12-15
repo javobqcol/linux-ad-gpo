@@ -94,6 +94,11 @@ EOF_KB
     fi
     echo "[$_GPO_H] Applied explicit regional override (OVERRIDE_REGIONAL=1)."
 else
+    # Self-heal legacy pre-R-24 poisoned X11 keyboard snippet (causes kwin_wayland libxkbcommon crash on keypress)
+    if grep -q '(unset)' /etc/X11/xorg.conf.d/00-keyboard.conf 2>/dev/null; then
+        rm -f /etc/X11/xorg.conf.d/00-keyboard.conf
+        echo "[$_GPO_H] Removed legacy poisoned /etc/X11/xorg.conf.d/00-keyboard.conf ((unset))."
+    fi
     echo "[$_GPO_H] Preserving existing workstation locale/timezone/keymap (NTP enabled)."
 fi
 
