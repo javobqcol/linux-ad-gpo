@@ -216,5 +216,13 @@
   "sudo_pick_ad_group": "— Select an AD group (or leave empty to type) —",
   "sudo_add_group": "+ Add Group",
   "sudo_nopasswd_hint": "Allow sudo without prompting for the user's AD password",
-  "sudo_already_added": "Group \"{group}\" is already in the list"
+  "sudo_already_added": "Group \"{group}\" is already in the list",
+  "sec_printers": "Network Printers (CUPS / IPP Everywhere)",
+  "hint_printers": "Deploys driverless IPP Everywhere queues via lpadmin (works across KDE & GNOME; removes only GPO-managed queues on unlink).",
+  "fld_printers_master": "Manage CUPS network printers",
+  "prn_location_ph": "Location (opt.)",
+  "prn_present": "Install",
+  "prn_absent": "Remove",
+  "prn_default": "Default",
+  "prn_add": "+ Add Printer"
 }

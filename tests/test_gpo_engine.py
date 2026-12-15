@@ -499,6 +499,60 @@ class TestGpoEngine(unittest.TestCase):
         self.assertFalse(res_off["rules"]["sudo_groups_enabled"])
         self.assertNotIn("sudo_groups", res_off["rules"])
 
+    def test_printers_machine_only_precedence_and_uri_validation(self) -> None:
+        """printers GPO is Machine-only, validates IPP/socket/LPD URIs, handles absent & master disable."""
+        policies = {
+            "m-base": {
+                "name": "Base Printers",
+                "scope": "machine",
+                "rules": {
+                    "printers_enabled": True,
+                    "printers": [
+                        {"name": "Office_HP", "uri": "ipp://10.10.0.50/ipp/print", "location": "Floor 1", "default": True},
+                        {"name": "Lab_Canon", "uri": "ipps://print.ad.internal/printers/canon", "default": False},
+                        {"name": "Bad Queue;rm", "uri": "ipp://10.10.0.50/ipp/print"},
+                        {"name": "BadUri", "uri": "file:///etc/passwd"},
+                    ],
+                },
+            },
+            "m-leaf": {
+                "name": "Lab Override",
+                "scope": "machine",
+                "rules": {
+                    "printers_enabled": True,
+                    "printers": [
+                        {"name": "Office_HP", "state": "absent"},
+                        {"name": "Lab_Canon", "uri": "ipps://print.ad.internal/printers/canon", "default": True},
+                    ],
+                },
+            },
+            "u-attempt": {
+                "name": "User Attempt",
+                "scope": "user",
+                "rules": {
+                    "printers_enabled": True,
+                    "printers": [{"name": "Evil_Prn", "uri": "ipp://10.10.0.99/ipp/print"}],
+                },
+            },
+        }
+        comp = ADPrincipal(name="wkst-01", ancestor_ous=["ou=workstations", "ou=lab1,ou=workstations"])
+        usr = ADPrincipal(name="alice", ancestor_ous=["ou=users"])
+        res = evaluate_gpo(
+            host="WKST-01",
+            user="alice",
+            computer=comp,
+            user_principal=usr,
+            policies=policies,
+            links=[
+                {"gpo_id": "m-base", "target_type": "ou", "target_id": "ou=workstations", "enabled": True},
+                {"gpo_id": "m-leaf", "target_type": "ou", "target_id": "ou=lab1,ou=workstations", "enabled": True},
+                {"gpo_id": "u-attempt", "target_type": "ou", "target_id": "ou=users", "enabled": True},
+            ],
+        )
+        self.assertEqual(len(res["rules"]["printers"]), 1)
+        self.assertEqual(res["rules"]["printers"][0]["name"], "Lab_Canon")
+        self.assertTrue(res["rules"]["printers"][0]["default"])
+
 
 if __name__ == "__main__":
     unittest.main()

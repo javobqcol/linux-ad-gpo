@@ -949,6 +949,45 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertTrue(res_off["changed"])
         self.assertFalse(sudo_file.exists())
 
+    def test_cups_printers_apply_idempotent_and_zero_tattooing_revert(self) -> None:
+        """CUPS printers GPO installs IPP Everywhere queues, sets default, stays idempotent, and removes only managed queues."""
+        from agent.printers import sync_printers
+
+        cmds: list[list[str]] = []
+
+        def fake_run(cmd, **_kwargs):
+            cmds.append(list(cmd))
+            if cmd[0].endswith("lpstat"):
+                return mock.MagicMock(returncode=0, stdout="printer Lab1_HP is idle.\nprinter Local_USB is idle.\n")
+            return mock.MagicMock(returncode=0, stdout="", stderr="")
+
+        rules_on = {
+            "printers_enabled": True,
+            "printers": [
+                {"name": "Lab1_HP", "uri": "ipp://10.10.0.50/ipp/print", "location": "Lab 1", "default": True, "state": "present"},
+            ],
+        }
+        with mock.patch("agent.printers.subprocess.run", side_effect=fake_run):
+            r1 = sync_printers(self.cfg, rules_on, lpadmin_bin="/usr/sbin/lpadmin", lpstat_bin="/usr/bin/lpstat")
+            self.assertEqual(r1["added"], ["Lab1_HP"])
+            self.assertEqual(r1["default"], "Lab1_HP")
+            self.assertTrue(any("-m" in c and "everywhere" in c and "Lab1_HP" in c for c in cmds))
+            self.assertTrue(any("-d" in c and "Lab1_HP" in c for c in cmds))
+
+            # Second pass is idempotent -> no lpadmin -p or -d calls
+            cmds.clear()
+            r2 = sync_printers(self.cfg, rules_on, lpadmin_bin="/usr/sbin/lpadmin", lpstat_bin="/usr/bin/lpstat")
+            self.assertEqual(r2["added"], [])
+            self.assertFalse(any(c[0].endswith("lpadmin") for c in cmds))
+
+            # Disable/unlink removes ONLY managed Lab1_HP (never touches unmanaged Local_USB)
+            cmds.clear()
+            r3 = sync_printers(self.cfg, {"printers_enabled": False}, lpadmin_bin="/usr/sbin/lpadmin", lpstat_bin="/usr/bin/lpstat")
+            self.assertEqual(r3["removed"], ["Lab1_HP"])
+            self.assertTrue(any(c == ["/usr/sbin/lpadmin", "-x", "Lab1_HP"] for c in cmds))
+            self.assertFalse(any("Local_USB" in c for c in cmds))
+            self.assertFalse((Path(self.cfg.cache_dir) / "managed-printers.json").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

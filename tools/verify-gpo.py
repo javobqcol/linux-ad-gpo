@@ -166,6 +166,14 @@ def verify_effective_rules(
         else:
             add("sudo_groups", not sudo_file.exists(), f"{sudo_file} cleanly removed", f"{sudo_file} still exists")
 
+    if rules.get("printers_enabled") is True and isinstance(rules.get("printers"), list) and rules["printers"]:
+        mp_file = Path(config.cache_dir) / "managed-printers.json"
+        mp = _read_json(mp_file)
+        queues = mp.get("queues") if isinstance(mp.get("queues"), dict) else {}
+        wanted = [str(p.get("name") or "") for p in rules["printers"] if isinstance(p, dict) and p.get("name")]
+        missing = [n for n in wanted if n not in queues]
+        add("printers", not missing, f"{len(wanted)} CUPS printer(s) managed in {mp_file}", f"missing managed printers: {missing}")
+
     # --- 2. Managed browsers ---
     chrome_pol: dict[str, Any] = {}
     for cdir in config.chrome_policy_dirs:

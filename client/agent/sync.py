@@ -27,6 +27,7 @@ from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
 from .gnome_dconf import sync_gnome_dconf
 from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
+from .printers import sync_printers
 from .shares import sync_shared_resources
 from .system_rules import (
     KIOSK_DESKTOP_LOCK_RULES,
@@ -236,6 +237,7 @@ def run_full_sync(config: AgentConfig) -> int:
 
             apply_browser_policies(config, rules)
             sys_result = apply_system_rules(rules)
+            sync_printers(config, rules)
 
             # SDDM login wallpaper + greeter layout & scaling (zero tattooing on disabled / unset / unlinked, R-04 & R-10)
             sddm_enabled = bool(rules.get("sddm_login_wallpaper") is True and rules.get("sddm_login_wallpaper_path"))

@@ -22,6 +22,8 @@ from .ad_directory import ADPrincipal
 
 FLATPAK_ID_RE = re.compile(r"^[A-Za-z0-9_-]+(\.[A-Za-z0-9_-]+){2,}$")
 SUDO_GROUP_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._ -]{0,63}$")
+PRINTER_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,47}$")
+PRINTER_URI_RE = re.compile(r"^(ipps?|socket|lpd)://[A-Za-z0-9._:@%/-]{3,240}$")
 
 # Allowed SDDM greeter layout presets (shipped by client/lib/01-base-sddm.sh).
 SDDM_THEME_STYLES: frozenset[str] = frozenset({"dark", "light", "split"})
@@ -45,6 +47,8 @@ MACHINE_ONLY_RULES: frozenset[str] = frozenset({
     "sddm_login_wallpaper_fit",
     "sudo_groups_enabled",
     "sudo_groups",
+    "printers_enabled",
+    "printers",
 })
 
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.
@@ -64,6 +68,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "flatpak_remote_name": "flatpak_enabled",
     "flatpak_remote_url": "flatpak_enabled",
     "sudo_groups": "sudo_groups_enabled",
+    "printers": "printers_enabled",
 }
 
 
@@ -251,6 +256,37 @@ def _merge_sudo_groups(target: dict[str, dict[str, Any]], items: list[Any]) -> N
         }
 
 
+def _merge_printers(target: dict[str, dict[str, Any]], items: list[Any]) -> None:
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if not name or not PRINTER_NAME_RE.match(name):
+            continue
+        pkey = name.lower()
+        state = str(item.get("state") or "present").strip().lower()
+        if state == "unset":
+            continue
+        if state == "absent" or item.get("enabled") is False:
+            target.pop(pkey, None)
+            continue
+        uri = str(item.get("uri") or "").strip()
+        if not uri or not PRINTER_URI_RE.match(uri):
+            continue
+        is_def = bool(item.get("default", False))
+        if is_def:
+            for prev in target.values():
+                prev["default"] = False
+        target[pkey] = {
+            "name": name,
+            "uri": uri,
+            "location": str(item.get("location") or "").strip()[:80],
+            "description": str(item.get("description") or "").strip()[:120],
+            "default": is_def,
+            "state": "present",
+        }
+
+
 def compute_rules_hash(rules: dict[str, Any]) -> str:
     """Compute a stable SHA-256 hash over canonical JSON of resolved rules."""
     canonical = json.dumps(rules, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
@@ -297,6 +333,7 @@ def evaluate_gpo(
     merged_scripts: dict[str, dict[str, str]] = {}
     merged_flatpak: dict[str, dict[str, str]] = {}
     merged_sudo: dict[str, dict[str, Any]] = {}
+    merged_printers: dict[str, dict[str, Any]] = {}
     applied_names: list[str] = []
     applied_ids: list[str] = []
 
@@ -317,6 +354,10 @@ def evaluate_gpo(
         if sudo_master is False:
             merged_sudo.clear()
 
+        prn_master = pol_rules.get("printers_enabled") if pol_scope == "machine" else None
+        if prn_master is False:
+            merged_printers.clear()
+
         for rk, rv in pol_rules.items():
             if rv is None:
                 continue
@@ -331,6 +372,8 @@ def evaluate_gpo(
             elif rk == "flatpak_enabled":
                 merged_rules[rk] = bool(rv)
             elif rk == "sudo_groups_enabled":
+                merged_rules[rk] = bool(rv)
+            elif rk == "printers_enabled":
                 merged_rules[rk] = bool(rv)
             elif rk == "sddm_theme_style":
                 style = str(rv).strip().lower()
@@ -355,6 +398,10 @@ def evaluate_gpo(
                 if sudo_master is False:
                     continue
                 _merge_sudo_groups(merged_sudo, rv)
+            elif rk == "printers" and isinstance(rv, list):
+                if prn_master is False:
+                    continue
+                _merge_printers(merged_printers, rv)
             else:
                 merged_rules[rk] = rv
 
@@ -369,6 +416,8 @@ def evaluate_gpo(
         merged_rules["flatpak_apps"] = list(merged_flatpak.values())
     if merged_sudo:
         merged_rules["sudo_groups"] = list(merged_sudo.values())
+    if merged_printers:
+        merged_rules["printers"] = list(merged_printers.values())
 
     return {
         "ok": True,

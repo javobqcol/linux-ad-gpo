@@ -172,6 +172,8 @@ textarea { font-family: var(--font-mono); }
 .share-row > select { width: auto; flex: 0 0 auto; }
 .share-row > input[type="text"] { flex: 2 1 220px; width: auto; min-width: 180px; }
 .share-row > input.share-name-inp { flex: 1 1 120px; min-width: 110px; max-width: 170px; }
+.share-row > input.prn-name-inp { flex: 1 1 130px; min-width: 115px; max-width: 165px; }
+.share-row > input.prn-loc-inp { flex: 1 1 110px; min-width: 95px; max-width: 150px; }
 .script-box { border: 1px solid var(--border); border-radius: 6px; padding: 8px; margin-bottom: 8px; background: var(--card); }
 table { width: 100%; border-collapse: collapse; font-size: 13px; }
 th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid var(--border-subtle); }

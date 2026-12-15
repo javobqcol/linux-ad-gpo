@@ -241,6 +241,8 @@
     ["logon_scripts", "sec_scripts"],
     ["sudo_groups_enabled", "fld_sudo_master"],
     ["sudo_groups", "sec_sudo"],
+    ["printers_enabled", "fld_printers_master"],
+    ["printers", "sec_printers"],
   ]);
 
   const COMPOSITE_RULE_LABELS = {
@@ -849,6 +851,69 @@
     return sec;
   }
 
+  function renderPrintersSection() {
+    const sec = el("div", { class: "rule-sec" }, [
+      el("h3", { text: t("sec_printers") }),
+      el("p", { class: "hint", text: t("hint_printers") }),
+    ]);
+    const masterSel = makeTriSelect("printers_enabled");
+    sec.appendChild(el("div", { class: "toolbar" }, [
+      el("div", { class: "field" }, [el("label", { text: t("fld_printers_master") }), masterSel]),
+    ]));
+    const printers = Array.isArray(CURRENT_RULES.printers) ? CURRENT_RULES.printers : [];
+    const enableMasterIfUnset = () => {
+      if (CURRENT_RULES.printers_enabled === undefined) {
+        CURRENT_RULES.printers_enabled = true;
+        masterSel.value = "true";
+      }
+    };
+    const listWrap = el("div");
+    const rerender = () => {
+      listWrap.innerHTML = "";
+      printers.forEach((p, idx) => {
+        const inName = el("input", { type: "text", class: "prn-name-inp", value: p.name || "", placeholder: "Lab1_LaserJet" });
+        inName.addEventListener("input", () => { p.name = inName.value.trim(); CURRENT_RULES.printers = printers; });
+        const inUri = el("input", { type: "text", value: p.uri || "", placeholder: "ipp://10.10.0.50/ipp/print" });
+        inUri.addEventListener("input", () => { p.uri = inUri.value.trim(); CURRENT_RULES.printers = printers; });
+        const inLoc = el("input", { type: "text", class: "prn-loc-inp", value: p.location || "", placeholder: t("prn_location_ph") });
+        inLoc.addEventListener("input", () => { p.location = inLoc.value.trim(); CURRENT_RULES.printers = printers; });
+        const selState = el("select", {}, [
+          el("option", { value: "present", text: t("prn_present") }),
+          el("option", { value: "absent", text: t("prn_absent") }),
+        ]);
+        selState.value = p.state === "absent" ? "absent" : "present";
+        selState.addEventListener("change", () => { p.state = selState.value; CURRENT_RULES.printers = printers; });
+        const chkDef = el("input", { type: "checkbox" });
+        chkDef.checked = Boolean(p.default);
+        chkDef.addEventListener("change", () => {
+          if (chkDef.checked) printers.forEach((o, i) => { if (i !== idx) o.default = false; });
+          p.default = chkDef.checked;
+          CURRENT_RULES.printers = printers;
+          rerender();
+        });
+        const lblDef = el("label", { class: "chk-inline" }, [chkDef, el("span", { text: t("prn_default") })]);
+        const btnDel = el("button", {
+          class: "btn danger sm", type: "button", text: "✕",
+          onclick: () => { printers.splice(idx, 1); CURRENT_RULES.printers = printers; rerender(); },
+        });
+        listWrap.appendChild(el("div", { class: "share-row" }, [inName, inUri, inLoc, selState, lblDef, btnDel]));
+      });
+    };
+    rerender();
+    sec.append(listWrap, el("div", { class: "row-actions" }, [
+      el("button", {
+        class: "btn sm", type: "button", text: t("prn_add"),
+        onclick: () => {
+          printers.push({ name: "", uri: "", location: "", description: "", default: printers.length === 0, state: "present" });
+          CURRENT_RULES.printers = printers;
+          enableMasterIfUnset();
+          rerender();
+        },
+      }),
+    ]));
+    return sec;
+  }
+
   function renderEditor() {
     const scope = $("gpo_scope").value;
     const container = $("rules_container");
@@ -862,6 +927,7 @@
           makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
         ]),
         renderSudoGroupsSection(),
+        renderPrintersSection(),
         renderFlatpakSection(),
         renderWallpaperSection("machine"),
       );
