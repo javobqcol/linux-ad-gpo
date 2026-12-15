@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-14
-- **Active milestone:** **Core v2.0 Feature-Complete** — Review Queue **100 % cleared (`R-01..R-23` all resolved/dropped)**; **60/60 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons (toggleable via `linux-ad-gpo-addon` CLI or `plasma-gpo` UI), plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext {list|status|install|uninstall}`). Multi-DE workstation agent includes KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert).
-- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(3 open items: `R-24` P0, `R-25` P0, `R-26`, 0/5 Small UI Polish)*
-- **Next agreed step:** Clear open Review Queue (`R-24` regional overwrite/GDM/Epiphany, `R-25` `client-deploy` probe SSH quoting bug, `R-26` Cockpit PatternFly 6 Light/Dark theme alignment), then build **Declarative AD `sudo` Groups GPO (`sudo_groups`)** → `/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`.
+- **Last updated:** 2026-12-15
+- **Active milestone:** **Core v2.0 Feature-Complete** — `R-01..R-24` resolved; **62/62 tests passing**. Core Cockpit stays strictly minimal (`ad-directory` + `plasma-gpo`), with `gpo-wizard` and `client-deploy` staged as opt-in Cockpit addons (toggleable via `linux-ad-gpo-addon` CLI or `plasma-gpo` UI), plus Contract v1 extension lifecycle CLI (`linux-ad-gpo-ext {list|status|install|uninstall}`). Multi-DE workstation agent includes KDE Plasma 6 (`kiosk.py` + `system_rules.py`) and native GNOME `dconf` (`gnome_dconf.py` with mandatory locks & zero-tattooing revert) plus systemd user-environment-generator XDG layer propagation.
+- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(2 open items: `R-25` P0, `R-26`, 0/5 Small UI Polish)*
+- **Next agreed step:** Clear remaining Review Queue (`R-25` `client-deploy` probe SSH quoting bug, `R-26` Cockpit PatternFly 6 Light/Dark theme alignment), then build **Declarative AD `sudo` Groups GPO (`sudo_groups`)** → `/etc/sudoers.d/50-linux-ad-gpo` validated with `visudo -cf`.
 
 ---
 
