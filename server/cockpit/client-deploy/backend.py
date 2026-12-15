@@ -74,6 +74,8 @@ joined = bool(
     shutil.which("net")
     and subprocess.run(["net", "ads", "testjoin"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 )
+if not joined and Path("/etc/krb5.keytab").exists() and shutil.which("systemctl"):
+    joined = subprocess.run(["systemctl", "is-active", "sssd.service"], capture_output=True, text=True).stdout.strip() == "active"
 print(json.dumps({
     "hostname": socket.gethostname(),
     "distro": m_os.group(1) if m_os else "linux",
