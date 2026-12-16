@@ -34,24 +34,37 @@ from server.api.shares_store import SambaShareStore
 shares_d, shares_conf, data_root = sys.argv[1:4]
 store = SambaShareStore(shares_d=shares_d, shares_conf=shares_conf, data_root=data_root)
 
-parser = argparse.ArgumentParser(prog="linux-ad-gpo-share")
+parser = argparse.ArgumentParser(
+    prog="linux-ad-gpo-share",
+    description="Manage decoupled Samba file shares under /etc/samba/shares.d/ with POSIX + Windows NTACL inheritance.",
+    formatter_class=argparse.RawDescriptionHelpFormatter,
+    epilog=(
+        "Examples:\n"
+        "  sudo linux-ad-gpo-share list\n"
+        "  sudo linux-ad-gpo-share add Users --mode rw --group \"Domain Users\" --comment \"User Folders\"\n"
+        "  sudo linux-ad-gpo-share add Shared --mode ro --group \"Domain Users\"\n"
+        "  sudo linux-ad-gpo-share remove Shared\n"
+        "  sudo linux-ad-gpo-share rebuild\n\n"
+        "See also: man linux-ad-gpo(8)"
+    ),
+)
 sub = parser.add_subparsers(dest="cmd", required=True)
 
-sub.add_parser("list", help="List managed shares in shares.d/")
-sub.add_parser("rebuild", help="Rebuild shares.conf from shares.d/ and reload Samba")
+sub.add_parser("list", help="List managed shares in /etc/samba/shares.d/")
+sub.add_parser("rebuild", help="Rebuild /etc/samba/shares.conf from shares.d/ and reload Samba")
 
-p_add = sub.add_parser("add", help="Create or update a confined Samba share")
-p_add.add_argument("name")
-p_add.add_argument("--mode", choices=["ro", "rw"], default="rw")
-p_add.add_argument("--group", default="Domain Users")
-p_add.add_argument("--comment", default="")
-p_add.add_argument("--no-acls", action="store_true")
-p_add.add_argument("--no-reload", action="store_true")
+p_add = sub.add_parser("add", help="Create or update a confined Samba share under /srv/samba/shares/<name>")
+p_add.add_argument("name", help="Share name (alphanumeric, -, _, .)")
+p_add.add_argument("--mode", choices=["ro", "rw"], default="rw", help="Access mode for --group (default: rw)")
+p_add.add_argument("--group", default="Domain Users", help="AD group granted access (default: 'Domain Users')")
+p_add.add_argument("--comment", default="", help="Optional Samba share description")
+p_add.add_argument("--no-acls", action="store_true", help="Skip POSIX/NTACL setup on the share directory")
+p_add.add_argument("--no-reload", action="store_true", help="Do not reload samba-ad-dc after writing config")
 
-p_rm = sub.add_parser("remove", help="Remove a managed Samba share")
-p_rm.add_argument("name")
-p_rm.add_argument("--delete-data", action="store_true")
-p_rm.add_argument("--no-reload", action="store_true")
+p_rm = sub.add_parser("remove", help="Remove a managed Samba share definition")
+p_rm.add_argument("name", help="Share name to remove")
+p_rm.add_argument("--delete-data", action="store_true", help="Also delete /srv/samba/shares/<name> data on disk")
+p_rm.add_argument("--no-reload", action="store_true", help="Do not reload samba-ad-dc after removal")
 
 args = parser.parse_args(sys.argv[4:])
 

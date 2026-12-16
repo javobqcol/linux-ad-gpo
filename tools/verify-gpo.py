@@ -280,12 +280,26 @@ def verify_effective_rules(
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Verify applied linux-ad-gpo rules on this workstation (R-17).")
-    parser.add_argument("--config", default=None, help="Path to agent.conf")
+    parser = argparse.ArgumentParser(
+        prog="verify-gpo.py",
+        description="Verify effective linux-ad-gpo policies currently applied on this workstation.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Exit codes:\n"
+            "  0  All automated checks passed\n"
+            "  1  One or more applied rules failed verification\n"
+            "  2  Could not reach Core API or read GPO payload\n\n"
+            "Examples:\n"
+            "  sudo python3 tools/verify-gpo.py\n"
+            "  sudo python3 tools/verify-gpo.py --user j.doe --json\n\n"
+            "See also: man linux-ad-gpo(8)"
+        ),
+    )
+    parser.add_argument("--config", default=None, help="Path to agent.conf (default: /etc/linux-ad-gpo/agent.conf)")
     parser.add_argument("--gpo-json", default=None, help="Read effective GPO JSON from file instead of Core API")
-    parser.add_argument("--user", default=None, help="Target username (auto-detected if omitted)")
-    parser.add_argument("--etc", default="/etc", help="Alternate /etc root for testing")
-    parser.add_argument("--json", action="store_true", help="Output JSON report")
+    parser.add_argument("--user", default=None, help="Target username (auto-detected from active session if omitted)")
+    parser.add_argument("--etc", default="/etc", help="Alternate /etc root for offline/unit testing")
+    parser.add_argument("--json", action="store_true", help="Output machine-readable JSON report")
     args = parser.parse_args()
 
     cfg = AgentConfig.from_file(args.config)

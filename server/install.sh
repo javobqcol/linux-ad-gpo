@@ -11,14 +11,41 @@ LIB_DIR="${SERVER_DIR}/lib"
 MODULES_DIR="${SERVER_DIR}/modules"
 export SERVER_DIR REPO_ROOT LIB_DIR MODULES_DIR
 
+usage() {
+    cat << 'EOF_USAGE'
+Usage: sudo ./server/install.sh [options]
+
+Modular Debian 13 (Trixie) enterprise server installer for linux-ad-gpo.
+Provisions Samba 4 Active Directory DC, HTTPS Core API (:8760), Domain CA,
+Cockpit plugins (ad-directory, plasma-gpo), and staged optional addons.
+
+Options:
+  --lang <en|es>          Installer UI language (default: auto-detected from $LANG)
+  --non-interactive, -y   Run without interactive prompts (uses env vars or defaults)
+  -h, --help              Show this help and exit
+
+Key environment overrides (for --non-interactive):
+  ORG_NAME, DOMAIN, REALM, WORKGROUP, DC_HOSTNAME, SERVER_CIDR, GATEWAY,
+  NET_IFACE, DNS_FORWARDER, ADMIN_PASS, GPO_API_PORT, GPO_API_TLS
+
+Examples:
+  sudo ./server/install.sh
+  sudo ./server/install.sh --lang es
+  sudo DOMAIN=ad.corp.internal REALM=AD.CORP.INTERNAL ./server/install.sh -y
+
+See also: man linux-ad-gpo(8)
+EOF_USAGE
+}
+
 REQ_LANG=""
 NON_INTERACTIVE="${NON_INTERACTIVE:-0}"
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -h|--help) usage; exit 0 ;;
         --lang) REQ_LANG="${2:-en}"; shift 2 ;;
         --lang=*) REQ_LANG="${1#*=}"; shift ;;
         --non-interactive|-y) NON_INTERACTIVE=1; shift ;;
-        *) shift ;;
+        *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
     esac
 done
 export NON_INTERACTIVE

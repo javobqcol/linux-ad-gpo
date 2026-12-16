@@ -55,19 +55,39 @@ usage() {
     cat << 'EOF_USAGE'
 Usage: deploy.sh [options]
 
+Multi-distro workstation deployment orchestrator for linux-ad-gpo
+(Arch Linux, Fedora KDE/GNOME, Debian/Kubuntu, openSUSE Tumbleweed).
+
 Options:
   --host <target>         Target workstation hostname, FQDN, or IP (repeatable or comma-separated)
-  --tasks <list>          Comma-separated tasks: ad-join,base,agent,upgrade,ssh-key,reboot,poweroff
-  --ssh-user <user>       Local admin user with sudo on target workstations (default from client.conf)
+  --tasks <list>          Comma-separated tasks (default: interactive menu):
+                            ad-join   Join Samba 4 AD (Kerberos + SSSD + PAM/NSS)
+                            base      Desktop baseline (ZRAM, WoL, earlyoom, SDDM theme or GDM)
+                            agent     Install/update Python GPO agent & Contract v1 *.d/ hooks
+                            upgrade   Run distro package updates + Flatpak updates
+                            ssh-key   Provision key-only 'linux-ad-gpo-deploy' service account
+                            reboot    Reboot target workstation
+                            poweroff  Power off target workstation
+  --ssh-user <user>       Local admin or 'linux-ad-gpo-deploy' user (default from client.conf)
   --ssh-pass <pass>       Optional SSH/sudo password (otherwise prompted securely)
   --ad-user <user>        AD domain join user (default: Administrator)
   --ad-pass <pass>        AD domain join password (otherwise prompted securely)
   --ad-ou <ou>            Target AD OU relative to Base DN (default from client.conf)
   --fetch-creds           Download agent.token & ca.pem from DC into client/
   --list-tasks            Print available tasks and exit
-  -h, --help              Show this help
+  -h, --help              Show this help and exit
 
-Run without --host for interactive mode.
+Environment variables:
+  GPO_NON_INTERACTIVE=1   Fail instead of prompting for missing passwords
+  SSH_KEY_FILE=<path>     Private SSH key for key-based auth (default: ~/.ssh/linux_ad_gpo_ed25519)
+  OVERRIDE_REGIONAL=1     Also apply DC locale/timezone/keymap to workstations (default: 0)
+
+Examples:
+  ./client/deploy.sh --fetch-creds
+  ./client/deploy.sh --host 10.0.10.50 --ssh-user admin --tasks ad-join,base,agent,ssh-key
+  GPO_NON_INTERACTIVE=1 ./client/deploy.sh --host 10.0.10.50,10.0.10.51 --ssh-user linux-ad-gpo-deploy --tasks agent
+
+Run without --host for interactive mode. See also: man linux-ad-gpo(8)
 EOF_USAGE
 }
 

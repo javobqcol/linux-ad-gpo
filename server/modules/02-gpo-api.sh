@@ -96,6 +96,21 @@ run_mod_02_gpo_api() {
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/ext-ctl.sh" /usr/local/bin/linux-ad-gpo-ext
+    # Install man page linux-ad-gpo(8) and command aliases
+    local man_src="${SERVER_DIR}/../docs/man/linux-ad-gpo.8"
+    if [ -f "$man_src" ]; then
+        install -d -m 0755 /usr/local/share/man/man8
+        install -m 0644 -o root -g root "$man_src" /usr/local/share/man/man8/linux-ad-gpo.8
+        local alias_cmd
+        for alias_cmd in linux-ad-gpo-token linux-ad-gpo-share linux-ad-gpo-addon linux-ad-gpo-ext linux-ad-gpo-sync; do
+            printf '.so man8/linux-ad-gpo.8\n' > "/usr/local/share/man/man8/${alias_cmd}.8"
+            chmod 0644 "/usr/local/share/man/man8/${alias_cmd}.8"
+            chown root:root "/usr/local/share/man/man8/${alias_cmd}.8"
+        done
+        if command -v mandb >/dev/null 2>&1; then
+            mandb -q /usr/local/share/man >/dev/null 2>&1 || true
+        fi
+    fi
     # Install workstation deployment bundle for client-deploy Cockpit plugin (R-22)
     local repo_client_dir="${SERVER_DIR}/../client"
     if [ -f "${repo_client_dir}/deploy.sh" ]; then

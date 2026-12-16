@@ -1,0 +1,165 @@
+.TH LINUX-AD-GPO 8 "2026-12-16" "linux-ad-gpo 2.0" "System Administration Manual"
+.SH NAME
+linux-ad-gpo \- enterprise Active Directory Group Policy platform for Linux desktops
+.SH SYNOPSIS
+.B linux-ad-gpo-token
+.I list
+|
+.I create <id> <role>
+[\fB\-\-out\fR \fIpath\fR] |
+.I revoke <id>
+.br
+.B linux-ad-gpo-share
+.I list
+|
+.I add <name>
+[\fB\-\-mode\fR \fBro|rw\fR] [\fB\-\-group\fR \fIgroup\fR] |
+.I remove <name>
+[\fB\-\-delete\-data\fR] |
+.I rebuild
+.br
+.B linux-ad-gpo-addon
+.I list
+|
+.I enable <addon>
+|
+.I disable <addon>
+.br
+.B linux-ad-gpo-ext
+.I list
+|
+.I status
+[\fIext-id\fR] |
+.I install <source>
+|
+.I uninstall <ext-id>
+.br
+.B linux-ad-gpo-sync
+[\fB\-\-pam\fR | \fB\-\-merge\-firefox\fR | \fB\-\-flatpak\fR | \fB\-\-check\-usb\fR \fIuser\fR]
+.SH DESCRIPTION
+.B linux-ad-gpo
+is an open-source, domain-agnostic platform for managing Linux desktop fleets
+(KDE Plasma 6 and GNOME across Arch Linux, Fedora, Debian/Kubuntu, and openSUSE)
+joined to a Samba 4 Active Directory Domain Controller.
+.PP
+Policies are authored in Cockpit (\fBhttps://<dc>:9090\fR), stored in AD SYSVOL,
+evaluated hierarchically by OU, AD group, and precedence by the HTTPS Core API
+(\fBlinux-ad-gpo-api.service\fR on TCP port 8760), and enforced cleanly on
+workstations via reversible OS/DE drop-ins (zero tattooing).
+.PP
+External extensions integrate exclusively through Extension Contract v1
+(\fB/etc/linux-ad-gpo/extensions.d/\fR, scoped \fBtokens.d/\fR, \fB/api/v1/*\fR,
+and workstation \fB*.d/\fR hooks).
+.SH SERVER COMMANDS
+Every command supports \fB\-\-help\fR for full flags and copy-paste examples.
+.TP
+.B linux-ad-gpo-token
+Manage role-scoped API tokens stored as SHA-256 digests under
+\fI/etc/linux-ad-gpo/tokens.d/\fR. Supported roles: \fBagent\fR,
+\fBextension:read\fR, and \fBadmin\fR.
+.TP
+.B linux-ad-gpo-share
+Create, list, rebuild, and remove decoupled Samba file shares under
+\fI/etc/samba/shares.d/\fR (included by \fI/etc/samba/shares.conf\fR) with
+automatic POSIX and Windows NTACL inheritance on \fI/srv/samba/shares/<name>\fR.
+.TP
+.B linux-ad-gpo-addon
+Enable or disable optional Cockpit addons staged under
+\fI/opt/linux-ad-gpo/cockpit-addons/\fR (\fBgpo-wizard\fR, \fBclient-deploy\fR)
+without touching Core plugins (\fBad-directory\fR, \fBplasma-gpo\fR).
+.TP
+.B linux-ad-gpo-ext
+List, inspect health, install, and cleanly uninstall Contract v1 external
+extensions registered under \fI/etc/linux-ad-gpo/extensions.d/\fR.
+.SH WORKSTATION COMMANDS
+.TP
+.B linux-ad-gpo-sync
+Run workstation policy synchronization against \fI/api/v1/gpo\fR (browser
+policies, KDE XDG Kiosk layers, GNOME dconf locks, CUPS IPP Everywhere queues,
+declarative \fIsudoers.d\fR groups, SMB3/NFSv4 shares, bind-mount folder
+redirection, and AD \fBthumbnailPhoto\fR avatars via AccountsService).
+.TP
+.B linux-ad-gpo-merge-firefox
+Merge \fI/run/linux-ad-gpo/firefox-policies.d/*.json\fR drop-ins atomically into
+\fI/etc/firefox/policies/policies.json\fR (and Firefox ESR when present).
+.TP
+.B linux-ad-gpo-check-usb \fIuser\fR
+Polkit helper that exits 1 when USB mass storage is blocked by resolved GPO
+state for \fIuser\fR, or 0 otherwise.
+.SH SYSTEMD UNITS
+.TP
+.B linux-ad-gpo-api.service
+Core HTTPS REST API on the Domain Controller (default port 8760/tcp).
+.TP
+.B samba-ad-dc.service
+Samba 4 Active Directory Domain Controller.
+.TP
+.B cockpit.socket
+Cockpit web administration console (default port 9090/tcp).
+.TP
+.B linux-ad-gpo-sync.timer\fR, \fBlinux-ad-gpo-sync.service
+Workstation periodic policy sync (every 30 seconds, plus PAM login trigger).
+.TP
+.B linux-ad-gpo-flatpak.service
+Idle-priority workstation worker for declarative Flatpak install/remove GPOs.
+.SH FILES
+.TP
+.I /etc/linux-ad-gpo/server.conf
+Domain Controller discovery metadata (Contract v1).
+.TP
+.I /etc/linux-ad-gpo/pki/ca.pem
+Internal Domain CA certificate trusted by workstations and extensions.
+.TP
+.I /etc/linux-ad-gpo/tokens.d/*.json
+Role-scoped API token definitions (SHA-256 digests only).
+.TP
+.I /etc/linux-ad-gpo/extensions.d/*.json
+Registered Contract v1 extension manifests.
+.TP
+.I /etc/linux-ad-gpo/agent.conf
+Workstation agent configuration (API URLs, CA cert, token file, cache dirs).
+.TP
+.I /var/lib/samba/sysvol/<domain>/linux-gpo/
+SYSVOL storage for GPO definitions (\fIpolicies/*.json\fR) and links (\fIlinks.json\fR).
+.TP
+.I /var/log/linux-ad-gpo/audit.jsonl
+Append-only JSONL audit trail of administrative and API actions.
+.SH EXAMPLES
+List active API tokens on the DC:
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-token list
+.EE
+.RE
+.PP
+Create a read-write SMB share for Folder Redirection:
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-share add Users --mode rw --group "Domain Users"
+.EE
+.RE
+.PP
+Enable optional Cockpit addons:
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-addon enable gpo-wizard
+sudo linux-ad-gpo-addon enable client-deploy
+.EE
+.RE
+.PP
+Force an immediate policy sync on a workstation:
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-sync
+.EE
+.RE
+.SH SEE ALSO
+.BR samba-tool (8),
+.BR sssd (8),
+.BR cockpit (8)
+.SH LICENSE
+GNU General Public License v3.0 or later (GPL-3.0-or-later).

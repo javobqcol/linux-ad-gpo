@@ -20,8 +20,39 @@ is_allowed_addon() {
     return 1
 }
 
+usage() {
+    cat << 'EOF_USAGE'
+Usage: linux-ad-gpo-addon <command> [addon]
+
+Enable or disable optional Cockpit addons staged in /opt/linux-ad-gpo/cockpit-addons/
+without modifying Core plugins (ad-directory, plasma-gpo).
+
+Commands:
+  list                Show available optional addons and enabled state (JSON)
+  enable <addon>      Symlink addon into /usr/share/cockpit/<addon>
+  disable <addon>     Remove addon symlink from /usr/share/cockpit/<addon>
+  -h, --help          Show this help and exit
+
+Available addons:
+  gpo-wizard          Guided starter-policy wizard
+  client-deploy       Remote SSH workstation deployer & upgrade manager
+
+Examples:
+  linux-ad-gpo-addon list
+  sudo linux-ad-gpo-addon enable gpo-wizard
+  sudo linux-ad-gpo-addon enable client-deploy
+  sudo linux-ad-gpo-addon disable gpo-wizard
+
+See also: man linux-ad-gpo(8)
+EOF_USAGE
+}
+
 cmd="${1:-list}"
 case "$cmd" in
+    -h|--help|help)
+        usage
+        exit 0
+        ;;
     list)
         python3 - "$ADDONS_ROOT" "$COCKPIT_ROOT" "${ALLOWED_ADDONS[@]}" << 'PYLIST'
 import json, os, sys

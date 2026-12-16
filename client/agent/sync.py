@@ -369,13 +369,25 @@ def run_full_sync(config: AgentConfig) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="linux-ad-gpo workstation agent")
-    parser.add_argument("--config", default=None, help="Path to agent.conf")
-    parser.add_argument("--pam", action="store_true", help="Fast PAM login mode")
-    parser.add_argument("--merge-firefox", action="store_true", help="Merge firefox-policies.d drop-ins")
+    parser = argparse.ArgumentParser(
+        prog="linux-ad-gpo-sync",
+        description="linux-ad-gpo workstation policy synchronization agent (KDE Plasma 6 & GNOME).",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  sudo linux-ad-gpo-sync                     Run full GPO sync immediately\n"
+            "  sudo linux-ad-gpo-sync --merge-firefox     Re-merge /run/linux-ad-gpo/firefox-policies.d/*.json\n"
+            "  sudo linux-ad-gpo-sync --flatpak           Run declarative Flatpak install/remove worker\n"
+            "  linux-ad-gpo-sync --check-usb alice        Exit 1 if USB storage is blocked for 'alice', else 0\n\n"
+            "See also: man linux-ad-gpo(8)"
+        ),
+    )
+    parser.add_argument("--config", default=None, help="Path to agent.conf (default: /etc/linux-ad-gpo/agent.conf)")
+    parser.add_argument("--pam", action="store_true", help="Fast PAM open_session hook (runs before graphical session)")
+    parser.add_argument("--merge-firefox", action="store_true", help="Merge firefox-policies.d/*.json drop-ins into policies.json")
     parser.add_argument("--flatpak", action="store_true", help="Run declarative Flatpak worker")
     parser.add_argument("--sddm-hw", action="store_true", help="Write /run/linux-ad-gpo/sddm-hw.json for SDDM greeter")
-    parser.add_argument("--check-usb", metavar="USER", default=None, help="Check Polkit USB policy for user")
+    parser.add_argument("--check-usb", metavar="USER", default=None, help="Check Polkit USB storage policy for USER (exit 1=blocked, 0=allowed)")
     args = parser.parse_args()
 
     cfg = AgentConfig.from_file(args.config)

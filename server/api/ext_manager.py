@@ -289,7 +289,17 @@ def cmd_uninstall(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="linux-ad-gpo-ext",
-        description="Manage Contract v1 external extensions for linux-ad-gpo.",
+        description="Manage Contract v1 external extensions registered under /etc/linux-ad-gpo/extensions.d/.",
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+        epilog=(
+            "Examples:\n"
+            "  linux-ad-gpo-ext list\n"
+            "  linux-ad-gpo-ext status\n"
+            "  sudo linux-ad-gpo-ext install /path/to/extension-repo\n"
+            "  sudo linux-ad-gpo-ext install https://github.com/org/ext.git -- --yes\n"
+            "  sudo linux-ad-gpo-ext uninstall <ext-id> --yes\n\n"
+            "See also: man linux-ad-gpo(8)"
+        ),
     )
     parser.add_argument(
         "--extensions-dir",

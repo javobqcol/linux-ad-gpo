@@ -12,17 +12,41 @@ SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/../.." && pwd)"
 CONF_FILE="${LINUX_AD_GPO_CONF:-/etc/linux-ad-gpo/server.conf}"
 
+usage() {
+    cat << 'EOF_USAGE'
+Usage: sudo ./server/scripts/load-demo-data.sh [options]
+
+Load opt-in demonstration OUs, groups, users, and starter GPOs onto a test DC.
+Every created AD/GPO object is tagged '[linux-ad-gpo-demo]' so '--clean' removes
+ONLY demo data without touching real production objects.
+
+Options:
+  --profile <name>   Template under examples/ou-templates/ (corporate|education; default: corporate)
+  --clean            Remove all objects tagged '[linux-ad-gpo-demo]' from AD and SYSVOL
+  --yes, -y          Skip interactive confirmation prompt
+  -h, --help         Show this help and exit
+
+Examples:
+  sudo ./server/scripts/load-demo-data.sh --profile corporate
+  sudo ./server/scripts/load-demo-data.sh --profile education --yes
+  sudo ./server/scripts/load-demo-data.sh --clean --yes
+
+See also: man linux-ad-gpo(8)
+EOF_USAGE
+}
+
 PROFILE="corporate"
 CLEAN_MODE=0
 AUTO_YES=0
 
 while [ "$#" -gt 0 ]; do
     case "$1" in
+        -h|--help) usage; exit 0 ;;
         --profile) PROFILE="${2:-corporate}"; shift 2 ;;
         --profile=*) PROFILE="${1#*=}"; shift ;;
         --clean) CLEAN_MODE=1; shift ;;
         --yes|-y) AUTO_YES=1; shift ;;
-        *) echo "Unknown flag: $1" >&2; exit 2 ;;
+        *) echo "Unknown flag: $1 (try --help)" >&2; exit 2 ;;
     esac
 done
 
