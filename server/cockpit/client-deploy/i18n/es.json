@@ -81,5 +81,7 @@
   "msg_checking_online": "Verificando disponibilidad SSH en {n} equipo(s)...",
   "msg_queued_online": "Se encolaron {on} equipo(s) activos ({off} apagados omitidos).",
   "msg_none_online": "Ningún equipo filtrado respondió por SSH (:22).",
-  "msg_queued_selected": "Se encolaron {n} equipo(s) seleccionados para despliegue en lote."
+  "msg_queued_selected": "Se encolaron {n} equipo(s) seleccionados para despliegue en lote.",
+  "lan_merged_new": "Se encontraron {n} equipo(s) nuevos en la LAN — agregados al inicio de la tabla.",
+  "lan_all_known": "Escaneo LAN completo ({n} equipo(s) activos, todos ya están en la tabla)."
 }

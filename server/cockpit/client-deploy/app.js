@@ -180,6 +180,7 @@
   const FLEET_PAGE_SIZE = 25;
   const SELECTED_HOSTS = new Set();
   let LAST_FILTERED_FLEET = [];
+  let LAN_EXTRA_HOSTS = [];
 
   function updateBatchButtons() {
     const btnSel = $("btn_queue_selected");
@@ -244,7 +245,11 @@
     const pager = $("fleet_pager");
     const summary = $("fleet_summary");
     tbody.innerHTML = "";
-    const rawFleet = STATE?.fleet || [];
+    const baseFleet = STATE?.fleet || [];
+    const knownIps = new Set(baseFleet.map((h) => String(h.ip || "").trim()).filter(Boolean));
+    const knownNames = new Set(baseFleet.map((h) => String(h.host || "").trim().toUpperCase()).filter(Boolean));
+    const mergedLan = LAN_EXTRA_HOSTS.filter((h) => !knownIps.has(h.ip) && !knownNames.has(String(h.host || "").toUpperCase()));
+    const rawFleet = [...mergedLan, ...baseFleet];
 
     // Counters across full fleet
     const cntNew = rawFleet.filter((h) => h.status === "not_installed").length;
@@ -389,55 +394,30 @@
   }
 
   async function runLanDiscovery() {
-    const box = $("lan_discover_box");
-    if (!box) return;
     setBusy(true);
-    box.replaceChildren(el("div", { class: "hint", text: t("lan_scanning") }));
-    box.classList.remove("is-hidden");
+    showToast(t("lan_scanning"));
     try {
       const res = await callBackendJson("discover");
       const hosts = res.hosts || [];
       const newHosts = hosts.filter((h) => !h.known);
-      const head = el("div", { class: "lan-head" }, [
-        el("strong", { text: t("lan_found_title", { n: hosts.length, new_n: newHosts.length, subnets: (res.subnets || []).join(", ") || "-" }) }),
-        el("div", { class: "row-actions" }, [
-          newHosts.length ? el("button", {
-            class: "btn primary sm", type: "button", text: t("btn_queue_all_new", { n: newHosts.length }),
-            onclick: () => {
-              appendHostsToInput(newHosts.map((h) => h.ip));
-              setTasks(["ad-join", "base", "agent", "ssh-key"]);
-              showToast(t("msg_queued_new", { n: newHosts.length }));
-            },
-          }) : null,
-          el("button", {
-            class: "btn sm", type: "button", text: "✕",
-            onclick: () => box.classList.add("is-hidden"),
-          }),
-        ]),
-      ]);
-      if (!hosts.length) {
-        box.replaceChildren(head, el("div", { class: "hint", text: t("lan_none_found") }));
-        return;
+      LAN_EXTRA_HOSTS = newHosts.map((h) => ({
+        host: (h.hostname || h.ip).replace(/\.local$/i, "").toUpperCase(),
+        ip: h.ip,
+        dns_host: h.hostname || "",
+        ou_rel: t("lan_new_badge"),
+        distro: h.banner || "SSH",
+        agent_version: "",
+        status: "not_installed",
+      }));
+      FLEET_PAGE = 1;
+      renderFleet();
+      if (!newHosts.length) {
+        showToast(t("lan_all_known", { n: hosts.length }));
+      } else {
+        showToast(t("lan_merged_new", { n: newHosts.length }));
       }
-      const grid = el("div", { class: "lan-grid" }, hosts.map((h) => el("div", { class: `lan-item${h.known ? "" : " is-new"}` }, [
-        el("div", { class: "lan-item-info" }, [
-          el("strong", { text: `${h.ip}${h.known_host ? ` (${h.known_host})` : (h.hostname ? ` (${h.hostname})` : "")}` }),
-          el("span", { class: `badge ${h.known ? "ok" : "err"}`, text: h.known ? t("lan_known_badge") : t("lan_new_badge") }),
-          h.banner ? el("div", { class: "hint", text: h.banner }) : null,
-        ]),
-        el("button", {
-          class: "btn sm", type: "button", text: "+ " + t("btn_queue_one"),
-          onclick: () => {
-            appendHostsToInput([h.ip]);
-            if (!h.known) setTasks(["ad-join", "base", "agent", "ssh-key"]);
-            showToast(t("msg_target_selected", { host: h.ip }));
-          },
-        }),
-      ])));
-      box.replaceChildren(head, grid);
     } catch (err) {
-      box.textContent = err.message || String(err);
-      showToast(err.message, true);
+      showToast(err.message || String(err), true);
     } finally {
       setBusy(false);
     }
@@ -599,7 +579,7 @@
         const hosts = Array.from(SELECTED_HOSTS);
         if (!hosts.length) return;
         $("in_hosts").value = hosts.join(", ");
-        const hostMap = new Map((STATE?.fleet || []).map((h) => [h.ip || h.dns_host || h.host, h]));
+        const hostMap = new Map([...LAN_EXTRA_HOSTS, ...(STATE?.fleet || [])].map((h) => [h.ip || h.dns_host || h.host, h]));
         const allNew = hosts.every((addr) => hostMap.get(addr)?.status === "not_installed");
         setTasks(allNew ? ["ad-join", "base", "agent", "ssh-key"] : ["agent"]);
         $("in_hosts").scrollIntoView({ behavior: "smooth", block: "center" });
@@ -619,13 +599,6 @@
         showToast(t("msg_key_ready"));
         await refreshState();
       } catch (err) { showToast(err.message, true); }
-    });
-    $("btn_select_outdated").addEventListener("click", () => {
-      const outdated = (STATE?.fleet || []).filter((h) => h.status === "outdated").map((h) => h.ip || h.dns_host || h.host);
-      if (!outdated.length) { showToast(t("msg_all_up_to_date")); return; }
-      $("in_hosts").value = outdated.join(", ");
-      setTasks(["agent"]);
-      showToast(t("msg_queued_outdated", { n: outdated.length }));
     });
     document.querySelectorAll(".task-chk").forEach((c) => c.addEventListener("change", syncAdCredsVisibility));
 

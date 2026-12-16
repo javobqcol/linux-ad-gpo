@@ -301,18 +301,62 @@ def check_online_hosts(payload: dict[str, Any], *, probe_fn=None) -> dict[str, A
     return {"ok": True, "online": online, "offline": offline}
 
 
+def _detect_excluded_infra_ips() -> set[str]:
+    """Return infrastructure IPs that should never appear as deploy targets (default gateways & AD DCs)."""
+    excluded: set[str] = set()
+    try:
+        out = subprocess.check_output(["ip", "-4", "route", "show", "default"], text=True, stderr=subprocess.DEVNULL, timeout=3)
+        for line in out.splitlines():
+            parts = line.split()
+            if "via" in parts:
+                idx = parts.index("via")
+                if idx + 1 < len(parts):
+                    excluded.add(parts[idx + 1].strip())
+    except Exception:
+        pass
+    try:
+        conf_path = Path("/etc/linux-ad-gpo/server.conf")
+        if conf_path.is_file():
+            for raw in conf_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                line = raw.strip()
+                if line.startswith("SERVER_IP="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    if val:
+                        excluded.add(val)
+                elif line.startswith("DC_SERVERS="):
+                    val = line.split("=", 1)[1].strip().strip('"').strip("'")
+                    for tok in re.split(r"[\s,]+", val):
+                        tok = tok.strip()
+                        if not tok:
+                            continue
+                        try:
+                            ipaddress.IPv4Address(tok)
+                            excluded.add(tok)
+                        except ValueError:
+                            try:
+                                excluded.add(socket.gethostbyname(tok))
+                            except OSError:
+                                pass
+    except Exception:
+        pass
+    return excluded
+
+
 def discover_lan_hosts(
     *,
     known_ips: dict[str, str] | None = None,
     networks: list[ipaddress.IPv4Network] | None = None,
     local_ips: set[str] | None = None,
+    excluded_ips: set[str] | None = None,
     probe_fn=None,
 ) -> dict[str, Any]:
-    """Fast on-demand LAN discovery (parallel TCP :22 + optional Avahi/rDNS enrichment)."""
+    """Fast on-demand LAN discovery (parallel TCP :22 + optional Avahi/rDNS enrichment, excluding DCs & gateways)."""
     if networks is None or local_ips is None:
         det_nets, det_local = _detect_local_ipv4_networks()
         networks = networks if networks is not None else det_nets
         local_ips = local_ips if local_ips is not None else det_local
+
+    skip_ips = set(local_ips) | (set(excluded_ips) if excluded_ips is not None else _detect_excluded_infra_ips())
 
     if known_ips is None:
         known_ips = {}
@@ -329,7 +373,7 @@ def discover_lan_hosts(
     for net in networks[:2]:
         for addr in net.hosts():
             ip_s = str(addr)
-            if ip_s not in local_ips:
+            if ip_s not in skip_ips:
                 targets.append(ip_s)
 
     prober = probe_fn or _probe_tcp_ssh
