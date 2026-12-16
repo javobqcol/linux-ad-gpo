@@ -1,7 +1,7 @@
 # linux-ad-gpo
 
 [![Licencia: GPL v3](https://img.shields.io/badge/Licencia-GPLv3-blue.svg)](LICENSE)
-[![Versión: v2.0.0](https://img.shields.io/badge/Versi%C3%B3n-v2.0.0-0066CC.svg)](#alcance-honesto-y-hoja-de-ruta-v22)
+[![Versión: v2.1.0](https://img.shields.io/badge/Versi%C3%B3n-v2.1.0-0066CC.svg)](#alcance-honesto-y-hoja-de-ruta-v22)
 [![Servidor: Debian 13](https://img.shields.io/badge/Servidor-Debian%2013%20Trixie-A81D33.svg)](#arquitectura)
 [![Clientes: Multi-Distro KDE y GNOME](https://img.shields.io/badge/Clientes-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#matriz-de-soporte-kde-plasma-6-y-gnome)
 [![Contrato: Extension v1](https://img.shields.io/badge/Contrato%20Extensiones-v1.0-2ea44f.svg)](docs/CONTRACT-V1.md)
@@ -16,7 +16,7 @@
 
 1. [Por qué existe `linux-ad-gpo`](#por-qué-existe-linux-ad-gpo)
 2. [Arquitectura](#arquitectura)
-3. [Qué incluye `v2.0.0`](#qué-incluye-v200)
+3. [Qué incluye `v2.1.0`](#qué-incluye-v210)
 4. [Inicio rápido (3 comandos)](#inicio-rápido-3-comandos)
 5. [Matriz de soporte (KDE Plasma 6 y GNOME)](#matriz-de-soporte-kde-plasma-6-y-gnome)
 6. [Red, DNS y descubrimiento en LAN](#red-dns-y-descubrimiento-en-lan)
@@ -100,7 +100,7 @@ flowchart TB
 
 ---
 
-## Qué incluye `v2.0.0`
+## Qué incluye `v2.1.0`
 
 ### 1. Administración Web en Cockpit (`https://<dc>:9090`, EN/ES, Claro/Oscuro PatternFly 6)
 - **`ad-directory` (Core):** gestión completa de Active Directory — Usuarios, Grupos, OUs, Equipos (mover OU, activar/deshabilitar con cuarentena real, eliminar), importación masiva CSV/Excel, política de contraseñas, atributos UNIX RFC2307 (`uidNumber`/`gidNumber`), restricción de estaciones (`userWorkstations`) y **fotos de perfil AD (`thumbnailPhoto`)** con recorte cuadrado automático a 256×256 JPEG en el navegador.
@@ -245,7 +245,7 @@ En **VirtualBox** o **VMware**, crea una red NAT (`10.10.0.0/24` con DHCP activo
 
 ## Alcance honesto y hoja de ruta v2.2
 
-Lo que `v2.0.0` **no** incluye todavía de forma intencional (registrado en [docs/BACKLOG.md](docs/BACKLOG.md)):
+Lo que `v2.1.0` **no** incluye todavía de forma intencional (registrado en [docs/BACKLOG.md](docs/BACKLOG.md)):
 - **`plasma-login-manager`:** se mantiene SDDM en KDE hasta que KDE upstream resuelva `#515108` (ocultar lista de usuarios en flotas AD) y `#49` (`PAM_NEW_AUTHTOK_REQD`).
 - **Fondo de login en GDM:** GNOME Shell no expone una clave `dconf` oficial para el fondo de GDM sin parchear GResources binarios; `linux-ad-gpo` evita hacks frágiles a propósito.
 - **Instalador multi-rol (`--role secondary-dc` y `--role fileserver`):** planeado para `v2.2` (el agente ya soporta failover multi-DC por `DC_SERVERS` y las GPOs ya montan servidores de archivos SMB/NFS externos).

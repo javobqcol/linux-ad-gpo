@@ -611,7 +611,7 @@ class TestCockpitAndScripts(unittest.TestCase):
                 "hostname": "V2-ARCH",
                 "distro": "Arch Linux",
                 "installed": True,
-                "agent_version": "2.0.0",
+                "agent_version": "2.1.0",
                 "timer": "active",
                 "ad_joined": True,
             }) + "\n",

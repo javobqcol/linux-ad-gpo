@@ -1,7 +1,7 @@
 # linux-ad-gpo
 
 [![License: GPL v3](https://img.shields.io/badge/License-GPLv3-blue.svg)](LICENSE)
-[![Release: v2.0.0](https://img.shields.io/badge/Release-v2.0.0-0066CC.svg)](#roadmap-tests--status)
+[![Release: v2.1.0](https://img.shields.io/badge/Release-v2.1.0-0066CC.svg)](#honest-scope--v22-roadmap)
 [![Server: Debian 13](https://img.shields.io/badge/Server-Debian%2013%20Trixie-A81D33.svg)](#architecture)
 [![Clients: Multi-Distro KDE & GNOME](https://img.shields.io/badge/Clients-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#multi-distro-client-support)
 [![Contract: Extension v1](https://img.shields.io/badge/Extension%20Contract-v1.0-2ea44f.svg)](docs/CONTRACT-V1.md)
@@ -16,7 +16,7 @@
 
 1. [Why `linux-ad-gpo` Exists](#why-linux-ad-gpo-exists)
 2. [Architecture](#architecture)
-3. [What `v2.0.0` Delivers](#what-v200-delivers)
+3. [What `v2.1.0` Delivers](#what-v210-delivers)
 4. [Quick Start (3 Commands)](#quick-start-3-commands)
 5. [Desktop Support Matrix (KDE Plasma 6 & GNOME)](#desktop-support-matrix-kde-plasma-6--gnome)
 6. [Networking, DNS & Service Discovery](#networking-dns--service-discovery)
@@ -100,7 +100,7 @@ flowchart TB
 
 ---
 
-## What `v2.0.0` Delivers
+## What `v2.1.0` Delivers
 
 ### 1. Cockpit Web Administration (`https://<dc>:9090`, EN/ES, Light/Dark PatternFly 6)
 - **`ad-directory` (Core):** Full Active Directory management — Users, Groups, OUs, Computers (move OU, enable/disable with real host quarantine, delete), CSV/Excel Bulk Import, Password Policy, RFC2307 `uidNumber`/`gidNumber`, `userWorkstations`, and **AD User Profile Photos (`thumbnailPhoto`)** with browser-side 256×256 JPEG square crop.
@@ -263,7 +263,7 @@ Create a NAT network (`10.10.0.0/24`, DHCP enabled), assign `dc01` static IP `10
 
 ## Honest Scope & v2.2 Roadmap
 
-What `v2.0.0` intentionally does **not** include yet (tracked in [docs/BACKLOG.md](docs/BACKLOG.md)):
+What `v2.1.0` intentionally does **not** include yet (tracked in [docs/BACKLOG.md](docs/BACKLOG.md)):
 - **`plasma-login-manager`:** SDDM remains the KDE login manager until upstream KDE resolves `#515108` (hide user list for AD fleets) and `#49` (`PAM_NEW_AUTHTOK_REQD`).
 - **GDM login wallpaper:** Upstream GNOME Shell does not expose a supported `dconf` login-background key without patching system GResources; `linux-ad-gpo` intentionally avoids fragile binary hacks.
 - **Multi-Role Installer (`--role secondary-dc` & `--role fileserver`):** Planned for `v2.2` (the client agent already supports multi-DC failover via `DC_SERVERS` and GPOs already mount external SMB/NFS file servers).
