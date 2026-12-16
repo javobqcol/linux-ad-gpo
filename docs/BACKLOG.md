@@ -21,7 +21,7 @@
 
 - **Async Offline Folder Sync ("Roaming Light" for Unstable Wi-Fi / Laptops):** Optional async, compressed (`rsync`/delta over Kerberos GSSAPI SSH or dedicated sync endpoint) mode complementing live SMB3/NFSv4 Folder Redirection — keeps user work 100 % on local SSD (zero UI freezes on Wi-Fi dropouts), enforces `--max-size` / `--bwlimit` / exclusions, and handles safe first-login pull before push + conflict policy. Can also be packaged standalone via Logon Scripts / `examples/` for constrained Wi-Fi deployments without bloating Core v2.0.
 - **Bootloader (GRUB) GPO (Machine scope):** Configurable `GRUB_TIMEOUT` (e.g. `0`/hidden for kiosks), text vs. `gfxterm`, and corporate background reusing the Cockpit wallpaper library (with hash-guarded `grub-mkconfig`).
-- **Multi-DC High Availability (`dc02`):** Secondary Samba 4 AD DC installer module, SYSVOL replication, and Multi-DC failover probing in SDDM greeter (`healthUrls` array).
+- **Multi-Role Server Installer (`--role secondary-dc` & `--role fileserver`):** Extend `server/install.sh` with per-host roles: `--role secondary-dc` (secondary Samba 4 AD DC join, SYSVOL + `idmap.ldb` sync, mirror `linux-ad-gpo-api`, Multi-DC failover probing in SDDM greeter) and `--role fileserver` (dedicated Samba Domain Member `security = ads` + `linux-ad-gpo-share`, decoupled from the DC).
 - **Samba `usershares` GPO:** Policy controlling whether desktop users are allowed to create local Samba `usershares` (e.g. from Dolphin).
 
 ## P3 — Future / Optional (v3.0+)

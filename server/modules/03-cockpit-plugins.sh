@@ -24,7 +24,7 @@ run_mod_03_cockpit_plugins() {
         "Installing Cockpit, core consoles (ad-directory, plasma-gpo), and staging optional addons."
 
     export DEBIAN_FRONTEND=noninteractive
-    ui_run "Installing Cockpit and sshpass" apt-get install -y cockpit sshpass
+    ui_run "Installing Cockpit, OpenSSH client, and sshpass" apt-get install -y cockpit openssh-client sshpass
 
     # 1. Core Cockpit plugins (always installed)
     local plugin

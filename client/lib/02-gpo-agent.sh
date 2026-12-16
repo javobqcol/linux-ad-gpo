@@ -329,6 +329,8 @@ gpo_selinux_relabel \
     /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg \
     /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules \
     /etc/pam.d/sddm \
+    /etc/pam.d/plasmalogin \
+    /etc/pam.d/gdm-password \
     /etc/pam.d/linux-ad-gpo
 
 /usr/local/bin/linux-ad-gpo-sync --sddm-hw >/dev/null 2>&1 || true

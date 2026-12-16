@@ -63,8 +63,8 @@ run_mod_02_gpo_api() {
         "Deploying Contract v1 directories, HTTPS certificates, token store, audit logging, and systemd service."
 
     export DEBIAN_FRONTEND=noninteractive
-    ui_run "Ensuring Python 3, Pillow, OpenSSL, and logrotate are installed" \
-        apt-get install -y python3 python3-pil openssl logrotate
+    ui_run "Ensuring Python 3, Pillow, OpenSSL, Git, and logrotate are installed" \
+        apt-get install -y python3 python3-pil openssl git logrotate
 
     # Create shared service group for Contract v1 read access by extensions
     if ! getent group linux-ad-gpo >/dev/null 2>&1; then
