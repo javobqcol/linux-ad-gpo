@@ -989,13 +989,14 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse((Path(self.cfg.cache_dir) / "managed-printers.json").exists())
 
     def test_xdg_folder_redirection_online_offline_fallback_and_revert(self) -> None:
-        """XDG Folder Redirection redirects selected dirs only when share is mounted and restores local dirs offline/on disable."""
+        """Bind-mount Folder Redirection mounts selected folders onto localized XDG dirs and cleanly unmounts offline/on disable."""
         from agent.folder_redirection import sync_folder_redirection
 
         uid, gid, user = 20020, 20020, "alice"
         uhome = self.base / "home" / user
         (uhome / ".config").mkdir(parents=True)
         udirs = uhome / ".config" / "user-dirs.dirs"
+        # Spanish locale XDG paths — bind-mount must target ~/Documentos and ~/Escritorio!
         orig_content = 'XDG_DESKTOP_DIR="$HOME/Escritorio"\nXDG_DOCUMENTS_DIR="$HOME/Documentos"\n'
         udirs.write_text(orig_content, encoding="utf-8")
 
@@ -1003,38 +1004,78 @@ class TestClientAgentHooks(unittest.TestCase):
         share_root.mkdir(parents=True)
         rules_on = {
             "folder_redirection_enabled": True,
-            "folder_redirection_share": "Homes",
+            "folder_redirection_share": "homes",  # lowercase tests case-insensitive match against ~/Shares/Homes
             "folder_redirection_per_user_subdir": True,
             "folder_redirection_folders": ["DOCUMENTS", "DESKTOP"],
         }
 
-        # 1. Offline (share not in /proc/mounts) -> does NOT modify user-dirs.dirs
-        r_off = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts={})
+        mounted_binds: dict[str, str] = {}
+        mount_calls: list[tuple[str, str]] = []
+        umount_calls: list[str] = []
+
+        def fake_mount(src: str, dst: str) -> tuple[bool, str]:
+            mount_calls.append((src, dst))
+            mounted_binds[dst] = src
+            return True, ""
+
+        def fake_umount(dst: str) -> tuple[bool, str]:
+            umount_calls.append(dst)
+            mounted_binds.pop(dst, None)
+            return True, ""
+
+        def build_mounts(share_online: bool) -> dict[str, dict[str, object]]:
+            m: dict[str, dict[str, object]] = {}
+            if share_online:
+                m[str(share_root.resolve())] = {"fstype": "cifs", "source": "//fs01/Homes", "opts": {"rw"}}
+            for dst, src in mounted_binds.items():
+                m[dst] = {"fstype": "cifs", "source": src, "opts": {"rw"}}
+            return m
+
+        # 1. Offline (share not in /proc/mounts) -> does NOT bind-mount or alter user-dirs.dirs
+        r_off = sync_folder_redirection(
+            self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on,
+            mounts=build_mounts(False), mount_fn=fake_mount, umount_fn=fake_umount,
+        )
         self.assertFalse(r_off["active"])
         self.assertTrue(r_off["offline_fallback"])
+        self.assertEqual(mount_calls, [])
         self.assertEqual(udirs.read_text(encoding="utf-8"), orig_content)
 
-        # 2. Online (share mounted) -> snapshots original & redirects ONLY selected folders
-        mounts = {str(share_root.resolve()): {"fstype": "nfs4", "source": "fs01:/exports/homes"}}
-        r_on = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts=mounts)
+        # 2. Online (share mounted) -> bind-mounts onto localized ~/Documentos and ~/Escritorio
+        r_on = sync_folder_redirection(
+            self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on,
+            mounts=build_mounts(True), mount_fn=fake_mount, umount_fn=fake_umount,
+        )
         self.assertTrue(r_on["active"])
         self.assertTrue(r_on["changed"])
-        txt = udirs.read_text(encoding="utf-8")
-        self.assertIn('XDG_DOCUMENTS_DIR="$HOME/Shares/Homes/alice/Documents"', txt)
-        self.assertIn('XDG_DESKTOP_DIR="$HOME/Shares/Homes/alice/Desktop"', txt)
+        self.assertEqual(str(uhome / "Documentos") in mounted_binds, True)
+        self.assertEqual(str(uhome / "Escritorio") in mounted_binds, True)
+        self.assertEqual(mounted_binds[str(uhome / "Documentos")], str(share_root.resolve() / "alice" / "Documents"))
+        self.assertEqual(mounted_binds[str(uhome / "Escritorio")], str(share_root.resolve() / "alice" / "Desktop"))
         self.assertTrue((share_root / "alice" / "Documents").is_dir())
+        self.assertEqual(udirs.read_text(encoding="utf-8"), orig_content)
 
-        # 2b. Case-insensitive share name ("homes" matches mounted ~/Shares/Homes)
-        rules_ci = dict(rules_on, folder_redirection_share="homes")
-        r_ci = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_ci, mounts=mounts)
-        self.assertTrue(r_ci["active"])
-        self.assertIn('XDG_DOCUMENTS_DIR="$HOME/Shares/Homes/alice/Documents"', udirs.read_text(encoding="utf-8"))
+        # 2b. Idempotent re-sync -> zero extra mount calls
+        prev_n = len(mount_calls)
+        r_idem = sync_folder_redirection(
+            self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on,
+            mounts=build_mounts(True), mount_fn=fake_mount, umount_fn=fake_umount,
+        )
+        self.assertTrue(r_idem["active"])
+        self.assertFalse(r_idem["changed"])
+        self.assertEqual(len(mount_calls), prev_n)
 
-        # 3. Network drops (share unmounted) -> automatic offline fallback restores original user-dirs.dirs!
-        r_drop = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts={})
+        # 3. Network drops (backing share unmounted) -> automatically unmounts both bind-mounts!
+        r_drop = sync_folder_redirection(
+            self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on,
+            mounts=build_mounts(False), mount_fn=fake_mount, umount_fn=fake_umount,
+        )
         self.assertFalse(r_drop["active"])
         self.assertTrue(r_drop["offline_fallback"])
-        self.assertEqual(udirs.read_text(encoding="utf-8"), orig_content)
+        self.assertTrue(r_drop["changed"])
+        self.assertEqual(mounted_binds, {})
+        self.assertIn(str(uhome / "Documentos"), umount_calls)
+        self.assertIn(str(uhome / "Escritorio"), umount_calls)
 
 
 if __name__ == "__main__":

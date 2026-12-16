@@ -1,22 +1,31 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Selective XDG Folder Redirection over mounted SMB3/NFSv4 shares with offline fallback.
+"""Selective Folder Redirection via kernel bind-mounts over mounted SMB3/NFSv4 shares.
 
-Uses official freedesktop ~/.config/user-dirs.dirs so KDE Plasma 6 and GNOME both honor
-redirected folders (Desktop, Documents, Downloads, Pictures, Music, Videos) while keeping
-~/.config, ~/.cache, and ~/.local strictly local.
+Binds each selected folder from the mounted backing share
+(`/run/linux-ad-gpo/shares/<user>/<share>[/<user>]/<Folder>`) directly onto the user's
+real local XDG directory (`~/Documents`, `~/Documentos`, `~/Desktop`, etc., read from
+`~/.config/user-dirs.dirs`) while keeping `~/.config`, `~/.cache`, and `~/.local` strictly
+on local disk.
 
-Offline-safe & zero-tattooing:
-  - Redirects ONLY when the backing ~/Shares/<share> mountpoint is actively mounted in /proc/mounts.
-  - Snapshots the pre-GPO user-dirs.dirs once into /var/cache/linux-ad-gpo/.
-  - Automatically restores local folders if offline, disabled, or unlinked.
+Why kernel `mount --bind` instead of rewriting `user-dirs.dirs`:
+  - Works immediately across 100 % of apps (Dolphin & KDE Places `user-places.xbel`,
+    GNOME Files, LibreOffice, browsers, Flatpak portals, CLI) without logout/relogin.
+  - Preserves localized folder names (`~/Documentos`, `~/Escritorio`) while storing
+    canonical directories (`Documents`, `Desktop`) on the file server.
+  - Offline-safe & zero-tattooing: only mounts when the backing share is actively present
+    in `/proc/mounts`, and cleanly `umount -l`s when offline, disabled, or unlinked
+    (revealing local directories untouched underneath).
 """
 
 from __future__ import annotations
 
+import json
 import os
 import re
+import subprocess
+import sys
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .config import AgentConfig
 from .shares import read_proc_mounts
@@ -56,25 +65,8 @@ def _parse_user_dirs(text: str) -> dict[str, str]:
     return out
 
 
-def _render_user_dirs(entries: dict[str, str]) -> str:
-    lines = [GPO_USER_DIRS_MARKER]
-    for key in (
-        "XDG_DESKTOP_DIR",
-        "XDG_DOWNLOAD_DIR",
-        "XDG_TEMPLATES_DIR",
-        "XDG_PUBLICSHARE_DIR",
-        "XDG_DOCUMENTS_DIR",
-        "XDG_MUSIC_DIR",
-        "XDG_PICTURES_DIR",
-        "XDG_VIDEOS_DIR",
-    ):
-        val = entries.get(key)
-        if val:
-            lines.append(f'{key}="{val}"')
-    return "\n".join(lines) + "\n"
-
-
-def _restore_original(user_dirs_file: Path, snapshot_file: Path, uid: int, gid: int) -> bool:
+def _restore_legacy_user_dirs(user_dirs_file: Path, snapshot_file: Path, uid: int, gid: int) -> bool:
+    """Cleanly revert any pre-bind-mount user-dirs.dirs previously written by linux-ad-gpo."""
     if not user_dirs_file.is_file():
         snapshot_file.unlink(missing_ok=True)
         return False
@@ -93,7 +85,6 @@ def _restore_original(user_dirs_file: Path, snapshot_file: Path, uid: int, gid: 
             os.replace(tmp, user_dirs_file)
         snapshot_file.unlink(missing_ok=True)
         return True
-    # No snapshot available: reset managed file back to clean local $HOME defaults
     defaults = {xdg_k: f"$HOME/{sub}" for xdg_k, sub in XDG_FOLDER_MAP.values()}
     plain = "\n".join(f'{k}="{v}"' for k, v in defaults.items()) + "\n"
     tmp = user_dirs_file.with_name(f".{user_dirs_file.name}.{os.getpid()}.tmp")
@@ -118,6 +109,64 @@ def _resolve_share_dir(home_path: Path, share_name: str) -> tuple[str, Path]:
     return share_name, exact
 
 
+def _resolve_local_xdg_dir(home_path: Path, user_dirs: dict[str, str], xdg_key: str, default_sub: str) -> Path:
+    """Resolve the user's real local XDG directory (preserving locale like ~/Documentos) safely inside $HOME."""
+    raw = str(user_dirs.get(xdg_key) or "").strip()
+    cand: Path | None = None
+    if raw.startswith("$HOME/"):
+        rel = raw[len("$HOME/"):].strip("/")
+        if rel:
+            cand = home_path / rel
+    elif raw.startswith("/"):
+        cand = Path(raw)
+
+    home_resolved = home_path.resolve()
+    shares_resolved = (home_path / "Shares").resolve() if (home_path / "Shares").exists() else (home_resolved / "Shares")
+
+    if cand is not None:
+        try:
+            cand_norm = Path(os.path.normpath(str(cand)))
+            if cand_norm != home_resolved and str(cand_norm).startswith(str(home_resolved) + os.sep):
+                if cand_norm != shares_resolved and not str(cand_norm).startswith(str(shares_resolved) + os.sep):
+                    return cand_norm
+        except OSError:
+            pass
+    return home_path / default_sub
+
+
+def _load_bind_state(state_path: Path) -> dict[str, dict[str, str]]:
+    if not state_path.is_file():
+        return {}
+    try:
+        data = json.loads(state_path.read_text(encoding="utf-8"))
+        if isinstance(data, dict) and isinstance(data.get("mounts"), dict):
+            return {str(k): v for k, v in data["mounts"].items() if isinstance(v, dict)}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_bind_state(state_path: Path, mounts_map: dict[str, dict[str, str]]) -> None:
+    if not mounts_map:
+        state_path.unlink(missing_ok=True)
+        return
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = state_path.with_name(f".{state_path.name}.{os.getpid()}.tmp")
+    tmp.write_text(json.dumps({"mounts": mounts_map}, indent=2) + "\n", encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, state_path)
+
+
+def _default_mount_bind(src: str, dst: str) -> tuple[bool, str]:
+    res = subprocess.run(["mount", "--bind", src, dst], capture_output=True, text=True, timeout=10, check=False)
+    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+
+
+def _default_umount(dst: str) -> tuple[bool, str]:
+    res = subprocess.run(["umount", "-l", dst], capture_output=True, text=True, timeout=10, check=False)
+    return res.returncode == 0, (res.stderr or res.stdout or "").strip()
+
+
 def sync_folder_redirection(
     config: AgentConfig,
     *,
@@ -126,9 +175,11 @@ def sync_folder_redirection(
     username: str,
     uhome: str | Path,
     rules: dict[str, Any],
-    mounts: dict[str, dict[str, str]] | None = None,
+    mounts: dict[str, dict[str, Any]] | None = None,
+    mount_fn: Callable[[str, str], tuple[bool, str]] | None = None,
+    umount_fn: Callable[[str], tuple[bool, str]] | None = None,
 ) -> dict[str, Any]:
-    """Apply or safely revert selective XDG folder redirection into ~/Shares/<share>."""
+    """Apply or cleanly revert selective folder redirection via kernel bind-mounts."""
     if uid < 1000 or not username:
         return {"active": False, "changed": False, "offline_fallback": False}
 
@@ -137,7 +188,29 @@ def sync_folder_redirection(
         return {"active": False, "changed": False, "offline_fallback": False}
 
     user_dirs_file = home_path / ".config" / "user-dirs.dirs"
-    snapshot_file = Path(config.cache_dir) / f"user-dirs-orig-{uid}.dirs"
+    legacy_snapshot = Path(config.cache_dir) / f"user-dirs-orig-{uid}.dirs"
+    state_path = Path(config.cache_dir) / f"folder-redirection-{uid}.json"
+
+    # Always heal any legacy user-dirs.dirs rewrite before inspecting local XDG paths
+    changed = _restore_legacy_user_dirs(user_dirs_file, legacy_snapshot, uid, gid)
+
+    do_mount = mount_fn or _default_mount_bind
+    do_umount = umount_fn or _default_umount
+    active_mounts = mounts if mounts is not None else read_proc_mounts()
+    prev_binds = _load_bind_state(state_path)
+
+    def _unmount_all(target_map: dict[str, dict[str, str]]) -> bool:
+        did_change = False
+        for mp in list(target_map.keys()):
+            if mp in active_mounts:
+                ok, err = do_umount(mp)
+                if ok:
+                    did_change = True
+                    active_mounts.pop(mp, None)
+                else:
+                    sys.stderr.write(f"[linux-ad-gpo:folder_redirection] umount failed for {mp}: {err}\n")
+        _save_bind_state(state_path, {})
+        return did_change
 
     enabled = rules.get("folder_redirection_enabled") is True
     share_name = str(rules.get("folder_redirection_share") or "").strip().lstrip(".")
@@ -146,64 +219,80 @@ def sync_folder_redirection(
     per_user = bool(rules.get("folder_redirection_per_user_subdir", True))
 
     if not enabled or not share_name or not SHARE_NAME_RE.match(share_name) or not folders:
-        reverted = _restore_original(user_dirs_file, snapshot_file, uid, gid)
-        return {"active": False, "changed": reverted, "offline_fallback": False}
+        if prev_binds and _unmount_all(prev_binds):
+            changed = True
+        return {"active": False, "changed": changed, "offline_fallback": False}
 
-    resolved_share_name, share_root = _resolve_share_dir(home_path, share_name)
-    active_mounts = mounts if mounts is not None else read_proc_mounts()
+    _resolved_name, share_root = _resolve_share_dir(home_path, share_name)
     resolved_root = str(share_root.resolve()) if share_root.exists() else str(share_root)
     is_mounted = (str(share_root) in active_mounts) or (resolved_root in active_mounts)
     if not is_mounted:
-        reverted = _restore_original(user_dirs_file, snapshot_file, uid, gid)
-        return {"active": False, "changed": reverted, "offline_fallback": True}
+        if prev_binds and _unmount_all(prev_binds):
+            changed = True
+        return {"active": False, "changed": changed, "offline_fallback": True}
 
-    # Snapshot pre-GPO user-dirs.dirs once for zero-tattooing revert
-    if not snapshot_file.is_file():
-        snapshot_file.parent.mkdir(parents=True, exist_ok=True)
-        if user_dirs_file.is_file():
-            orig = user_dirs_file.read_text(encoding="utf-8", errors="ignore")
-            if GPO_USER_DIRS_MARKER not in orig:
-                snapshot_file.write_text(orig, encoding="utf-8")
-        else:
-            snapshot_file.write_text("__ABSENT__\n", encoding="utf-8")
-
-    # Build base entries from original snapshot (if any) so non-redirected XDG dirs keep user/locale values
-    base_entries: dict[str, str] = {xdg_k: f"$HOME/{sub}" for xdg_k, sub in XDG_FOLDER_MAP.values()}
-    if snapshot_file.is_file():
-        snap_txt = snapshot_file.read_text(encoding="utf-8", errors="ignore")
-        if snap_txt != "__ABSENT__\n":
-            base_entries.update(_parse_user_dirs(snap_txt))
-
+    user_dirs = _parse_user_dirs(user_dirs_file.read_text(encoding="utf-8", errors="ignore")) if user_dirs_file.is_file() else {}
     safe_user = re.sub(r"[^A-Za-z0-9._-]+", "_", username)
-    rel_base = f"Shares/{resolved_share_name}/{safe_user}" if per_user else f"Shares/{resolved_share_name}"
-    target_base = home_path / rel_base
+    remote_base = Path(resolved_root) / safe_user if per_user else Path(resolved_root)
 
-    redirected: list[str] = []
+    # Plan desired local_dir -> {remote, folder}
+    desired_binds: dict[str, dict[str, str]] = {}
     for fkey in folders:
         xdg_key, sub_name = XDG_FOLDER_MAP[fkey]
-        target_dir = target_base / sub_name
+        local_dir = _resolve_local_xdg_dir(home_path, user_dirs, xdg_key, sub_name)
+        remote_dir = remote_base / sub_name
+        desired_binds[str(local_dir)] = {"remote": str(remote_dir), "folder": fkey}
+
+    # 1. Unmount previously managed bind-mounts that are no longer desired or changed target
+    for mp, prev_info in list(prev_binds.items()):
+        want = desired_binds.get(mp)
+        if want is None or want["remote"] != prev_info.get("remote"):
+            if mp in active_mounts:
+                ok, err = do_umount(mp)
+                if ok:
+                    changed = True
+                    active_mounts.pop(mp, None)
+                else:
+                    sys.stderr.write(f"[linux-ad-gpo:folder_redirection] umount failed for {mp}: {err}\n")
+
+    # 2. Ensure remote & local directories exist and apply idempotent bind-mounts
+    applied_binds: dict[str, dict[str, str]] = {}
+    redirected: list[str] = []
+    for mp, info in desired_binds.items():
+        remote_dir = Path(info["remote"])
+        local_dir = Path(mp)
         try:
-            target_dir.mkdir(parents=True, exist_ok=True)
-            _safe_chown(target_base, uid, gid)
-            _safe_chown(target_dir, uid, gid)
-        except OSError:
+            remote_dir.mkdir(parents=True, exist_ok=True)
+            _safe_chown(remote_base, uid, gid)
+            _safe_chown(remote_dir, uid, gid)
+            local_dir.mkdir(parents=True, exist_ok=True)
+            _safe_chown(local_dir, uid, gid)
+        except OSError as exc:
+            sys.stderr.write(f"[linux-ad-gpo:folder_redirection] dir prep failed for {mp}: {exc}\n")
             continue
-        base_entries[xdg_key] = f"$HOME/{rel_base}/{sub_name}"
-        redirected.append(fkey)
 
+        already_same = (mp in active_mounts) and (prev_binds.get(mp, {}).get("remote") == info["remote"])
+        if already_same:
+            applied_binds[mp] = info
+            redirected.append(info["folder"])
+            continue
+
+        if mp in active_mounts:
+            # Mountpoint already mounted by something else or stale — do not stack bind mounts
+            applied_binds[mp] = info
+            redirected.append(info["folder"])
+            continue
+
+        ok, err = do_mount(info["remote"], mp)
+        if ok:
+            changed = True
+            active_mounts[mp] = {"source": info["remote"], "fstype": "bind", "opts": {"rw"}}
+            applied_binds[mp] = info
+            redirected.append(info["folder"])
+        else:
+            sys.stderr.write(f"[linux-ad-gpo:folder_redirection] bind-mount failed {info['remote']} -> {mp}: {err}\n")
+
+    _save_bind_state(state_path, applied_binds)
     if not redirected:
-        reverted = _restore_original(user_dirs_file, snapshot_file, uid, gid)
-        return {"active": False, "changed": reverted, "offline_fallback": True}
-
-    desired = _render_user_dirs(base_entries)
-    user_dirs_file.parent.mkdir(parents=True, exist_ok=True)
-    _safe_chown(user_dirs_file.parent, uid, gid)
-    if user_dirs_file.is_file() and user_dirs_file.read_text(encoding="utf-8", errors="ignore") == desired:
-        return {"active": True, "changed": False, "offline_fallback": False, "folders": redirected}
-
-    tmp = user_dirs_file.with_name(f".{user_dirs_file.name}.{os.getpid()}.tmp")
-    tmp.write_text(desired, encoding="utf-8")
-    _safe_chown(tmp, uid, gid)
-    os.chmod(tmp, 0o644)
-    os.replace(tmp, user_dirs_file)
-    return {"active": True, "changed": True, "offline_fallback": False, "folders": redirected}
+        return {"active": False, "changed": changed, "offline_fallback": True}
+    return {"active": True, "changed": changed, "offline_fallback": False, "folders": redirected}
