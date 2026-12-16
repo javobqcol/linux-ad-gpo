@@ -104,6 +104,20 @@ def _restore_original(user_dirs_file: Path, snapshot_file: Path, uid: int, gid: 
     return True
 
 
+def _resolve_share_dir(home_path: Path, share_name: str) -> tuple[str, Path]:
+    """Match ~/Shares/<share> exact-first, then case-insensitively (SMB share names are case-insensitive)."""
+    shares_dir = home_path / "Shares"
+    exact = shares_dir / share_name
+    if exact.exists():
+        return share_name, exact
+    if shares_dir.is_dir():
+        target_low = share_name.lower()
+        for entry in sorted(shares_dir.iterdir(), key=lambda p: p.name):
+            if entry.name.lower() == target_low:
+                return entry.name, entry
+    return share_name, exact
+
+
 def sync_folder_redirection(
     config: AgentConfig,
     *,
@@ -135,7 +149,7 @@ def sync_folder_redirection(
         reverted = _restore_original(user_dirs_file, snapshot_file, uid, gid)
         return {"active": False, "changed": reverted, "offline_fallback": False}
 
-    share_root = home_path / "Shares" / share_name
+    resolved_share_name, share_root = _resolve_share_dir(home_path, share_name)
     active_mounts = mounts if mounts is not None else read_proc_mounts()
     resolved_root = str(share_root.resolve()) if share_root.exists() else str(share_root)
     is_mounted = (str(share_root) in active_mounts) or (resolved_root in active_mounts)
@@ -161,7 +175,7 @@ def sync_folder_redirection(
             base_entries.update(_parse_user_dirs(snap_txt))
 
     safe_user = re.sub(r"[^A-Za-z0-9._-]+", "_", username)
-    rel_base = f"Shares/{share_name}/{safe_user}" if per_user else f"Shares/{share_name}"
+    rel_base = f"Shares/{resolved_share_name}/{safe_user}" if per_user else f"Shares/{resolved_share_name}"
     target_base = home_path / rel_base
 
     redirected: list[str] = []

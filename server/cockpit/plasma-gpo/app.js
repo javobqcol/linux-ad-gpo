@@ -942,11 +942,33 @@
         masterSel.value = "true";
       }
     };
+    const shareList = el("datalist", { id: "fr_share_suggestions" });
+    const populateShareSuggestions = () => {
+      const seen = new Set();
+      shareList.innerHTML = "";
+      const addOpt = (rawName) => {
+        const clean = String(rawName || "").trim();
+        if (!clean || seen.has(clean.toLowerCase())) return;
+        seen.add(clean.toLowerCase());
+        shareList.appendChild(el("option", { value: clean }));
+      };
+      (CURRENT_RULES.shared_resources || []).forEach((sr) => {
+        if (sr && sr.enabled !== false) addOpt(sr.name || String(sr.source || "").replace(/\/+$/, "").split("/").pop());
+      });
+      (STATE?.gpos || []).forEach((g) => {
+        (g?.rules?.shared_resources || []).forEach((sr) => {
+          if (sr && sr.enabled !== false) addOpt(sr.name || String(sr.source || "").replace(/\/+$/, "").split("/").pop());
+        });
+      });
+    };
+    populateShareSuggestions();
     const shareInp = el("input", {
       type: "text",
+      list: "fr_share_suggestions",
       value: CURRENT_RULES.folder_redirection_share || "",
-      placeholder: "Homes",
+      placeholder: "Users",
     });
+    shareInp.addEventListener("focus", populateShareSuggestions);
     shareInp.addEventListener("input", () => {
       const val = shareInp.value.trim();
       if (val) { CURRENT_RULES.folder_redirection_share = val; enableIfUnset(); }
@@ -981,7 +1003,7 @@
     sec.append(
       el("div", { class: "toolbar" }, [
         el("div", { class: "field" }, [el("label", { text: t("fld_fr_master") }), masterSel]),
-        el("div", { class: "field" }, [el("label", { text: t("fld_fr_share") }), shareInp]),
+        el("div", { class: "field" }, [el("label", { text: t("fld_fr_share") }), shareInp, shareList]),
       ]),
       el("div", { class: "row-actions", style: "margin-bottom:8px;" }, [
         el("label", { class: "chk-inline" }, [perUserChk, el("span", { text: t("fld_fr_per_user") })]),

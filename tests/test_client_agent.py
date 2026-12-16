@@ -1024,6 +1024,12 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIn('XDG_DESKTOP_DIR="$HOME/Shares/Homes/alice/Desktop"', txt)
         self.assertTrue((share_root / "alice" / "Documents").is_dir())
 
+        # 2b. Case-insensitive share name ("homes" matches mounted ~/Shares/Homes)
+        rules_ci = dict(rules_on, folder_redirection_share="homes")
+        r_ci = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_ci, mounts=mounts)
+        self.assertTrue(r_ci["active"])
+        self.assertIn('XDG_DOCUMENTS_DIR="$HOME/Shares/Homes/alice/Documents"', udirs.read_text(encoding="utf-8"))
+
         # 3. Network drops (share unmounted) -> automatic offline fallback restores original user-dirs.dirs!
         r_drop = sync_folder_redirection(self.cfg, uid=uid, gid=gid, username=user, uhome=uhome, rules=rules_on, mounts={})
         self.assertFalse(r_drop["active"])

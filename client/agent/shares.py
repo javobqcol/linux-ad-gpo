@@ -149,7 +149,7 @@ def sync_shared_resources(
         if not isinstance(item, dict) or item.get("enabled", True) is False:
             continue
         proto = str(item.get("protocol") or "smb").strip().lower()
-        source = str(item.get("source") or "").strip()
+        source = str(item.get("source") or "").strip().rstrip(",;")
         mode = "rw" if str(item.get("mode") or "ro").strip().lower() == "rw" else "ro"
         raw_name = str(item.get("name") or "").strip() or source.rstrip("/").split("/")[-1]
         name = re.sub(r"[^A-Za-z0-9._ -]", "", raw_name).strip().lstrip(".")
