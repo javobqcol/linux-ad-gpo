@@ -56,7 +56,7 @@ def _update_accounts_user_file(user_cfg_path: Path, icon_path: str | None, *, ex
     """Set or clear Icon= in /var/lib/AccountsService/users/<user> while preserving all other fields."""
     cp = configparser.ConfigParser(interpolation=None)
     cp.optionxform = str  # preserve exact key casing (Icon, Session, SystemAccount, ...)
-    existing_mode = 0o644
+    existing_mode = 0o600
     if user_cfg_path.is_file():
         try:
             existing_mode = user_cfg_path.stat().st_mode & 0o777
@@ -99,29 +99,61 @@ def _accounts_icon_matches(user_cfg_path: Path, icon_path: str) -> bool:
     return cp.get("User", "Icon", fallback="") == icon_path
 
 
-def _notify_accounts_daemon(uid: int, icon_path: str) -> None:
-    """Best-effort live D-Bus refresh via AccountsService so Plasma 6 / GNOME update without relog."""
+def _find_accounts_user_object(username: str) -> str:
+    """Resolve (and register if SSSD/AD) the AccountsService D-Bus object path for username."""
     if os.geteuid() != 0 or not shutil.which("busctl"):
-        return
+        return ""
     try:
-        subprocess.run(
+        proc = subprocess.run(
             [
                 "busctl",
                 "call",
                 "org.freedesktop.Accounts",
-                f"/org/freedesktop/Accounts/User{uid}",
-                "org.freedesktop.Accounts.User",
-                "SetIconFile",
+                "/org/freedesktop/Accounts",
+                "org.freedesktop.Accounts",
+                "FindUserByName",
                 "s",
-                icon_path,
+                username,
             ],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            text=True,
+            capture_output=True,
             timeout=3,
             check=False,
         )
+        if proc.returncode != 0:
+            return ""
+        # Output format: o "/org/freedesktop/Accounts/User1670201115"
+        m = re.search(r'"(/org/freedesktop/Accounts/[^"]+)"', proc.stdout or "")
+        return m.group(1) if m else ""
     except Exception:
-        pass
+        return ""
+
+
+def _set_accounts_icon_via_dbus(username: str, source_file: str) -> bool:
+    """Set or clear AccountsService user icon via D-Bus using a staging path (avoids self-copy truncation)."""
+    obj_path = _find_accounts_user_object(username)
+    if not obj_path:
+        return False
+    try:
+        proc = subprocess.run(
+            [
+                "busctl",
+                "call",
+                "org.freedesktop.Accounts",
+                obj_path,
+                "org.freedesktop.Accounts.User",
+                "SetIconFile",
+                "s",
+                source_file,
+            ],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=4,
+            check=False,
+        )
+        return proc.returncode == 0
+    except Exception:
+        return False
 
 
 def sync_user_avatar(
@@ -150,6 +182,7 @@ def sync_user_avatar(
     icon_path = icons_dir / clean_user
     user_cfg_path = users_dir / clean_user
     face_path = Path(uhome) / ".face.icon"
+    is_live_accounts = Path(accounts_dir) == DEFAULT_ACCOUNTS_DIR
 
     # Offline safety: never wipe a previously synced avatar when working from offline GPO cache.
     if from_cache and not want_sha:
@@ -161,6 +194,8 @@ def sync_user_avatar(
             return {"action": "noop"}
         managed_icon = str(state.get("managed_icon") or "")
         managed_face = str(state.get("managed_face") or "")
+        if is_live_accounts:
+            _set_accounts_icon_via_dbus(clean_user, "")
         if managed_icon:
             try:
                 Path(managed_icon).unlink(missing_ok=True)
@@ -172,8 +207,6 @@ def sync_user_avatar(
                 Path(managed_face).unlink(missing_ok=True)
             except OSError:
                 pass
-        if Path(accounts_dir) == DEFAULT_ACCOUNTS_DIR:
-            _notify_accounts_daemon(uid, "")
         try:
             state_path.unlink(missing_ok=True)
         except OSError:
@@ -185,7 +218,8 @@ def sync_user_avatar(
         state
         and state.get("sha256") == want_sha
         and icon_path.is_file()
-        and (not os.path.isdir(uhome) or face_path.is_file())
+        and icon_path.stat().st_size > 0
+        and (not os.path.isdir(uhome) or (face_path.is_file() and face_path.stat().st_size > 0))
         and _accounts_icon_matches(user_cfg_path, str(icon_path))
     ):
         return {"action": "unchanged", "sha256": want_sha}
@@ -195,16 +229,30 @@ def sync_user_avatar(
         return {"action": "download_failed"}
 
     actual_sha = hashlib.sha256(blob).hexdigest()
-    _write_bytes_atomic(icon_path, blob, mode=0o644)
-    _update_accounts_user_file(user_cfg_path, str(icon_path))
+
+    # Prefer AccountsService D-Bus SetIconFile from a staging file (registers SSSD/AD user,
+    # copies cleanly to /var/lib/AccountsService/icons/<user>, preserves SELinux labels, and
+    # notifies GNOME Shell / GDM / Plasma 6 live). Fall back to direct file writes if unavailable.
+    dbus_ok = False
+    if is_live_accounts:
+        staging = Path(config.run_dir) / f"avatar-stage-{uid}.jpg"
+        try:
+            _write_bytes_atomic(staging, blob, mode=0o644)
+            dbus_ok = _set_accounts_icon_via_dbus(clean_user, str(staging))
+        finally:
+            try:
+                staging.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    if not dbus_ok or not icon_path.is_file() or icon_path.stat().st_size == 0 or not _accounts_icon_matches(user_cfg_path, str(icon_path)):
+        _write_bytes_atomic(icon_path, blob, mode=0o644)
+        _update_accounts_user_file(user_cfg_path, str(icon_path))
 
     written_face = ""
     if os.path.isdir(uhome):
         _write_bytes_atomic(face_path, blob, mode=0o644, uid=uid, gid=gid)
         written_face = str(face_path)
-
-    if Path(accounts_dir) == DEFAULT_ACCOUNTS_DIR:
-        _notify_accounts_daemon(uid, str(icon_path))
 
     new_state = {
         "sha256": actual_sha,
