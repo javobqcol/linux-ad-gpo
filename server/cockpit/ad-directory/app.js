@@ -284,9 +284,13 @@
       }
 
       const subText = u.uid_number ? `${u.display_name} · UID ${u.uid_number}` : u.display_name;
+      const nameRow = [el("strong", { text: u.username })];
+      if (u.has_photo) {
+        nameRow.push(" ", el("span", { class: "photo-dot", title: t("has_photo_tip"), text: t("badge_photo") }));
+      }
       tbody.appendChild(el("tr", {}, [
         el("td", {}, [chk]),
-        el("td", {}, [el("strong", { text: u.username }), el("div", { class: "hint", text: subText })]),
+        el("td", {}, [el("div", { class: "user-name-line" }, nameRow), el("div", { class: "hint", text: subText })]),
         el("td", { text: u.ou_rel }),
         el("td", {}, [grpWrap]),
         el("td", { text: wsText }),
@@ -683,13 +687,141 @@
     return { element: wrap, getValues: () => [...selected] };
   }
 
+  function userInitials(user, fallbackName = "") {
+    const src = (user?.display_name || `${user?.given_name || ""} ${user?.surname || ""}` || user?.username || fallbackName || "?").trim();
+    const parts = src.split(/[\s._-]+/).filter(Boolean);
+    if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
+    return src.slice(0, 2).toUpperCase() || "?";
+  }
+
+  function resizeImageToSquareJpeg(file, size = 256, maxBytes = 95000) {
+    return new Promise((resolve, reject) => {
+      if (!file || !file.type || !file.type.startsWith("image/")) {
+        reject(new Error(t("err_photo_invalid")));
+        return;
+      }
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error(t("err_photo_read")));
+      reader.onload = () => {
+        const img = new Image();
+        img.onerror = () => reject(new Error(t("err_photo_invalid")));
+        img.onload = () => {
+          const canvas = document.createElement("canvas");
+          canvas.width = size;
+          canvas.height = size;
+          const ctx = canvas.getContext("2d");
+          if (!ctx) {
+            reject(new Error(t("err_photo_read")));
+            return;
+          }
+          ctx.fillStyle = "#ffffff";
+          ctx.fillRect(0, 0, size, size);
+          const side = Math.min(img.naturalWidth || img.width, img.naturalHeight || img.height);
+          const sx = Math.max(0, Math.floor(((img.naturalWidth || img.width) - side) / 2));
+          const sy = Math.max(0, Math.floor(((img.naturalHeight || img.height) - side) / 2));
+          ctx.drawImage(img, sx, sy, side, side, 0, 0, size, size);
+
+          let dataUrl = "";
+          let b64 = "";
+          for (const q of [0.86, 0.74, 0.62, 0.5]) {
+            dataUrl = canvas.toDataURL("image/jpeg", q);
+            b64 = dataUrl.split(",", 2)[1] || "";
+            const estBytes = Math.ceil((b64.length * 3) / 4);
+            if (estBytes <= maxBytes) {
+              resolve({ dataUrl, b64, bytes: estBytes });
+              return;
+            }
+          }
+          reject(new Error(t("err_photo_too_large")));
+        };
+        img.src = String(reader.result || "");
+      };
+      reader.readAsDataURL(file);
+    });
+  }
+
   function openUserModal(user = null) {
     const isEdit = Boolean(user);
     const wrap = el("div", { class: "modal-body" });
+
+    // Profile photo (AD thumbnailPhoto — standard 256x256 JPEG <= 100 KB)
+    let photoState = "unchanged"; // "unchanged" | "set" | "clear"
+    let photoB64 = "";
+    const avatarBox = el("div", { class: "avatar-preview" });
+    const avatarInitials = el("span", { class: "avatar-initials", text: userInitials(user) });
+    const avatarImg = el("img", { class: "avatar-img is-hidden", alt: "Profile photo" });
+    avatarBox.append(avatarInitials, avatarImg);
+
+    const fileInput = el("input", { type: "file", accept: "image/jpeg,image/png,image/webp", class: "is-hidden" });
+    const btnUploadPhoto = el("button", {
+      class: "btn sm", type: "button", text: t("btn_upload_photo"),
+      onclick: () => fileInput.click(),
+    });
+    const btnRemovePhoto = el("button", {
+      class: "btn sm danger", type: "button", text: t("btn_remove_photo"),
+      onclick: () => {
+        photoState = "clear";
+        photoB64 = "";
+        avatarImg.src = "";
+        avatarImg.classList.add("is-hidden");
+        avatarInitials.classList.remove("is-hidden");
+        btnRemovePhoto.disabled = true;
+      },
+    });
+    btnRemovePhoto.disabled = !(isEdit && user?.has_photo);
+
+    fileInput.addEventListener("change", async () => {
+      const f = fileInput.files && fileInput.files[0];
+      fileInput.value = "";
+      if (!f) return;
+      try {
+        const res = await resizeImageToSquareJpeg(f, 256, 95000);
+        photoState = "set";
+        photoB64 = res.b64;
+        avatarImg.src = res.dataUrl;
+        avatarImg.classList.remove("is-hidden");
+        avatarInitials.classList.add("is-hidden");
+        btnRemovePhoto.disabled = false;
+      } catch (err) {
+        showToast(err.message || t("err_photo_invalid"), true);
+      }
+    });
+
+    if (isEdit && user?.has_photo) {
+      callBackend("get-user-photo", { username: user.username }).then((res) => {
+        if (photoState !== "unchanged") return;
+        if (res?.has_photo && res.photo_b64) {
+          avatarImg.src = `data:${res.mime || "image/jpeg"};base64,${res.photo_b64}`;
+          avatarImg.classList.remove("is-hidden");
+          avatarInitials.classList.add("is-hidden");
+          btnRemovePhoto.disabled = false;
+        }
+      }).catch(() => {});
+    }
+
+    const photoRow = el("div", { class: "avatar-editor" }, [
+      avatarBox,
+      el("div", { class: "avatar-editor-meta" }, [
+        el("div", { class: "avatar-editor-title", text: t("fld_profile_photo") }),
+        el("div", { class: "hint", text: t("hint_profile_photo") }),
+        el("div", { class: "row-actions", style: "margin-top:6px;margin-bottom:0;" }, [btnUploadPhoto, btnRemovePhoto, fileInput]),
+      ]),
+    ]);
+
     const inUser = el("input", { type: "text", value: user?.username || "", placeholder: "j.doe" });
     inUser.disabled = isEdit;
     const inGiven = el("input", { type: "text", value: user?.given_name || "" });
     const inSur = el("input", { type: "text", value: user?.surname || "" });
+    if (!isEdit) {
+      const updateInit = () => {
+        avatarInitials.textContent = userInitials(
+          { given_name: inGiven.value, surname: inSur.value, username: inUser.value },
+        );
+      };
+      inUser.addEventListener("input", updateInit);
+      inGiven.addEventListener("input", updateInit);
+      inSur.addEventListener("input", updateInit);
+    }
     const inPw = el("input", { type: "password", placeholder: t("fld_password_auto_ph") });
     const pwWrap = wrapPasswordInput(inPw);
     const selOu = el("select");
@@ -729,6 +861,7 @@
     }
 
     wrap.append(
+      photoRow,
       el("label", {}, [t("fld_username"), inUser]),
       el("label", {}, [t("fld_first_name"), inGiven]),
       el("label", {}, [t("fld_last_name"), inSur]),
@@ -762,6 +895,11 @@
             payload.password = inPw.value;
             payload.auto_password = !inPw.value;
             payload.no_expiry = true;
+          }
+          if (photoState === "set" && photoB64) {
+            payload.photo_b64 = photoB64;
+          } else if (photoState === "clear" && isEdit) {
+            payload.photo_b64 = "";
           }
           try {
             const res = await callBackend(isEdit ? "update-user" : "create-user", payload);

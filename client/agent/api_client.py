@@ -111,6 +111,22 @@ class CoreApiClient:
                 continue
         return None
 
+    def download_user_photo(self, username: str, *, timeout: float = 5.0) -> bytes | None:
+        clean = str(username or "").split("\\")[-1].split("@")[0].strip()
+        if not clean or "/" in clean:
+            return None
+        for base in self.config.api_urls:
+            url = f"{base}/api/v1/users/{quote(clean, safe='')}/photo"
+            try:
+                req = Request(url, headers=self._headers(), method="GET")
+                with urlopen(req, timeout=timeout, context=self._ssl_context(url)) as resp:
+                    blob = resp.read()
+                if blob:
+                    return blob
+            except Exception:
+                continue
+        return None
+
     def post_inventory(self, payload: dict[str, Any], *, timeout: float = 4.0) -> bool:
         body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         for base in self.config.api_urls:

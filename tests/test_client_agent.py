@@ -17,6 +17,7 @@ if str(CLIENT_DIR) not in sys.path:
     sys.path.insert(0, str(CLIENT_DIR))
 
 from agent.api_client import CoreApiClient  # noqa: E402
+from agent.avatar import sync_user_avatar  # noqa: E402
 from agent.browsers import apply_browser_policies, merge_firefox_dropins  # noqa: E402
 from agent.config import AgentConfig  # noqa: E402
 from agent.flatpak_worker import compute_flatpak_plan, write_flatpak_desired_if_changed  # noqa: E402
@@ -1076,6 +1077,81 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertEqual(mounted_binds, {})
         self.assertIn(str(uhome / "Documentos"), umount_calls)
         self.assertIn(str(uhome / "Escritorio"), umount_calls)
+
+    def test_user_avatar_sync_accountsservice_and_zero_tattooing(self) -> None:
+        import hashlib
+
+        uhome = self.base / "home" / "alice"
+        uhome.mkdir(parents=True)
+        acct_dir = self.base / "AccountsService"
+        (acct_dir / "users").mkdir(parents=True)
+        user_cfg = acct_dir / "users" / "alice"
+        user_cfg.write_text("[User]\nSession=plasma\nSystemAccount=false\n", encoding="utf-8")
+
+        jpeg_blob = b"\xff\xd8\xff\xe0MOCKJPEGAVATAR" * 8
+        sha = hashlib.sha256(jpeg_blob).hexdigest()
+        downloads: list[str] = []
+
+        class FakeClient:
+            def download_user_photo(self, username: str) -> bytes | None:
+                downloads.append(username)
+                return jpeg_blob
+
+        client = FakeClient()
+
+        # 0. Unmanaged manual ~/.face.icon is untouched when AD has no photo
+        manual_face = uhome / ".face.icon"
+        manual_face.write_bytes(b"manual-avatar")
+        r0 = sync_user_avatar(
+            self.cfg, client, uid=10042, gid=10000, username="alice",
+            uhome=str(uhome), photo_sha="", accounts_dir=acct_dir,
+        )
+        self.assertEqual(r0["action"], "noop")
+        self.assertEqual(manual_face.read_bytes(), b"manual-avatar")
+        self.assertEqual(downloads, [])
+
+        # 1. Sync AD photo -> writes AccountsService icon + preserves Session=plasma + writes ~/.face.icon
+        r1 = sync_user_avatar(
+            self.cfg, client, uid=10042, gid=10000, username="alice",
+            uhome=str(uhome), photo_sha=sha, accounts_dir=acct_dir,
+        )
+        self.assertEqual(r1["action"], "updated")
+        self.assertEqual(downloads, ["alice"])
+        icon_file = acct_dir / "icons" / "alice"
+        self.assertEqual(icon_file.read_bytes(), jpeg_blob)
+        self.assertEqual(manual_face.read_bytes(), jpeg_blob)
+        cfg_txt = user_cfg.read_text(encoding="utf-8")
+        self.assertIn("Session=plasma", cfg_txt)
+        self.assertIn(f"Icon={icon_file}", cfg_txt)
+
+        # 2. Idempotent re-sync with same SHA -> zero extra downloads
+        r2 = sync_user_avatar(
+            self.cfg, client, uid=10042, gid=10000, username="alice",
+            uhome=str(uhome), photo_sha=sha, accounts_dir=acct_dir,
+        )
+        self.assertEqual(r2["action"], "unchanged")
+        self.assertEqual(len(downloads), 1)
+
+        # 3. Offline cache with empty photo_sha preserves synced avatar
+        r3 = sync_user_avatar(
+            self.cfg, client, uid=10042, gid=10000, username="alice",
+            uhome=str(uhome), photo_sha="", from_cache=True, accounts_dir=acct_dir,
+        )
+        self.assertEqual(r3["action"], "offline_preserved")
+        self.assertTrue(icon_file.is_file())
+        self.assertTrue(manual_face.is_file())
+
+        # 4. Photo removed in AD (online) -> cleans up managed files while preserving Session=plasma
+        r4 = sync_user_avatar(
+            self.cfg, client, uid=10042, gid=10000, username="alice",
+            uhome=str(uhome), photo_sha="", from_cache=False, accounts_dir=acct_dir,
+        )
+        self.assertEqual(r4["action"], "reverted")
+        self.assertFalse(icon_file.exists())
+        self.assertFalse(manual_face.exists())
+        cfg_after = user_cfg.read_text(encoding="utf-8")
+        self.assertIn("Session=plasma", cfg_after)
+        self.assertNotIn("Icon=", cfg_after)
 
 
 if __name__ == "__main__":

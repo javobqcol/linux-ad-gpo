@@ -21,6 +21,7 @@ import sys
 from pathlib import Path
 
 from .api_client import CoreApiClient
+from .avatar import sync_user_avatar
 from .browsers import apply_browser_policies, merge_firefox_dropins
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
@@ -341,6 +342,17 @@ def run_full_sync(config: AgentConfig) -> int:
                     sync_folder_redirection(
                         config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
                         rules=rules,
+                    )
+
+                    sync_user_avatar(
+                        config,
+                        client,
+                        uid=cur_uid,
+                        gid=ugid,
+                        username=cur_user,
+                        uhome=uhome,
+                        photo_sha=str(gpo.get("user_photo_sha256") or ""),
+                        from_cache=bool(gpo.get("from_cache")),
                     )
 
         inv_payload = build_inventory_payload(

@@ -14,7 +14,7 @@ from typing import Any
 from urllib.parse import parse_qs, unquote, urlparse
 
 from . import CONTRACT_VERSION, PACKAGE_VERSION
-from .ad_directory import ADDirectory
+from .ad_directory import ADDirectory, detect_image_content_type
 from .atomic import sanitize_host
 from .audit import AuditLogger
 from .config import ServerConfig
@@ -108,18 +108,27 @@ class CoreApiHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_bytes(self, blob: bytes, content_type: str, status: int = 200) -> None:
+    def _send_bytes(
+        self,
+        blob: bytes,
+        content_type: str,
+        status: int = 200,
+        extra_headers: dict[str, str] | None = None,
+    ) -> None:
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         self.send_header("Cache-Control", "no-cache")
+        for hk, hv in (extra_headers or {}).items():
+            self.send_header(hk, hv)
         self.send_header("Content-Length", str(len(blob)))
         self.end_headers()
         self.wfile.write(blob)
 
-    def _authenticate(self, required_role: str) -> AuthContext | None:
+    def _authenticate(self, required_role: str | tuple[str, ...]) -> AuthContext | None:
         ctx = self.server.api_ctx
         peer = self._peer_ip()
         raw_token = (self.headers.get("X-API-Token") or "").strip()
+        allowed_roles = (required_role,) if isinstance(required_role, str) else tuple(required_role)
 
         if raw_token:
             rec = ctx.tokens.authenticate(raw_token)
@@ -134,7 +143,7 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                 )
                 self._send_json({"ok": False, "error": "unauthorized"}, 401)
                 return None
-            if not role_satisfies(rec.role, required_role):
+            if not any(role_satisfies(rec.role, role) for role in allowed_roles):
                 ctx.audit.record(
                     action="auth.forbidden",
                     actor=rec.token_id,
@@ -142,7 +151,7 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                     target=self.path,
                     ok=False,
                     source_ip=peer,
-                    details={"required_role": required_role},
+                    details={"required_role": allowed_roles[0] if len(allowed_roles) == 1 else list(allowed_roles)},
                 )
                 self._send_json({"ok": False, "error": "forbidden"}, 403)
                 return None
@@ -152,7 +161,7 @@ class CoreApiHandler(BaseHTTPRequestHandler):
             return AuthContext(actor="loopback", role="admin", source_ip=peer)
 
         if not ctx.config.require_token and not ctx.tokens.has_any_enabled_tokens():
-            return AuthContext(actor="anonymous", role=required_role, source_ip=peer)
+            return AuthContext(actor="anonymous", role=allowed_roles[0], source_ip=peer)
 
         self._send_json({"ok": False, "error": "unauthorized"}, 401)
         return None
@@ -219,7 +228,34 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                 user_principal=u_prin,
             )
             result["host_quarantined"] = bool(comp.dn and not comp.enabled)
+            photo_sha = ""
+            if u_prin.dn:
+                _, photo_sha = ctx.directory.get_user_photo(user_clean)
+            result["user_photo_sha256"] = photo_sha
             self._send_json(result)
+            return
+
+        if path.startswith("/api/v1/users/") and path.endswith("/photo"):
+            auth = self._authenticate(("agent", "extension:read"))
+            if not auth:
+                return
+            raw_user = unquote(path[len("/api/v1/users/") : -len("/photo")]).strip("/")
+            if not raw_user or "/" in raw_user:
+                self._send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            blob, sha = ctx.directory.get_user_photo(raw_user)
+            if not blob:
+                self._send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            etag = f'"{sha}"'
+            inm = (self.headers.get("If-None-Match") or "").strip()
+            if inm and (inm == etag or inm == sha):
+                self.send_response(304)
+                self.send_header("ETag", etag)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                return
+            self._send_bytes(blob, detect_image_content_type(blob), extra_headers={"ETag": etag})
             return
 
         if path.startswith("/api/v1/wallpapers/"):

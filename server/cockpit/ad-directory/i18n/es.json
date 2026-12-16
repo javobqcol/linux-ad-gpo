@@ -144,5 +144,14 @@
   "prompt_target_ou": "OU destino (ej. OU=Users):",
   "prompt_group_name": "Nombre del grupo:",
   "prompt_workstations": "Estaciones permitidas (separadas por coma, vacío = cualquiera):",
-  "bulk_summary_tpl": "Total: {total} · Crear: {create} · Actualizar: {update} · Omitir: {skip} · Errores: {error}"
+  "bulk_summary_tpl": "Total: {total} · Crear: {create} · Actualizar: {update} · Omitir: {skip} · Errores: {error}",
+  "fld_profile_photo": "Foto de perfil (AD thumbnailPhoto)",
+  "hint_profile_photo": "Recorte automático a 256×256 JPEG (≤100 KB). Se sincroniza en Plasma 6, GNOME y GDM vía AccountsService.",
+  "btn_upload_photo": "Subir foto",
+  "btn_remove_photo": "Quitar",
+  "badge_photo": "Foto",
+  "has_photo_tip": "Foto de perfil AD (thumbnailPhoto) configurada",
+  "err_photo_invalid": "Selecciona una imagen válida en formato JPEG, PNG o WebP.",
+  "err_photo_read": "No se pudo leer ni procesar la imagen seleccionada.",
+  "err_photo_too_large": "No se pudo comprimir la imagen por debajo del límite de 100 KB de Active Directory."
 }

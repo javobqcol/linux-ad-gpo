@@ -57,6 +57,7 @@ WORKSTATION_RE = re.compile(r"^[a-zA-Z0-9_-]{1,15}$")
 UNIX_PATH_RE = re.compile(r"^/[a-zA-Z0-9._/@+-]+$")
 RFC2307_MIN_ID = 10000
 RFC2307_MAX_ID = 2147483647
+THUMBNAIL_PHOTO_MAX_BYTES = 100_000
 
 SIMPLE_WORDS = (
     "amber", "atlas", "birch", "cedar", "cloud", "coral", "delta", "ember",
@@ -368,6 +369,108 @@ def set_ldb_attr(dn: str, attr: str, value: str | None) -> None:
         raise RuntimeError(f"Failed updating {attr} on {dn}: {err}")
 
 
+def parse_ldif_binary(text: str, attr: str) -> bytes | None:
+    """Extract raw binary bytes for a single LDIF attribute (preserving :: base64)."""
+    target = attr.strip().lower()
+    if not target or not text:
+        return None
+    unfolded: list[str] = []
+    for raw_line in text.splitlines():
+        if raw_line.startswith(" ") and unfolded:
+            unfolded[-1] += raw_line[1:]
+        else:
+            unfolded.append(raw_line)
+    for line in unfolded:
+        if not line or line.startswith("#") or line.startswith("ref:"):
+            continue
+        if ":: " in line:
+            key, b64 = line.split(":: ", 1)
+            if key.strip().lower() == target:
+                try:
+                    raw = base64.b64decode(b64.strip())
+                    return raw if raw else None
+                except Exception:
+                    return None
+        elif ": " in line:
+            key, val = line.split(": ", 1)
+            if key.strip().lower() == target:
+                raw = val.encode("utf-8")
+                return raw if raw else None
+    return None
+
+
+def detect_photo_mime(blob: bytes) -> str:
+    if blob.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return ""
+
+
+def validate_photo_b64(raw_b64: str) -> bytes:
+    """Decode and validate a JPEG/PNG thumbnailPhoto payload (<= 100 KB AD limit)."""
+    s = str(raw_b64 or "").strip()
+    if s.lower().startswith("data:") and "," in s:
+        s = s.split(",", 1)[1].strip()
+    s = re.sub(r"\s+", "", s)
+    if not s:
+        raise ValueError("Empty photo payload.")
+    try:
+        blob = base64.b64decode(s, validate=True)
+    except Exception as exc:
+        raise ValueError("Invalid base64 image payload.") from exc
+    if not blob:
+        raise ValueError("Empty photo payload.")
+    if len(blob) > THUMBNAIL_PHOTO_MAX_BYTES:
+        raise ValueError(f"Photo exceeds AD thumbnailPhoto limit ({len(blob)} > {THUMBNAIL_PHOTO_MAX_BYTES} bytes).")
+    if not detect_photo_mime(blob):
+        raise ValueError("Photo must be a valid JPEG or PNG image.")
+    return blob
+
+
+def set_ldb_binary_attr(dn: str, attr: str, blob: bytes | None) -> None:
+    """Write or delete a binary LDAP attribute (e.g. thumbnailPhoto) via RFC 2849 folded LDIF."""
+    lines = [f"dn: {dn}", "changetype: modify"]
+    if not blob:
+        lines.append(f"delete: {attr}")
+    else:
+        b64 = base64.b64encode(blob).decode("ascii")
+        first_chunk = 74 - len(attr) - 3
+        first_chunk = max(20, first_chunk)
+        lines.append(f"replace: {attr}")
+        lines.append(f"{attr}:: {b64[:first_chunk]}")
+        for idx in range(first_chunk, len(b64), 75):
+            lines.append(" " + b64[idx : idx + 75])
+    proc = run_cmd(["ldbmodify", "-H", SAM_LDB], input_text="\n".join(lines) + "\n")
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "").strip()
+        if not blob and ("No such attribute" in err or "ERR_NO_SUCH_ATTRIBUTE" in err):
+            return
+        raise RuntimeError(f"Failed updating {attr} on {dn}: {err}")
+
+
+def get_user_photo_b64(username: str, base_dn: str) -> tuple[str | None, str]:
+    """Fetch a single user's AD thumbnailPhoto as (base64_str, mime_type)."""
+    u_esc = ldap_escape(username.strip())
+    if not u_esc:
+        return None, ""
+    cmd = ["ldbsearch", "-H", SAM_LDB]
+    if base_dn:
+        cmd += ["-b", base_dn]
+    cmd += [
+        f"(&(objectCategory=person)(objectClass=user)(!(objectClass=computer))(sAMAccountName={u_esc}))",
+        "thumbnailPhoto",
+    ]
+    proc = run_cmd(cmd)
+    if proc.returncode != 0:
+        return None, ""
+    blob = parse_ldif_binary(proc.stdout, "thumbnailPhoto")
+    if not blob:
+        return None, ""
+    mime = detect_photo_mime(blob) or "image/jpeg"
+    return base64.b64encode(blob).decode("ascii"), mime
+
+
 def get_password_policy() -> dict:
     policy = {
         "min_length": 8,
@@ -473,6 +576,16 @@ def query_directory_state() -> dict:
         })
     computers.sort(key=lambda c: c["name"].lower())
 
+    users_with_photo: set[str] = set()
+    for pr in ldb_search(
+        "(&(objectCategory=person)(objectClass=user)(!(objectClass=computer))(thumbnailPhoto=*))",
+        ["sAMAccountName"],
+        base_dn=base_dn,
+    ):
+        psam = (pr.get("samaccountname") or [""])[0].strip().lower()
+        if psam:
+            users_with_photo.add(psam)
+
     dn_to_sam: dict[str, str] = {}
     users = []
     for r in ldb_search(
@@ -513,6 +626,7 @@ def query_directory_state() -> dict:
             "unix_home": (r.get("unixhomedirectory") or [""])[0],
             "login_shell": (r.get("loginshell") or [""])[0],
             "workstations": workstations, "groups": member_of_cns,
+            "has_photo": sam.lower() in users_with_photo,
             "protected": is_protected_user(sam),
         })
     users.sort(key=lambda u: (u["protected"], u["username"].lower()))
@@ -708,6 +822,8 @@ def create_single_user(spec: dict, base_dn: str, existing_ous: list[dict], polic
             set_ldb_attr(dn, "unixHomeDirectory", unix_home)
         if login_shell:
             set_ldb_attr(dn, "loginShell", login_shell)
+        if spec.get("photo_b64"):
+            set_ldb_binary_attr(dn, "thumbnailPhoto", validate_photo_b64(str(spec["photo_b64"])))
 
     for g in groups:
         if g.lower() == "domain users":
@@ -755,6 +871,12 @@ def update_single_user(spec: dict, base_dn: str, existing_ous: list[dict], auto_
     if "login_shell" in spec:
         ls = validate_unix_path(spec.get("login_shell"), "loginShell")
         set_ldb_attr(dn, "loginShell", ls or None)
+    if "photo_b64" in spec:
+        raw_photo = spec.get("photo_b64")
+        if raw_photo is None or str(raw_photo).strip() == "":
+            set_ldb_binary_attr(dn, "thumbnailPhoto", None)
+        else:
+            set_ldb_binary_attr(dn, "thumbnailPhoto", validate_photo_b64(str(raw_photo)))
 
     if any(k in spec for k in ("ou_dn", "ou_rel", "ou")):
         target_ou = resolve_ou_rel(spec.get("ou_dn") or spec.get("ou_rel") or spec.get("ou") or "", base_dn, existing_ous)
@@ -924,13 +1046,41 @@ def main() -> None:
         ok(query_directory_state())
 
     payload = read_payload()
+
+    if action == "get-user-photo":
+        if not os.path.exists(SAM_LDB):
+            fail("Samba AD DC is not initialized (/var/lib/samba/private/sam.ldb not found).")
+        username = (payload.get("username") or "").strip()
+        if not username:
+            fail("Missing username.")
+        b64, mime = get_user_photo_b64(username, get_base_dn())
+        ok({"username": username, "has_photo": bool(b64), "photo_b64": b64 or "", "mime": mime})
+
     state = query_directory_state()
     if not state.get("sam_ready"):
         fail("Samba AD DC is not initialized (/var/lib/samba/private/sam.ldb not found).")
     base_dn = state["base_dn"]
 
     try:
-        if action == "create-user":
+        if action == "set-user-photo":
+            username = (payload.get("username") or "").strip()
+            if not username:
+                fail("Missing username.")
+            dn, _ = find_user_dn(username, base_dn)
+            if not dn:
+                fail(f"User '{username}' not found in AD.")
+            raw_photo = payload.get("photo_b64")
+            if raw_photo is None or str(raw_photo).strip() == "":
+                set_ldb_binary_attr(dn, "thumbnailPhoto", None)
+                audit_record("clear_user_photo", username, True)
+                ok({"username": username, "has_photo": False, "message": f"Profile photo removed for '{username}'."})
+            else:
+                blob = validate_photo_b64(str(raw_photo))
+                set_ldb_binary_attr(dn, "thumbnailPhoto", blob)
+                audit_record("set_user_photo", username, True, {"bytes": len(blob)})
+                ok({"username": username, "has_photo": True, "bytes": len(blob), "message": f"Profile photo saved for '{username}'."})
+
+        elif action == "create-user":
             res = create_single_user(payload, base_dn, state["ous"], state["password_policy"], bool(payload.get("auto_create_missing", True)))
             audit_record("create_user", res["username"], True, {"ou_rel": res["ou_rel"]})
             ok({"user": res, "message": f"User '{res['username']}' created."})

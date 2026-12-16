@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import os
 import re
 import subprocess
@@ -112,6 +113,45 @@ def parse_ldif(text: str) -> list[dict[str, list[str]]]:
     if cur:
         records.append(cur)
     return records
+
+
+def parse_ldif_binary(text: str, attr: str) -> bytes | None:
+    """Extract raw binary value for a single LDIF attribute (preserving :: base64 bytes)."""
+    target = attr.strip().lower()
+    if not target or not text:
+        return None
+    unfolded: list[str] = []
+    for raw_line in text.splitlines():
+        if raw_line.startswith(" ") and unfolded:
+            unfolded[-1] += raw_line[1:]
+        else:
+            unfolded.append(raw_line)
+    for line in unfolded:
+        if not line or line.startswith("#") or line.startswith("ref:"):
+            continue
+        if ":: " in line:
+            key, b64 = line.split(":: ", 1)
+            if key.strip().lower() == target:
+                try:
+                    raw = base64.b64decode(b64.strip())
+                    return raw if raw else None
+                except Exception:
+                    return None
+        elif ": " in line:
+            key, val = line.split(": ", 1)
+            if key.strip().lower() == target:
+                raw = val.encode("utf-8")
+                return raw if raw else None
+    return None
+
+
+def detect_image_content_type(blob: bytes) -> str:
+    """Detect JPEG/PNG content type from magic bytes."""
+    if blob.startswith(b"\xff\xd8\xff"):
+        return "image/jpeg"
+    if blob.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "image/png"
+    return "application/octet-stream"
 
 
 def rel_dn(dn: str, base_dn: str) -> str:
@@ -225,11 +265,12 @@ class ADDirectory:
         args.extend(attrs)
         return parse_ldif(self._runner(args))
 
-    def _get_cached(self, key: str, loader: Callable[[], object]) -> object:
+    def _get_cached(self, key: str, loader: Callable[[], object], *, ttl: float | None = None) -> object:
         now = time.monotonic()
+        eff_ttl = self.cache_ttl if ttl is None else min(self.cache_ttl, max(0.0, float(ttl)))
         with self._lock:
             hit = self._cache.get(key)
-            if hit is not None and (now - hit[0]) < self.cache_ttl:
+            if hit is not None and (now - hit[0]) < eff_ttl:
                 return hit[1]
         value = loader()
         with self._lock:
@@ -334,6 +375,29 @@ class ADDirectory:
             return ADPrincipal(name=clean_user, dn=dn, ancestor_ous=ous, groups=groups)
 
         return self._get_cached(f"user:{clean_user}", _load)  # type: ignore[return-value]
+
+    def get_user_photo(self, username: str) -> tuple[bytes | None, str]:
+        """Return (raw_bytes, sha256_hex) for AD user's thumbnailPhoto, or (None, '')."""
+        clean_user = str(username or "").split("\\")[-1].split("@")[0].strip().lower()
+        if not clean_user or clean_user in ("root", "unknown", "none", "no_session"):
+            return None, ""
+
+        def _load() -> tuple[bytes | None, str]:
+            base_dn = self.get_base_dn()
+            u_esc = ldap_escape(clean_user)
+            args: list[str] = []
+            if base_dn:
+                args += ["-b", base_dn]
+            args += [
+                f"(&(objectClass=user)(!(objectClass=computer))(sAMAccountName={u_esc}))",
+                "thumbnailPhoto",
+            ]
+            blob = parse_ldif_binary(self._runner(args), "thumbnailPhoto")
+            if not blob:
+                return None, ""
+            return blob, hashlib.sha256(blob).hexdigest()
+
+        return self._get_cached(f"user_photo:{clean_user}", _load, ttl=5.0)  # type: ignore[return-value]
 
     def list_ous(self) -> list[dict[str, object]]:
         def _load() -> list[dict[str, object]]:

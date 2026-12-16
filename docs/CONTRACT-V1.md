@@ -80,7 +80,8 @@ Supported roles:
 |---|---|---|
 | `GET /api/v1/health` | Public (LAN) | `{"ok": true, "contract_version": "1.0", "domain": "...", "dc_role": "primary", "samba_active": true}` |
 | `GET /api/v1/extensions` | `extension:read` | `{"ok": true, "extensions": [ ...manifests ]}` |
-| `GET /api/v1/gpo?host=<H>&user=<U>` | `agent` | `{"ok": true, "schema_version": 2, "host": "PC-01", "user": "jdoe", "policies": [...], "rules": {...}, "rules_hash": "sha256:..."}` |
+| `GET /api/v1/gpo?host=<H>&user=<U>` | `agent` | `{"ok": true, "schema_version": 2, "host": "PC-01", "user": "jdoe", "policies": [...], "rules": {...}, "rules_hash": "sha256:...", "user_photo_sha256": "..."}` |
+| `GET /api/v1/users/<username>/photo` | `agent` or `extension:read` | Binary AD `thumbnailPhoto` (`image/jpeg` or `image/png`) with `ETag` / `If-None-Match` (`304`), or `404` when unset. |
 | `GET /api/v1/wallpapers/<file>?thumb=0\|1` | `agent` | Binary image (`image/jpeg`, `image/png`, `image/webp`) with optional thumbnail caching. |
 | `POST /api/v1/inventory` | `agent` | Upserts host inventory JSON (`host`, `mac`, `ip`, `distro`, `agent_version`, `active_user`, `policies`, `flatpak_status`, `extensions`, `ok`, `error`, `timestamp`). |
 | `GET /api/v1/inventory` | `extension:read` | `{"ok": true, "hosts": [ ...inventory records including MACs ]}` |

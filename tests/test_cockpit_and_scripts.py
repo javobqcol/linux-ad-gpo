@@ -742,6 +742,29 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertEqual(found[0]["id"], "sample-ext")
             self.assertEqual(found[0]["label"]["es"], "Instalar Sample")
 
+    def test_ad_directory_thumbnail_photo_validation_and_ldif(self) -> None:
+        import base64
+
+        mod = _load_module("ad_dir_photo_backend", REPO_ROOT / "server/cockpit/ad-directory/backend.py")
+        jpeg_bytes = b"\xff\xd8\xff\xe0" + b"JPEG_TEST_PAYLOAD" * 10
+        b64 = base64.b64encode(jpeg_bytes).decode("ascii")
+        self.assertEqual(mod.validate_photo_b64(f"data:image/jpeg;base64,{b64}"), jpeg_bytes)
+
+        # Reject non-image data and >100 KB payload
+        with self.assertRaises(ValueError):
+            mod.validate_photo_b64(base64.b64encode(b"not-an-image").decode("ascii"))
+        with self.assertRaises(ValueError):
+            mod.validate_photo_b64(base64.b64encode(b"\xff\xd8\xff\xe0" + b"X" * 100_005).decode("ascii"))
+
+        # Folded LDIF binary decoding preserves raw JPEG bytes without UTF-8 corruption
+        ldif = (
+            "dn: CN=Jane Doe,OU=Users,DC=ad,DC=example,DC=internal\n"
+            f"thumbnailPhoto:: {b64[:30]}\n"
+            f" {b64[30:90]}\n"
+            f" {b64[90:]}\n\n"
+        )
+        self.assertEqual(mod.parse_ldif_binary(ldif, "thumbnailPhoto"), jpeg_bytes)
+
 
 if __name__ == "__main__":
     unittest.main()

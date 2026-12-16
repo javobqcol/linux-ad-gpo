@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import http.client
 import json
 import tempfile
@@ -73,6 +75,11 @@ class TestCoreApiServer(unittest.TestCase):
 
         base_dn = "DC=ad,DC=example,DC=internal"
 
+        self.sample_photo = b"\xff\xd8\xff\xe0" + b"AVATARJPEGDATA" * 16
+        self.sample_photo_sha = hashlib.sha256(self.sample_photo).hexdigest()
+        sample_b64 = base64.b64encode(self.sample_photo).decode("ascii")
+        folded_photo = "thumbnailPhoto:: " + sample_b64[:40] + "\n " + sample_b64[40:110] + "\n " + sample_b64[110:]
+
         def fake_ldb(args: list[str]) -> str:
             joined = " ".join(args)
             if "defaultNamingContext" in args:
@@ -107,8 +114,10 @@ class TestCoreApiServer(unittest.TestCase):
             if "samaccountname=j.doe" in joined.lower():
                 return (
                     f"dn: CN=Jane Doe,OU=Users,{base_dn}\n"
+                    "sAMAccountName: j.doe\n"
                     "userAccountControl: 66048\n"
-                    "pwdLastSet: 0\n\n"
+                    "pwdLastSet: 0\n"
+                    f"{folded_photo}\n\n"
                 )
             return ""
 
@@ -340,6 +349,47 @@ class TestCoreApiServer(unittest.TestCase):
         self.assertTrue(lim.allow("10.0.0.5", now=101.0))
         self.assertFalse(lim.allow("10.0.0.5", now=102.0))
         self.assertTrue(lim.allow("10.0.0.5", now=111.0))
+
+    def test_user_thumbnail_photo_api_and_gpo_sha(self) -> None:
+        # /api/v1/gpo returns user_photo_sha256 for user with thumbnailPhoto and "" for user without
+        code, raw, _ = self._req("/api/v1/gpo?host=WKST-01&user=j.doe", token=self.tok_agent)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["user_photo_sha256"], self.sample_photo_sha)
+
+        code, raw, _ = self._req("/api/v1/gpo?host=WKST-01&user=m.smith", token=self.tok_agent)
+        self.assertEqual(code, 200)
+        self.assertEqual(json.loads(raw)["user_photo_sha256"], "")
+
+        # Unauthorized access rejected
+        code, _, _ = self._req("/api/v1/users/j.doe/photo")
+        self.assertEqual(code, 401)
+
+        # Both agent and extension:read tokens can fetch the user's avatar
+        for tok in (self.tok_agent, self.tok_ext):
+            code, raw, ctype = self._req("/api/v1/users/j.doe/photo", token=tok)
+            self.assertEqual(code, 200)
+            self.assertEqual(raw, self.sample_photo)
+            self.assertEqual(ctype, "image/jpeg")
+
+        # If-None-Match returns 304 Not Modified and ETag header matches SHA-256
+        conn = http.client.HTTPConnection("127.0.0.1", self.port, timeout=5)
+        conn.request("GET", "/api/v1/users/j.doe/photo", headers={"X-API-Token": self.tok_agent})
+        resp1 = conn.getresponse()
+        resp1.read()
+        self.assertEqual(resp1.getheader("ETag"), f'"{self.sample_photo_sha}"')
+        conn.request(
+            "GET",
+            "/api/v1/users/j.doe/photo",
+            headers={"X-API-Token": self.tok_agent, "If-None-Match": f'"{self.sample_photo_sha}"'},
+        )
+        resp = conn.getresponse()
+        resp.read()
+        conn.close()
+        self.assertEqual(resp.status, 304)
+
+        # User without photo returns 404
+        code, _, _ = self._req("/api/v1/users/m.smith/photo", token=self.tok_agent)
+        self.assertEqual(code, 404)
 
 
 if __name__ == "__main__":
