@@ -286,6 +286,21 @@ def _probe_tcp_ssh(ip_str: str, timeout: float = 0.35) -> tuple[str, str] | None
         sock.close()
 
 
+def check_online_hosts(payload: dict[str, Any], *, probe_fn=None) -> dict[str, Any]:
+    """Parallel TCP :22 reachability check for batch fleet updates (skips powered-off hosts)."""
+    hosts = parse_host_list(payload.get("hosts"))
+    prober = probe_fn or (lambda h: _probe_tcp_ssh(h, timeout=0.6))
+    online: list[str] = []
+    offline: list[str] = []
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, len(hosts))) as pool:
+        for h, res in zip(hosts, pool.map(prober, hosts)):
+            if res is not None:
+                online.append(h)
+            else:
+                offline.append(h)
+    return {"ok": True, "online": online, "offline": offline}
+
+
 def discover_lan_hosts(
     *,
     known_ips: dict[str, str] | None = None,
@@ -619,6 +634,9 @@ if __name__ == "__main__":
             print(json.dumps(init_dc_ssh_key(), ensure_ascii=False))
         elif cmd == "discover":
             print(json.dumps(discover_lan_hosts(), ensure_ascii=False))
+        elif cmd == "check_online":
+            payload = json.loads(sys.stdin.read() or "{}")
+            print(json.dumps(check_online_hosts(payload), ensure_ascii=False))
         elif cmd == "probe":
             payload = json.loads(sys.stdin.read() or "{}")
             print(json.dumps(probe_host(payload), ensure_ascii=False))

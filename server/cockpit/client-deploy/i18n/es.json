@@ -74,5 +74,12 @@
   "btn_queue_one": "Añadir",
   "btn_queue_all_new": "Encolar los {n} nuevos",
   "msg_queued_new": "Se encolaron {n} equipo(s) nuevos de la LAN para incorporar.",
-  "fld_ext_tasks": "Extensiones Registradas (Contract v1)"
+  "fld_ext_tasks": "Extensiones Registradas (Contract v1)",
+  "btn_queue_selected_zero": "Encolar seleccionados (0)",
+  "btn_queue_selected": "Encolar seleccionados ({n})",
+  "btn_queue_online": "Encolar todos los activos",
+  "msg_checking_online": "Verificando disponibilidad SSH en {n} equipo(s)...",
+  "msg_queued_online": "Se encolaron {on} equipo(s) activos ({off} apagados omitidos).",
+  "msg_none_online": "Ningún equipo filtrado respondió por SSH (:22).",
+  "msg_queued_selected": "Se encolaron {n} equipo(s) seleccionados para despliegue en lote."
 }

@@ -173,10 +173,29 @@
     $("btn_probe").disabled = on;
     $("btn_init_key").disabled = on;
     if ($("btn_discover_lan")) $("btn_discover_lan").disabled = on;
+    if ($("btn_queue_online")) $("btn_queue_online").disabled = on;
   }
 
   let FLEET_PAGE = 1;
   const FLEET_PAGE_SIZE = 25;
+  const SELECTED_HOSTS = new Set();
+  let LAST_FILTERED_FLEET = [];
+
+  function updateBatchButtons() {
+    const btnSel = $("btn_queue_selected");
+    if (btnSel) {
+      const n = SELECTED_HOSTS.size;
+      btnSel.disabled = n === 0;
+      btnSel.textContent = t("btn_queue_selected", { n });
+    }
+    const chkAll = $("fleet_chk_all");
+    if (chkAll) {
+      const pageChks = Array.from(document.querySelectorAll(".fleet-row-chk"));
+      const checkedOnPage = pageChks.filter((c) => c.checked).length;
+      chkAll.checked = pageChks.length > 0 && checkedOnPage === pageChks.length;
+      chkAll.indeterminate = checkedOnPage > 0 && checkedOnPage < pageChks.length;
+    }
+  }
 
   function getSelectedExtDeployers() {
     return Array.from(document.querySelectorAll(".ext-task-chk:checked")).map((c) => c.value);
@@ -251,9 +270,11 @@
       })
       .sort((a, b) => (prio[a.status] ?? 9) - (prio[b.status] ?? 9) || String(a.host).localeCompare(String(b.host)));
 
+    LAST_FILTERED_FLEET = filtered;
     if (!filtered.length) {
-      tbody.appendChild(el("tr", {}, [el("td", { colspan: "6", class: "hint", text: rawFleet.length ? t("fleet_no_match") : t("fleet_empty") })]));
+      tbody.appendChild(el("tr", {}, [el("td", { colspan: "7", class: "hint", text: rawFleet.length ? t("fleet_no_match") : t("fleet_empty") })]));
       if (pager) pager.classList.add("is-hidden");
+      updateBatchButtons();
       return;
     }
 
@@ -270,6 +291,13 @@
       else if (h.status === "outdated") { stCls = "badge warn"; rowCls = "row-outdated"; stTxt = t("st_outdated"); }
 
       const targetAddr = h.ip || h.dns_host || h.host;
+      const rowChk = el("input", { type: "checkbox", class: "fleet-row-chk", value: targetAddr });
+      rowChk.checked = SELECTED_HOSTS.has(targetAddr);
+      rowChk.addEventListener("change", () => {
+        if (rowChk.checked) SELECTED_HOSTS.add(targetAddr);
+        else SELECTED_HOSTS.delete(targetAddr);
+        updateBatchButtons();
+      });
       const acts = el("div", { class: "row-actions" }, [
         el("button", {
           class: "btn sm", type: "button",
@@ -296,6 +324,7 @@
       ]);
 
       tbody.appendChild(el("tr", { class: rowCls }, [
+        el("td", { style: "text-align:center;" }, [rowChk]),
         el("td", {}, [el("strong", { text: h.host }), h.ou_rel ? el("div", { class: "hint", text: h.ou_rel }) : null]),
         el("td", { text: h.ip || h.dns_host || "-" }),
         el("td", { text: h.distro || "-" }),
@@ -328,6 +357,34 @@
       } else {
         pager.classList.add("is-hidden");
       }
+    }
+    updateBatchButtons();
+  }
+
+  async function queueAllOnlineHosts() {
+    const candidates = LAST_FILTERED_FLEET.map((h) => h.ip || h.dns_host || h.host).filter(Boolean);
+    if (!candidates.length) { showToast(t("fleet_empty"), true); return; }
+    setBusy(true);
+    showToast(t("msg_checking_online", { n: candidates.length }));
+    try {
+      const res = await callBackendJson("check_online", { hosts: candidates });
+      const online = res.online || [];
+      const offCount = (res.offline || []).length;
+      if (!online.length) {
+        showToast(t("msg_none_online"), true);
+        return;
+      }
+      SELECTED_HOSTS.clear();
+      online.forEach((h) => SELECTED_HOSTS.add(h));
+      renderFleet();
+      $("in_hosts").value = online.join(", ");
+      setTasks(["agent"]);
+      $("in_hosts").scrollIntoView({ behavior: "smooth", block: "center" });
+      showToast(t("msg_queued_online", { on: online.length, off: offCount }));
+    } catch (err) {
+      showToast(err.message || String(err), true);
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -525,6 +582,30 @@
     $("btn_probe").addEventListener("click", runProbe);
     $("btn_run").addEventListener("click", runDeploy);
     if ($("btn_discover_lan")) $("btn_discover_lan").addEventListener("click", runLanDiscovery);
+    if ($("btn_queue_online")) $("btn_queue_online").addEventListener("click", queueAllOnlineHosts);
+    if ($("fleet_chk_all")) {
+      $("fleet_chk_all").addEventListener("change", (ev) => {
+        const on = ev.target.checked;
+        document.querySelectorAll(".fleet-row-chk").forEach((c) => {
+          c.checked = on;
+          if (on) SELECTED_HOSTS.add(c.value);
+          else SELECTED_HOSTS.delete(c.value);
+        });
+        updateBatchButtons();
+      });
+    }
+    if ($("btn_queue_selected")) {
+      $("btn_queue_selected").addEventListener("click", () => {
+        const hosts = Array.from(SELECTED_HOSTS);
+        if (!hosts.length) return;
+        $("in_hosts").value = hosts.join(", ");
+        const hostMap = new Map((STATE?.fleet || []).map((h) => [h.ip || h.dns_host || h.host, h]));
+        const allNew = hosts.every((addr) => hostMap.get(addr)?.status === "not_installed");
+        setTasks(allNew ? ["ad-join", "base", "agent", "ssh-key"] : ["agent"]);
+        $("in_hosts").scrollIntoView({ behavior: "smooth", block: "center" });
+        showToast(t("msg_queued_selected", { n: hosts.length }));
+      });
+    }
     if ($("fleet_search")) $("fleet_search").addEventListener("input", () => { FLEET_PAGE = 1; renderFleet(); });
     if ($("fleet_status_filter")) $("fleet_status_filter").addEventListener("change", () => { FLEET_PAGE = 1; renderFleet(); });
     $("btn_clear_log").addEventListener("click", () => {

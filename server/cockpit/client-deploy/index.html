@@ -43,6 +43,8 @@
         </div>
         <div class="row-actions">
           <button id="btn_discover_lan" class="btn sm" type="button" data-i18n="btn_discover_lan">Discover on LAN</button>
+          <button id="btn_queue_selected" class="btn sm primary" type="button" disabled data-i18n="btn_queue_selected_zero">Queue Selected (0)</button>
+          <button id="btn_queue_online" class="btn sm" type="button" data-i18n="btn_queue_online">Queue All Online</button>
           <button id="btn_select_outdated" class="btn sm" type="button" data-i18n="btn_select_outdated">Queue Outdated for Agent Update</button>
         </div>
       </div>
@@ -61,6 +63,7 @@
         <table>
           <thead>
             <tr>
+              <th style="width:32px;text-align:center;"><input id="fleet_chk_all" type="checkbox" aria-label="Select all visible"></th>
               <th data-i18n="col_host">Workstation</th>
               <th data-i18n="col_ip">IP / DNS</th>
               <th data-i18n="col_distro">Distro</th>

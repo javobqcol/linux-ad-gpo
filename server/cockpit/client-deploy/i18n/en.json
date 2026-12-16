@@ -74,5 +74,12 @@
   "btn_queue_one": "Queue",
   "btn_queue_all_new": "Queue All {n} Unmanaged",
   "msg_queued_new": "Queued {n} unmanaged LAN host(s) for onboarding.",
-  "fld_ext_tasks": "Registered Extensions (Contract v1)"
+  "fld_ext_tasks": "Registered Extensions (Contract v1)",
+  "btn_queue_selected_zero": "Queue Selected (0)",
+  "btn_queue_selected": "Queue Selected ({n})",
+  "btn_queue_online": "Queue All Online",
+  "msg_checking_online": "Checking SSH reachability on {n} workstation(s)...",
+  "msg_queued_online": "Queued {on} online workstation(s) ({off} offline skipped).",
+  "msg_none_online": "No filtered workstations responded on SSH (:22).",
+  "msg_queued_selected": "Queued {n} selected workstation(s) for batch deployment."
 }
