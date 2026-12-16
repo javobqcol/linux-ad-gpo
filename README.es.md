@@ -41,6 +41,27 @@ Linux cuenta con directorios maduros (Samba 4 AD, FreeIPA), pero las organizacio
 
 ---
 
+## Capturas de pantalla
+
+![Despliegue de Clientes Multi-Distribución en Cockpit](docs/screenshots/client-deploy.png)
+*Cockpit `client-deploy`: flota real multi-distribución (Arch Linux, Fedora 45, Debian 13, openSUSE Tumbleweed y GNOME), llave SSH del DC y hook Contract v1 para extensiones.*
+
+![Asistente GPO en Cockpit](docs/screenshots/gpo-wizard.png)
+*Cockpit `gpo-wizard`: asistente guiado de 5 pasos con plantillas neutrales y plantillas de extensiones Contract v1.*
+
+<details>
+<summary><strong>Ver consola completa de Políticas GPO (ámbitos Máquina y Usuario)</strong></summary>
+
+![Consola Linux GPO — Ámbito Máquina](docs/screenshots/gpo-console-machine.png)
+*Configuración de Máquina: energía/seguridad, Baloo específico de KDE, grupos `sudo` AD, impresoras CUPS IPP Everywhere, Flatpak declarativo, SDDM, vínculos, inventario de 6 equipos, addons y extensiones.*
+
+![Consola Linux GPO — Ámbito Usuario](docs/screenshots/gpo-console-user.png)
+*Configuración de Usuario: controles comunes KDE y GNOME, Kiosk/KCMs de KDE, políticas de Chrome/Brave/Edge/Firefox, fondos, recursos SMB3/NFSv4 y Redirección de Carpetas con `mount --bind`.*
+
+</details>
+
+---
+
 ## Arquitectura
 
 ```mermaid

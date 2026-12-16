@@ -41,6 +41,27 @@ Linux has mature directory servers (Samba 4 AD, FreeIPA), yet organizations runn
 
 ---
 
+## Screenshots
+
+![Cockpit Client Deploy & Multi-Distro Fleet](docs/screenshots/client-deploy.png)
+*Cockpit `client-deploy`: live multi-distro fleet (Arch Linux, Fedora 45, Debian 13, openSUSE Tumbleweed, GNOME), DC SSH key, and Contract v1 extension deploy hook.*
+
+![Cockpit Linux GPO Wizard](docs/screenshots/gpo-wizard.png)
+*Cockpit `gpo-wizard`: guided 5-step policy creator with neutral presets and Contract v1 extension presets.*
+
+<details>
+<summary><strong>Full-page Linux GPO Console screenshots (Machine &amp; User scopes)</strong></summary>
+
+![Linux GPO Console — Machine Scope](docs/screenshots/gpo-console-machine.png)
+*Machine Configuration: power/security, KDE-specific Baloo, AD `sudo` groups, CUPS IPP Everywhere printers, declarative Flatpak, SDDM visuals, links, live 6-host inventory, addons, and registered extensions.*
+
+![Linux GPO Console — User Scope](docs/screenshots/gpo-console-user.png)
+*User Configuration: common KDE & GNOME controls, KDE Kiosk/KCMs, Chrome/Brave/Edge/Firefox policies, wallpapers, SMB3/NFSv4 shares, and kernel bind-mount Folder Redirection.*
+
+</details>
+
+---
+
 ## Architecture
 
 ```mermaid
