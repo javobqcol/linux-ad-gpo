@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-16
-- **Active milestone:** **v2.0.0 Release-Ready & Clean-Install Verified** — Review Queue **100 % cleared (`R-01..R-26`)**; **74/74 tests passing**; verified live from scratch on clean Debian 13 (`v3-dc01`, 7/7 services healthy on first try). Includes `sudo_groups` GPO (`visudo -cf`), closed GNOME/GDM scope ([DE-SUPPORT-MATRIX.md](DE-SUPPORT-MATRIX.md)), key-only `linux-ad-gpo-deploy`, simplified `client-deploy` (LAN discovery merged into main table + multi-select + Contract v1 `client_deploy` hook), CUPS IPP Everywhere GPO, kernel `mount --bind` Folder Redirection GPO, AD `thumbnailPhoto` profile photos (Cockpit + Core API + AccountsService KDE/GNOME), standardized `--help` on all CLIs + `man linux-ad-gpo(8)`, and refreshed v2.0.0 `README.md`/`README.es.md`.
+- **Last updated:** 2026-12-17
+- **Active milestone:** **v2.1.2 Published (`main`) + Active `dev` (`v2.2` features)** — `main` ships **v2.1.1** (`primaryGroupID` `Domain Users`/`Domain Computers` AD fix) and **v2.1.2** (Fedora 45 SELinux Enforcing `cifs.upcall` Kerberos SSO mounts via `KCM:` + `systemd-run` `mount_t` transition, 76/76 tests passing). On `dev`: Debian 13 `trixie-backports` Samba 4.25.x default + `additional-dc` terminology, neutral `browser_kerberos_sso` SPNEGO browser GPO (77/77 tests), and `examples/moodle-ad-sso/` (PostgreSQL 17 + Moove + AD LDAPS + Kerberos SSO).
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** Capture 3–4 clean screenshots, tag & publish GitHub Release `v2.0.0` (alongside `labwatch` `v2.1.0`), and send authentic community announcements (`samba@lists.samba.org` + Reddit).
+- **Next agreed step:** Continue `v2.2` items on `dev` (`additional-dc`, dedicated Samba+`winbind` fileserver role, offline folder sync, and classroom GPO rules from [BACKLOG.md](BACKLOG.md)).
 
 ---
 
