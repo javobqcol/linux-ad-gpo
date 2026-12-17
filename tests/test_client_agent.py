@@ -1223,6 +1223,23 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertEqual(c2["AuthServerAllowlist"], "*.apps.school.edu,*.sso.example.org")
         self.assertEqual(f2["Authentication"]["SPNEGO"], ["apps.school.edu", "sso.example.org"])
 
+    def test_block_add_person_blocks_firefox_profiles_and_chrome_guest(self) -> None:
+        from agent.browsers import build_browser_policies
+
+        c_off, f_off = build_browser_policies({"block_add_person": False})
+        self.assertNotIn("BrowserAddPersonEnabled", c_off)
+        self.assertNotIn("BrowserGuestModeEnabled", c_off)
+        self.assertNotIn("BlockAboutProfiles", f_off)
+        self.assertNotIn("DisableProfileRefresh", f_off)
+        self.assertNotIn("DisableProfileImport", f_off)
+
+        c_on, f_on = build_browser_policies({"block_add_person": True})
+        self.assertIs(c_on["BrowserAddPersonEnabled"], False)
+        self.assertIs(c_on["BrowserGuestModeEnabled"], False)
+        self.assertIs(f_on["BlockAboutProfiles"], True)
+        self.assertIs(f_on["DisableProfileRefresh"], True)
+        self.assertIs(f_on["DisableProfileImport"], True)
+
 
 if __name__ == "__main__":
     unittest.main()
