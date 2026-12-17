@@ -248,7 +248,7 @@ En **VirtualBox** o **VMware**, crea una red NAT (`10.10.0.0/24` con DHCP activo
 Lo que `v2.1.0` **no** incluye todavía de forma intencional (registrado en [docs/BACKLOG.md](docs/BACKLOG.md)):
 - **`plasma-login-manager`:** se mantiene SDDM en KDE hasta que KDE upstream resuelva `#515108` (ocultar lista de usuarios en flotas AD) y `#49` (`PAM_NEW_AUTHTOK_REQD`).
 - **Fondo de login en GDM:** GNOME Shell no expone una clave `dconf` oficial para el fondo de GDM sin parchear GResources binarios; `linux-ad-gpo` evita hacks frágiles a propósito.
-- **Instalador multi-rol (`--role secondary-dc` y `--role fileserver`):** planeado para `v2.2` (el agente ya soporta failover multi-DC por `DC_SERVERS` y las GPOs ya montan servidores de archivos SMB/NFS externos).
+- **Instalador multi-rol (`--role additional-dc` y `--role fileserver`):** planeado para `v2.2` — une un DC par adicional (con replicación SYSVOL + `idmap.ldb`) o un servidor de archivos miembro de dominio dedicado con Samba + `winbind` (el agente ya soporta failover multi-DC por `DC_SERVERS` y las GPOs ya montan servidores SMB/NFS externos).
 - **Sincronización offline asíncrona (*Roaming Light*):** planeada para `v2.2` en redes Wi-Fi inestables donde un montaje SMB3/NFSv4 en vivo no conviene.
 
 ---

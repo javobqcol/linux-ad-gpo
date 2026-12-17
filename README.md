@@ -266,7 +266,7 @@ Create a NAT network (`10.10.0.0/24`, DHCP enabled), assign `dc01` static IP `10
 What `v2.1.0` intentionally does **not** include yet (tracked in [docs/BACKLOG.md](docs/BACKLOG.md)):
 - **`plasma-login-manager`:** SDDM remains the KDE login manager until upstream KDE resolves `#515108` (hide user list for AD fleets) and `#49` (`PAM_NEW_AUTHTOK_REQD`).
 - **GDM login wallpaper:** Upstream GNOME Shell does not expose a supported `dconf` login-background key without patching system GResources; `linux-ad-gpo` intentionally avoids fragile binary hacks.
-- **Multi-Role Installer (`--role secondary-dc` & `--role fileserver`):** Planned for `v2.2` (the client agent already supports multi-DC failover via `DC_SERVERS` and GPOs already mount external SMB/NFS file servers).
+- **Multi-Role Installer (`--role additional-dc` & `--role fileserver`):** Planned for `v2.2` — joins an additional peer AD DC (with SYSVOL + `idmap.ldb` sync) or a dedicated Samba + `winbind` domain member file server (the client agent already supports multi-DC failover via `DC_SERVERS`, and GPOs already mount external SMB/NFS file servers).
 - **Async Offline Folder Sync ("Roaming Light"):** Planned for `v2.2` for unstable Wi-Fi deployments where live SMB3/NFSv4 mounts are impractical.
 
 ---
