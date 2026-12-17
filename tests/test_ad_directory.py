@@ -89,6 +89,46 @@ class TestADDirectory(unittest.TestCase):
         self.assertTrue(ad.resolve_computer("WKST-OK").enabled)
         self.assertFalse(ad.resolve_computer("WKST-BAD").enabled)
 
+    def test_primary_group_id_resolved_when_absent_from_memberof(self) -> None:
+        """AD omits primaryGroupID (513=Domain Users, 515=Domain Computers) from memberOf."""
+        base = "DC=ad,DC=example,DC=internal"
+        dom_sid = "S-1-5-21-111111111-222222222-333333333"
+
+        def fake_ldb(args: list[str]) -> str:
+            joined = " ".join(args)
+            if "defaultNamingContext" in args:
+                return f"dn:\ndefaultNamingContext: {base}\n\n"
+            if "(sAMAccountName=bob)" in joined:
+                return (
+                    f"dn: CN=Bob,OU=Users,{base}\n"
+                    "sAMAccountName: bob\n"
+                    f"objectSid: {dom_sid}-1105\n"
+                    "primaryGroupID: 513\n\n"
+                )
+            if "wkst-01$" in joined.lower():
+                return (
+                    f"dn: CN=WKST-01,OU=Workstations,{base}\n"
+                    "cn: WKST-01\n"
+                    f"objectSid: {dom_sid}-1109\n"
+                    "primaryGroupID: 515\n"
+                    "userAccountControl: 4096\n\n"
+                )
+            if f"(objectSid={dom_sid}-513)" in joined:
+                return f"dn: CN=Domain Users,CN=Users,{base}\n\n"
+            if f"(objectSid={dom_sid}-515)" in joined:
+                return f"dn: CN=Domain Computers,CN=Users,{base}\n\n"
+            if f"CN=Domain Users,CN=Users,{base}" in args:
+                return f"dn: CN=Domain Users,CN=Users,{base}\nsAMAccountName: Domain Users\n\n"
+            if f"CN=Domain Computers,CN=Users,{base}" in args:
+                return f"dn: CN=Domain Computers,CN=Users,{base}\nsAMAccountName: Domain Computers\n\n"
+            return ""
+
+        ad = ADDirectory(domain="ad.example.internal", runner=fake_ldb)
+        bob = ad.resolve_user("bob")
+        self.assertIn("domain users", bob.groups)
+        wkst = ad.resolve_computer("WKST-01")
+        self.assertIn("domain computers", wkst.groups)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -324,6 +324,31 @@ class ADDirectory:
             depth += 1
         return groups
 
+    def _resolve_primary_group_dn(self, object_sid: str, primary_group_id: str, base_dn: str) -> str:
+        """Resolve an AD principal's primaryGroupID (e.g. 513=Domain Users, 515=Domain Computers) to its group DN.
+
+        Active Directory omits a principal's primary group from its 'memberOf' attribute,
+        so GPO links targeting 'Domain Users' or 'Domain Computers' require resolving
+        '<domainSID>-<primaryGroupID>'.
+        """
+        sid = str(object_sid or "").strip()
+        pgid = str(primary_group_id or "").strip()
+        if not sid or not pgid.isdigit() or "-" not in sid:
+            return ""
+        group_sid = f"{sid.rsplit('-', 1)[0]}-{pgid}"
+
+        def _load() -> str:
+            recs = self._search(
+                f"(&(objectClass=group)(objectSid={ldap_escape(group_sid)}))",
+                ["dn"],
+                base_dn=base_dn or None,
+            )
+            if recs:
+                return (recs[0].get("dn") or [""])[0]
+            return ""
+
+        return str(self._get_cached(f"primary_group:{group_sid}", _load))
+
     def resolve_computer(self, host: str) -> ADPrincipal:
         clean_host = str(host or "").split(".", 1)[0].strip().lower()
         if not clean_host or clean_host == "unknown":
@@ -335,7 +360,7 @@ class ADDirectory:
             cn_esc = ldap_escape(clean_host)
             recs = self._search(
                 f"(&(objectClass=computer)(|(sAMAccountName={sam_esc})(cn={cn_esc})))",
-                ["dn", "cn", "sAMAccountName", "memberOf", "userAccountControl"],
+                ["dn", "cn", "sAMAccountName", "memberOf", "primaryGroupID", "objectSid", "userAccountControl"],
                 base_dn=base_dn or None,
             )
             if not recs:
@@ -348,7 +373,15 @@ class ADDirectory:
                 uac = 0
             is_enabled = not bool(uac & 0x0002)
             ous = extract_ancestor_ous(dn, base_dn)
-            groups = self._resolve_recursive_groups(rec.get("memberof", []), base_dn)
+            member_of = list(rec.get("memberof", []))
+            pg_dn = self._resolve_primary_group_dn(
+                (rec.get("objectsid") or [""])[0],
+                (rec.get("primarygroupid") or [""])[0],
+                base_dn,
+            )
+            if pg_dn:
+                member_of.append(pg_dn)
+            groups = self._resolve_recursive_groups(member_of, base_dn)
             return ADPrincipal(name=clean_host, dn=dn, ancestor_ous=ous, groups=groups, enabled=is_enabled)
 
         return self._get_cached(f"computer:{clean_host}", _load)  # type: ignore[return-value]
@@ -363,7 +396,7 @@ class ADDirectory:
             u_esc = ldap_escape(clean_user)
             recs = self._search(
                 f"(&(objectClass=user)(!(objectClass=computer))(sAMAccountName={u_esc}))",
-                ["dn", "sAMAccountName", "memberOf"],
+                ["dn", "sAMAccountName", "memberOf", "primaryGroupID", "objectSid"],
                 base_dn=base_dn or None,
             )
             if not recs:
@@ -371,7 +404,15 @@ class ADDirectory:
             rec = recs[0]
             dn = (rec.get("dn") or [""])[0]
             ous = extract_ancestor_ous(dn, base_dn)
-            groups = self._resolve_recursive_groups(rec.get("memberof", []), base_dn)
+            member_of = list(rec.get("memberof", []))
+            pg_dn = self._resolve_primary_group_dn(
+                (rec.get("objectsid") or [""])[0],
+                (rec.get("primarygroupid") or [""])[0],
+                base_dn,
+            )
+            if pg_dn:
+                member_of.append(pg_dn)
+            groups = self._resolve_recursive_groups(member_of, base_dn)
             return ADPrincipal(name=clean_user, dn=dn, ancestor_ous=ous, groups=groups)
 
         return self._get_cached(f"user:{clean_user}", _load)  # type: ignore[return-value]
