@@ -176,6 +176,7 @@
     ["block_extensions", "rule_block_extensions"],
     ["browser_url_blocklist", "rule_browser_url_blocklist"],
     ["browser_homepage", "rule_browser_homepage"],
+    ["browser_kerberos_sso", "rule_browser_kerberos_sso"],
   ];
 
   function makeTriSelect(ruleKey) {
@@ -233,6 +234,7 @@
     ["scheduled_shutdown_time", "fld_shutdown_time"],
     ["screen_lock_timeout_minutes", "fld_screen_lock_timeout"],
     ["browser_homepage_url", "fld_homepage_url"],
+    ["browser_kerberos_sso_domains", "fld_kerberos_sso_domains"],
     ["browser_url_blocklist_list", "fld_url_blocklist"],
     ["browser_url_allowlist_list", "fld_url_allowlist"],
     ["browser_bookmarks_list", "fld_managed_bookmarks"],
@@ -1052,6 +1054,7 @@
         makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
         makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
           makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
+          makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)"),
           el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),
           el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]),
           el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]),

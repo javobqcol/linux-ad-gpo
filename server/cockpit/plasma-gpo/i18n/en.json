@@ -148,6 +148,8 @@
   "rule_block_extensions": "Block browser extension installs",
   "rule_browser_url_blocklist": "Enable URL blocklist / allowlist",
   "rule_browser_homepage": "Force homepage & managed bookmarks",
+  "rule_browser_kerberos_sso": "Enable domain Kerberos SSO (SPNEGO)",
+  "fld_kerberos_sso_domains": "Kerberos SSO Domains (blank = joined AD domain)",
   "fld_faillock_deny": "Faillock Max Failures",
   "fld_faillock_unlock": "Faillock Unlock (sec)",
   "fld_screen_off": "Screen Off Timeout (min, 0=never)",

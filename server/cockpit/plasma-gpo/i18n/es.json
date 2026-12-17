@@ -148,6 +148,8 @@
   "rule_block_extensions": "Bloquear instalación de extensiones",
   "rule_browser_url_blocklist": "Activar lista negra / excepciones de URLs",
   "rule_browser_homepage": "Forzar página de inicio y marcadores gestionados",
+  "rule_browser_kerberos_sso": "Activar SSO Kerberos del dominio (SPNEGO)",
+  "fld_kerberos_sso_domains": "Dominios SSO Kerberos (vacío = dominio AD unido)",
   "fld_faillock_deny": "Máximo de intentos fallidos (faillock)",
   "fld_faillock_unlock": "Tiempo de desbloqueo faillock (seg)",
   "fld_screen_off": "Apagar pantalla tras inactividad (min, 0=nunca)",

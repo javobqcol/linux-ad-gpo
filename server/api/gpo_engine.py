@@ -65,6 +65,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "browser_url_allowlist_list": "browser_url_blocklist",
     "browser_homepage_url": "browser_homepage",
     "browser_bookmarks_list": "browser_homepage",
+    "browser_kerberos_sso_domains": "browser_kerberos_sso",
     "scheduled_shutdown_time": "scheduled_shutdown",
     "screen_lock_timeout_minutes": "screen_lock_autolock",
     "flatpak_remote_name": "flatpak_enabled",

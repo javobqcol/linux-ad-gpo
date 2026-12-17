@@ -71,7 +71,23 @@ def _write_json_atomic(path: Path, payload: Any, mode: int = 0o644) -> None:
     os.replace(tmp, path)
 
 
-def build_browser_policies(rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _parse_sso_domains(raw_val: Any, default_domain: str = "") -> list[str]:
+    """Parse Kerberos SPNEGO trusted domains, falling back to the joined AD domain."""
+    out: list[str] = []
+    for tok in re.split(r"[\r\n,;\s]+", str(raw_val or "")):
+        dom = tok.strip().lower()
+        dom = re.sub(r"^https?://", "", dom).split("/")[0].split(":")[0]
+        dom = dom.strip()
+        if dom and re.fullmatch(r"(\*\.)?[a-z0-9.-]+", dom) and dom not in out:
+            out.append(dom)
+    if not out and default_domain:
+        fallback = default_domain.strip().lower()
+        if fallback and re.fullmatch(r"[a-z0-9.-]+", fallback):
+            out.append(fallback)
+    return out
+
+
+def build_browser_policies(rules: dict[str, Any], *, domain: str = "") -> tuple[dict[str, Any], dict[str, Any]]:
     """Convert resolved GPO rules into (chrome_policy, firefox_policy) dicts."""
     chrome: dict[str, Any] = {}
     ff: dict[str, Any] = {}
@@ -127,6 +143,16 @@ def build_browser_policies(rules: dict[str, Any]) -> tuple[dict[str, Any], dict[
             ff["DisplayBookmarksToolbar"] = "always"
             ff["ManagedBookmarks"] = managed
 
+    if rules.get("browser_kerberos_sso"):
+        sso_domains = _parse_sso_domains(rules.get("browser_kerberos_sso_domains"), default_domain=domain)
+        if sso_domains:
+            chrome["AuthServerAllowlist"] = ",".join(d if d.startswith("*") else f"*.{d}" for d in sso_domains)
+            ff["Authentication"] = {
+                "SPNEGO": [d.lstrip("*.") for d in sso_domains],
+                "AllowNonFQDN": {"SPNEGO": True},
+                "Locked": True,
+            }
+
     return chrome, ff
 
 
@@ -167,7 +193,7 @@ def merge_firefox_dropins(dropin_dir: str | Path, target_dirs: list[str | Path])
 
 def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Write Chrome/Chromium 10-linux-ad-gpo.json and Firefox 10-core.json + merge."""
-    chrome_pol, ff_pol = build_browser_policies(rules)
+    chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain)
 
     for cdir in config.chrome_policy_dirs:
         _write_json_atomic(Path(cdir) / "10-linux-ad-gpo.json", chrome_pol, mode=0o644)

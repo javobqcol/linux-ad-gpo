@@ -1202,6 +1202,27 @@ class TestClientAgentHooks(unittest.TestCase):
             "KCM:10042",
         )
 
+    def test_browser_kerberos_sso_spnego_policies(self) -> None:
+        from agent.browsers import build_browser_policies
+
+        # 1. Disabled -> no SPNEGO / AuthServerAllowlist keys emitted
+        c0, f0 = build_browser_policies({"browser_kerberos_sso": False, "browser_kerberos_sso_domains": "corp.local"}, domain="ad.example.org")
+        self.assertNotIn("AuthServerAllowlist", c0)
+        self.assertNotIn("Authentication", f0)
+
+        # 2. Enabled with blank domains -> uses joined AD domain automatically
+        c1, f1 = build_browser_policies({"browser_kerberos_sso": True}, domain="ad.qlman.internal")
+        self.assertEqual(c1["AuthServerAllowlist"], "*.ad.qlman.internal")
+        self.assertEqual(f1["Authentication"], {"SPNEGO": ["ad.qlman.internal"], "AllowNonFQDN": {"SPNEGO": True}, "Locked": True})
+
+        # 3. Enabled with explicit custom domain list
+        c2, f2 = build_browser_policies(
+            {"browser_kerberos_sso": True, "browser_kerberos_sso_domains": "apps.school.edu, https://sso.example.org/login"},
+            domain="ad.qlman.internal",
+        )
+        self.assertEqual(c2["AuthServerAllowlist"], "*.apps.school.edu,*.sso.example.org")
+        self.assertEqual(f2["Authentication"]["SPNEGO"], ["apps.school.edu", "sso.example.org"])
+
 
 if __name__ == "__main__":
     unittest.main()
