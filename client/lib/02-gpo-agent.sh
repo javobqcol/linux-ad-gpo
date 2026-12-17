@@ -316,6 +316,16 @@ EOF_FP_SVC
 systemctl daemon-reload
 systemctl enable --now linux-ad-gpo-sync.timer
 
+# Preserve distro Kerberos drop-ins (e.g. Fedora /etc/krb5.conf.d/kcm_default_ccache for SELinux cifs.upcall)
+if [ -d /etc/krb5.conf.d ] && [ -f /etc/krb5.conf ] && ! grep -qE '^[[:space:]]*includedir[[:space:]]+/etc/krb5\.conf\.d/?' /etc/krb5.conf; then
+    _krb_tmp=$(mktemp /etc/krb5.conf.gpo.XXXXXX)
+    { printf 'includedir /etc/krb5.conf.d/\n\n'; cat /etc/krb5.conf; } > "$_krb_tmp"
+    chmod 0644 "$_krb_tmp"
+    mv -f "$_krb_tmp" /etc/krb5.conf
+    gpo_selinux_relabel /etc/krb5.conf
+    systemctl enable --now sssd-kcm.socket 2>/dev/null || true
+fi
+
 gpo_selinux_relabel \
     /usr/local/lib/linux-ad-gpo \
     /usr/local/bin/linux-ad-gpo-sync \

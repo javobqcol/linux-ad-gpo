@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,6 +14,49 @@ from typing import Any
 from .config import AgentConfig
 
 NFS_SEC_MODES: frozenset[str] = frozenset({"krb5", "krb5i", "krb5p", "sys"})
+SELINUX_ENFORCE_PATH = Path("/sys/fs/selinux/enforce")
+KCM_SOCKET_PATH = Path("/run/.heim_org.h5l.kcm-socket")
+
+
+def is_selinux_enforcing(enforce_path: Path = SELINUX_ENFORCE_PATH) -> bool:
+    """Return True when the kernel is actively enforcing SELinux policy."""
+    try:
+        return enforce_path.read_text(encoding="utf-8").strip() == "1"
+    except OSError:
+        return False
+
+
+def build_mount_command(
+    *args: str,
+    selinux_enforcing: bool | None = None,
+    systemd_run_path: str | None = None,
+    mount_path: str | None = None,
+    krb5_ccname: str = "",
+) -> list[str]:
+    """Build a mount command, transitioning to mount_t under SELinux Enforcing.
+
+    On Fedora 45+ (selinux-policy cifsutils module), cifs.upcall runs confined in
+    cifs_helper_t and is only permitted to inspect /proc/<pid> of mount_t (or
+    userdomain), not unconfined_service_t. While unconfined_service_t cannot
+    directly transition to mount_t via runcon, systemd (init_t) owns the native
+    init_t + mount_exec_t -> mount_t transition, so invoking mount through a
+    transient systemd-run unit satisfies SELinux Enforcing with zero custom policy.
+    """
+    enforcing = is_selinux_enforcing() if selinux_enforcing is None else selinux_enforcing
+    if enforcing:
+        srun = shutil.which("systemd-run") if systemd_run_path is None else systemd_run_path
+        mnt_bin = (shutil.which("mount") or "/usr/bin/mount") if mount_path is None else mount_path
+        if srun and mnt_bin:
+            cmd = [srun, "--wait", "--collect", "--quiet"]
+            if krb5_ccname:
+                cmd.extend(["-E", f"KRB5CCNAME={krb5_ccname}"])
+            cmd.extend(["--", mnt_bin, *args])
+            return cmd
+    return ["mount", *args]
+
+
+def _kcm_active(kcm_socket: Path = KCM_SOCKET_PATH) -> bool:
+    return kcm_socket.exists()
 
 
 def normalize_nfs_sec(raw_sec: Any) -> str:
@@ -211,7 +255,7 @@ def sync_shared_resources(
             if proto == "smb":
                 opts_u = build_smb_mount_options(username, uid, gid, mode)
                 res = subprocess.run(
-                    ["mount", "-t", "cifs", source, mnt_str, "-o", opts_u],
+                    build_mount_command("-t", "cifs", source, mnt_str, "-o", opts_u, krb5_ccname=user_ccname),
                     env=user_env, capture_output=True, text=True, timeout=12, check=False,
                 )
                 if res.returncode == 0:
@@ -221,17 +265,18 @@ def sync_shared_resources(
                     sys.stderr.write(f"[linux-ad-gpo:shares] SMB user SSO mount failed for {source} ({mode}): {err_u}\n")
                     # Never silently fall back to machine account for rw user shares (breaks AD group write ACLs).
                     if mode == "ro" and eq_name:
+                        mach_cc = "KCM:" if (_kcm_active() and is_selinux_enforcing()) else "/tmp/krb5cc_0"
                         if not machine_krb_ready:
                             subprocess.run(
                                 ["kinit", "-k", f"{eq_name}$@{config.realm}"],
-                                env={**os.environ, "KRB5CCNAME": "/tmp/krb5cc_0"},
+                                env={**os.environ, "KRB5CCNAME": mach_cc},
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=8, check=False,
                             )
                             machine_krb_ready = True
                         opts_m = f"sec=krb5,uid={uid},gid={gid},vers=3.0,ro,file_mode=0664,dir_mode=0775,soft"
                         res2 = subprocess.run(
-                            ["mount", "-t", "cifs", source, mnt_str, "-o", opts_m],
-                            env={**os.environ, "KRB5CCNAME": "/tmp/krb5cc_0"},
+                            build_mount_command("-t", "cifs", source, mnt_str, "-o", opts_m, krb5_ccname=mach_cc),
+                            env={**os.environ, "KRB5CCNAME": mach_cc},
                             capture_output=True, text=True, timeout=12, check=False,
                         )
                         mounted_ok = res2.returncode == 0
@@ -239,7 +284,10 @@ def sync_shared_resources(
                 opts_n = build_nfs_mount_options(mode, sec)
                 nfs_env = user_env if sec.startswith("krb5") else dict(os.environ)
                 res = subprocess.run(
-                    ["mount", "-t", "nfs4", source, mnt_str, "-o", opts_n],
+                    build_mount_command(
+                        "-t", "nfs4", source, mnt_str, "-o", opts_n,
+                        krb5_ccname=user_ccname if sec.startswith("krb5") else "",
+                    ),
                     env=nfs_env, capture_output=True, text=True, timeout=12, check=False,
                 )
                 mounted_ok = res.returncode == 0

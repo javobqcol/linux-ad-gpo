@@ -1153,6 +1153,55 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIn("Session=plasma", cfg_after)
         self.assertNotIn("Icon=", cfg_after)
 
+    def test_selinux_mount_command_and_kcm_ccache(self) -> None:
+        from agent.shares import build_mount_command, ensure_standard_file_ccache, is_selinux_enforcing
+
+        # 1. is_selinux_enforcing reads /sys/fs/selinux/enforce cleanly
+        enf = self.base / "enforce"
+        self.assertFalse(is_selinux_enforcing(enf))
+        enf.write_text("0\n", encoding="utf-8")
+        self.assertFalse(is_selinux_enforcing(enf))
+        enf.write_text("1\n", encoding="utf-8")
+        self.assertTrue(is_selinux_enforcing(enf))
+
+        # 2. build_mount_command wraps with transient systemd-run ONLY when SELinux is enforcing
+        self.assertEqual(
+            build_mount_command(
+                "-t", "cifs", "//dc/Users", "/mnt",
+                selinux_enforcing=True, systemd_run_path="/usr/bin/systemd-run",
+                mount_path="/usr/bin/mount", krb5_ccname="KCM:",
+            ),
+            [
+                "/usr/bin/systemd-run", "--wait", "--collect", "--quiet",
+                "-E", "KRB5CCNAME=KCM:", "--", "/usr/bin/mount",
+                "-t", "cifs", "//dc/Users", "/mnt",
+            ],
+        )
+        self.assertEqual(
+            build_mount_command(
+                "-t", "cifs", "//dc/Users", "/mnt",
+                selinux_enforcing=False, systemd_run_path="/usr/bin/systemd-run",
+            ),
+            ["mount", "-t", "cifs", "//dc/Users", "/mnt"],
+        )
+        self.assertEqual(
+            build_mount_command(
+                "-t", "cifs", "//dc/Users", "/mnt",
+                selinux_enforcing=True, systemd_run_path="",
+            ),
+            ["mount", "-t", "cifs", "//dc/Users", "/mnt"],
+        )
+
+        # 3. KCM: ccache (Fedora sssd-kcm) passes through ensure_standard_file_ccache untouched
+        self.assertEqual(
+            ensure_standard_file_ccache(10042, 10000, "KCM:", tmp_dir=self.base),
+            "KCM:",
+        )
+        self.assertEqual(
+            ensure_standard_file_ccache(10042, 10000, "KCM:10042", tmp_dir=self.base),
+            "KCM:10042",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -216,7 +216,7 @@ def sync_folder_redirection(
     share_name = str(rules.get("folder_redirection_share") or "").strip().lstrip(".")
     raw_folders = rules.get("folder_redirection_folders") if isinstance(rules.get("folder_redirection_folders"), list) else []
     folders = [str(f).strip().upper() for f in raw_folders if str(f).strip().upper() in XDG_FOLDER_MAP]
-    per_user = bool(rules.get("folder_redirection_per_user_subdir", True))
+    per_user = rules.get("folder_redirection_per_user_subdir") is not False
 
     if not enabled or not share_name or not SHARE_NAME_RE.match(share_name) or not folders:
         if prev_binds and _unmount_all(prev_binds):

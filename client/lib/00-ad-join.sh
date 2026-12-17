@@ -77,8 +77,12 @@ if ! python3 -c "import socket; socket.getaddrinfo('${DOMAIN}', 389)" >/dev/null
     fi
 fi
 
-# /etc/krb5.conf
-cat << EOF_KRB5 > /etc/krb5.conf
+# /etc/krb5.conf (preserve distro drop-ins like Fedora crypto-policies & sssd-kcm)
+{
+    if [ -d /etc/krb5.conf.d ]; then
+        printf 'includedir /etc/krb5.conf.d/\n\n'
+    fi
+    cat << EOF_KRB5
 [libdefaults]
     default_realm = ${REALM}
     dns_lookup_realm = false
@@ -99,6 +103,7 @@ cat << EOF_KRB5 > /etc/krb5.conf
     .${DOMAIN} = ${REALM}
     ${DOMAIN} = ${REALM}
 EOF_KRB5
+} > /etc/krb5.conf
 chmod 0644 /etc/krb5.conf
 
 # Minimal domain-member /etc/samba/smb.conf
@@ -199,6 +204,7 @@ case "$GPO_PKG_MGR" in
     dnf)
         command -v authselect >/dev/null 2>&1 && authselect select sssd with-mkhomedir --force >/dev/null 2>&1 || true
         systemctl enable --now oddjobd.service 2>/dev/null || true
+        systemctl enable --now sssd-kcm.socket 2>/dev/null || true
         ;;
     apt)
         command -v pam-auth-update >/dev/null 2>&1 && DEBIAN_FRONTEND=noninteractive pam-auth-update --enable sss mkhomedir >/dev/null 2>&1 || true
