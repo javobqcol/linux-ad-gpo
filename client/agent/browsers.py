@@ -84,6 +84,9 @@ def build_browser_policies(rules: dict[str, Any]) -> tuple[dict[str, Any], dict[
         ff["DisableDeveloperTools"] = True
     if rules.get("block_add_person"):
         chrome["BrowserAddPersonEnabled"] = False
+        chrome["BrowserGuestModeEnabled"] = False
+        ff["BlockAboutProfiles"] = True
+        ff["DisableProfileRefresh"] = True
         ff["DisableProfileImport"] = True
     if rules.get("safe_search"):
         chrome["ForceGoogleSafeSearch"] = True
