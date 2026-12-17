@@ -16,14 +16,57 @@ run_mod_01_samba_ad() {
         } | debconf-set-selections 2>/dev/null || true
     fi
 
+    # Enable official Debian backports for actively supported Samba series (e.g. 4.25.x on Debian 13 Trixie)
+    local samba_bp_target=""
+    local os_id="" os_codename=""
+    if [ -r /etc/os-release ]; then
+        os_id=$(awk -F= '/^ID=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release)
+        os_codename=$(awk -F= '/^VERSION_CODENAME=/{gsub(/"/,"",$2); print $2; exit}' /etc/os-release)
+    fi
+    if [ "${USE_SAMBA_BACKPORTS:-1}" = "1" ] && [ "$os_id" = "debian" ] && [ -n "$os_codename" ]; then
+        local bp_suite="${os_codename}-backports"
+        local bp_file="/etc/apt/sources.list.d/${bp_suite}.sources"
+        local created_bp=0
+        if ! grep -rqE "(^|[[:space:]])${bp_suite}([[:space:]]|$)" /etc/apt/sources.list /etc/apt/sources.list.d/ 2>/dev/null; then
+            cat << EOF_BP > "$bp_file"
+Types: deb
+URIs: https://deb.debian.org/debian
+Suites: ${bp_suite}
+Components: main
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+EOF_BP
+            chmod 0644 "$bp_file"
+            created_bp=1
+        fi
+        if apt-get update >> "$INSTALL_LOG" 2>&1 && apt-cache policy -t "$bp_suite" samba 2>/dev/null | grep -q "$bp_suite"; then
+            samba_bp_target="$bp_suite"
+            ui_ok "Official Debian '${bp_suite}' enabled for actively supported Samba packages"
+        else
+            [ "$created_bp" = "1" ] && rm -f "$bp_file"
+            ui_warn "Could not reach '${bp_suite}'; falling back to standard Debian '${os_codename}' Samba packages"
+        fi
+    fi
+
     ui_run "Updating APT package lists" apt-get update
-    ui_run "Installing Samba AD DC, Winbind, Kerberos, Chrony, Avahi, ZRAM, and SMART tools" \
-        apt-get install -y \
-        samba samba-dsdb-modules samba-vfs-modules winbind \
-        libpam-winbind libnss-winbind krb5-user krb5-config \
-        ldb-tools smbclient dnsutils acl attr openssl \
-        chrony avahi-daemon libnss-mdns avahi-utils \
-        zram-tools smartmontools
+    if [ -n "$samba_bp_target" ]; then
+        ui_run "Installing Samba AD DC & Winbind from official ${samba_bp_target}" \
+            apt-get install -y -t "$samba_bp_target" \
+            samba samba-dsdb-modules samba-vfs-modules winbind \
+            libpam-winbind libnss-winbind ldb-tools smbclient
+        ui_run "Installing Kerberos, Chrony, Avahi, ZRAM, and SMART tools" \
+            apt-get install -y \
+            krb5-user krb5-config dnsutils acl attr openssl \
+            chrony avahi-daemon libnss-mdns avahi-utils \
+            zram-tools smartmontools
+    else
+        ui_run "Installing Samba AD DC, Winbind, Kerberos, Chrony, Avahi, ZRAM, and SMART tools" \
+            apt-get install -y \
+            samba samba-dsdb-modules samba-vfs-modules winbind \
+            libpam-winbind libnss-winbind krb5-user krb5-config \
+            ldb-tools smbclient dnsutils acl attr openssl \
+            chrony avahi-daemon libnss-mdns avahi-utils \
+            zram-tools smartmontools
+    fi
 
     # Ensure mDNS (*.local) resolution in /etc/nsswitch.conf for LAN printers and non-domain devices
     if [ -f /etc/nsswitch.conf ] && ! grep -qE '^hosts:.*mdns4?_minimal' /etc/nsswitch.conf; then
