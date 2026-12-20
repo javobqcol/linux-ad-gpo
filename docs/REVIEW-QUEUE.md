@@ -8,13 +8,14 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
-- **R-30 · `ad-directory` Groups tab member picker:** Add typeahead + removable chips member selector when editing group members (matching the existing group picker in user create/edit) so admins don't have to memorize usernames.
-- **R-31 · `ad-directory` pagination, column sorting & search:** Paginate large tables (100+ users/groups/computers) with page-size selector + Prev/1/2/3/Next controls, clickable column-header sorting, and fast search/filter across tabs.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-30 · `ad-directory` Groups tab member picker (2026-12-20):** Added `createMemberPicker()` (typeahead searching display name + username, removable chips, dynamic Add/Remove pool switching) inside `openGroupMembersModal()` in `server/cockpit/ad-directory/app.js` with EN/ES i18n keys.
+- **R-31 · `ad-directory` pagination, column sorting & search (2026-12-20):** Added shared `sortAndPaginate()` (default 25 rows/page with 25/50/100/All selector and Prev/windowed-pages/Next buttons), clickable `th.sortable` headers across Users/Groups/Computers tabs, and search inputs for Groups (`#g_search`) and Computers (`#c_search`).
 
 - **R-28 · `ad-directory` persistent error/password toasts & double-submit guard (2026-12-20):** Updated `showToast()` + `.toast.show` in `server/cockpit/ad-directory/{app.js,style.css}` so errors and auto-generated passwords stay visible until dismissed (`×`) with a one-click **Copy** button; added a global async busy guard in `openModal()` disabling footer buttons while a backend action is in flight (fixes duplicate `create-user` → `already exists` race).
 

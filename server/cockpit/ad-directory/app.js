@@ -255,6 +255,83 @@
     });
   }
 
+  const TABLE_VIEW = {
+    users: { sort: "username", dir: 1, page: 1, pageSize: 25 },
+    groups: { sort: "name", dir: 1, page: 1, pageSize: 25 },
+    computers: { sort: "name", dir: 1, page: 1, pageSize: 25 },
+  };
+
+  function updateSortHeaders(tableKey) {
+    const view = TABLE_VIEW[tableKey];
+    document.querySelectorAll(`th.sortable[data-table="${tableKey}"]`).forEach((th) => {
+      th.classList.remove("sort-asc", "sort-desc");
+      if (th.dataset.sort === view.sort) {
+        th.classList.add(view.dir === 1 ? "sort-asc" : "sort-desc");
+      }
+    });
+  }
+
+  function sortAndPaginate(tableKey, items, getVal, pagerId, onRender) {
+    const view = TABLE_VIEW[tableKey];
+    const sorted = items.slice().sort((a, b) => {
+      const av = getVal(a, view.sort);
+      const bv = getVal(b, view.sort);
+      if (typeof av === "number" && typeof bv === "number") return (av - bv) * view.dir;
+      return String(av ?? "").localeCompare(String(bv ?? ""), undefined, { numeric: true, sensitivity: "base" }) * view.dir;
+    });
+    const total = sorted.length;
+    const ps = view.pageSize > 0 ? view.pageSize : (total || 1);
+    const totalPages = Math.max(1, Math.ceil(total / ps));
+    if (view.page > totalPages) view.page = totalPages;
+    if (view.page < 1) view.page = 1;
+    const start = (view.page - 1) * ps;
+    const pageItems = view.pageSize > 0 ? sorted.slice(start, start + ps) : sorted;
+
+    updateSortHeaders(tableKey);
+    const pager = $(pagerId);
+    if (pager) {
+      pager.innerHTML = "";
+      if (total > 0) {
+        const from = start + 1;
+        const to = Math.min(total, view.pageSize > 0 ? start + ps : total);
+        const info = el("span", { text: t("pager_range", { from, to, total }) });
+        const controls = el("div", { class: "pager-controls" });
+        const selSize = el("select", {});
+        [25, 50, 100, 0].forEach((n) => {
+          const opt = el("option", { value: String(n), text: n === 0 ? t("pager_all") : String(n) });
+          if (view.pageSize === n) opt.selected = true;
+          selSize.appendChild(opt);
+        });
+        selSize.addEventListener("change", () => {
+          view.pageSize = Number(selSize.value);
+          view.page = 1;
+          onRender();
+        });
+        controls.appendChild(selSize);
+
+        if (totalPages > 1) {
+          const mkBtn = (label, target, disabled, active) => {
+            const b = el("button", { class: `btn sm${active ? " active" : ""}`, type: "button", text: label });
+            b.disabled = Boolean(disabled);
+            if (!disabled && !active) {
+              b.addEventListener("click", () => { view.page = target; onRender(); });
+            }
+            return b;
+          };
+          controls.appendChild(mkBtn(t("pager_prev"), view.page - 1, view.page <= 1, false));
+          const winStart = Math.max(1, view.page - 2);
+          const winEnd = Math.min(totalPages, winStart + 4);
+          for (let p = Math.max(1, winEnd - 4); p <= winEnd; p++) {
+            controls.appendChild(mkBtn(String(p), p, false, p === view.page));
+          }
+          controls.appendChild(mkBtn(t("pager_next"), view.page + 1, view.page >= totalPages, false));
+        }
+        pager.append(info, controls);
+      }
+    }
+    return pageItems;
+  }
+
   function renderUsers() {
     const q = ($("u_search").value || "").trim().toLowerCase();
     const fOu = $("u_filter_ou").value;
@@ -282,7 +359,13 @@
       return;
     }
 
-    filtered.forEach((u) => {
+    const pageUsers = sortAndPaginate("users", filtered, (u, col) => {
+      if (col === "workstations") return (u.workstations || []).join(", ");
+      if (col === "enabled") return u.enabled ? 1 : 0;
+      return u[col] || "";
+    }, "users_pager", renderUsers);
+
+    pageUsers.forEach((u) => {
       const chk = el("input", { type: "checkbox" });
       chk.checked = SELECTED_USERS.has(u.username);
       chk.disabled = u.protected;
@@ -348,10 +431,26 @@
 
   function renderGroups() {
     const showSys = $("g_show_system").checked;
-    const list = (STATE.groups || []).filter((g) => showSys || !g.is_system);
+    const q = ($("g_search") ? $("g_search").value : "").trim().toLowerCase();
+    const list = (STATE.groups || []).filter((g) => {
+      if (!showSys && g.is_system) return false;
+      if (q) {
+        const hay = `${g.name} ${g.ou_rel} ${g.description || ""} ${(g.members || []).join(" ")}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
     const tbody = $("groups_tbody");
     tbody.innerHTML = "";
-    list.forEach((g) => {
+    const pageGroups = sortAndPaginate("groups", list, (g, col) => {
+      if (col === "member_count") return Number(g.member_count || 0);
+      return g[col] || "";
+    }, "groups_pager", renderGroups);
+    if (!pageGroups.length) {
+      tbody.appendChild(el("tr", {}, [el("td", { colspan: "5", class: "empty", text: "-" })]));
+      return;
+    }
+    pageGroups.forEach((g) => {
       const actions = el("div", { class: "row-actions" }, [
         el("button", { class: "btn sm", type: "button", text: t("btn_members"), onclick: () => openGroupMembersModal(g) }),
       ]);
@@ -411,9 +510,23 @@
   }
 
   function renderComputers() {
+    const q = ($("c_search") ? $("c_search").value : "").trim().toLowerCase();
+    const list = (STATE.computers || []).filter((c) => {
+      if (!q) return true;
+      const hay = `${c.name} ${c.dns_host || ""} ${c.ou_rel || ""} ${c.os || ""}`.toLowerCase();
+      return hay.includes(q);
+    });
     const tbody = $("computers_tbody");
     tbody.innerHTML = "";
-    (STATE.computers || []).forEach((c) => {
+    const pageComputers = sortAndPaginate("computers", list, (c, col) => {
+      if (col === "enabled") return c.enabled ? 1 : 0;
+      return c[col] || "";
+    }, "computers_pager", renderComputers);
+    if (!pageComputers.length) {
+      tbody.appendChild(el("tr", {}, [el("td", { colspan: "6", class: "empty", text: "-" })]));
+      return;
+    }
+    pageComputers.forEach((c) => {
       const actions = el("div", { class: "row-actions" });
       if (!c.is_dc) {
         actions.appendChild(el("button", { class: "btn sm", type: "button", text: t("btn_move"), onclick: () => openMoveComputerModal(c) }));
@@ -989,24 +1102,131 @@
     ]);
   }
 
+  function createMemberPicker(getCandidates) {
+    const selected = [];
+    const seen = new Set();
+
+    const wrap = el("div", { class: "group-picker member-picker" });
+    const chipBox = el("div", { class: "chip-list" });
+    const inp = el("input", { type: "text", placeholder: t("ph_search_members"), autocomplete: "off" });
+    const drop = el("div", { class: "picker-dropdown is-hidden" });
+
+    const userMap = new Map();
+    (STATE.users || []).forEach((u) => userMap.set(u.username.toLowerCase(), u.display_name || u.username));
+
+    const renderChips = () => {
+      chipBox.innerHTML = "";
+      if (!selected.length) {
+        chipBox.appendChild(el("span", { class: "hint", text: t("members_none_selected") }));
+        return;
+      }
+      selected.forEach((uname, idx) => {
+        const rm = el("button", { type: "button", class: "chip-x", text: "×" });
+        rm.addEventListener("click", () => {
+          selected.splice(idx, 1);
+          seen.delete(uname.toLowerCase());
+          renderChips();
+          renderDrop();
+        });
+        const disp = userMap.get(uname.toLowerCase());
+        const lbl = disp && disp !== uname ? `${disp} (${uname})` : uname;
+        chipBox.appendChild(el("span", { class: "chip" }, [el("span", { text: lbl }), rm]));
+      });
+    };
+
+    const addVal = (raw) => {
+      const uname = String(raw || "").trim();
+      if (!uname || seen.has(uname.toLowerCase())) return;
+      seen.add(uname.toLowerCase());
+      selected.push(uname);
+      inp.value = "";
+      renderChips();
+      renderDrop();
+    };
+
+    const renderDrop = () => {
+      const q = inp.value.trim().toLowerCase();
+      const pool = getCandidates().filter((u) => !seen.has(u.username.toLowerCase()));
+      const matches = q
+        ? pool.filter((u) => `${u.username} ${u.display_name || ""}`.toLowerCase().includes(q))
+        : pool;
+      drop.innerHTML = "";
+      matches.slice(0, 12).forEach((u) => {
+        const lbl = u.display_name && u.display_name !== u.username ? `${u.display_name} (${u.username})` : u.username;
+        const item = el("div", { class: "picker-item", text: lbl });
+        item.addEventListener("mousedown", (ev) => {
+          ev.preventDefault();
+          addVal(u.username);
+        });
+        drop.appendChild(item);
+      });
+      if (!matches.length) drop.classList.add("is-hidden");
+      else drop.classList.remove("is-hidden");
+    };
+
+    inp.addEventListener("focus", renderDrop);
+    inp.addEventListener("input", renderDrop);
+    inp.addEventListener("blur", () => setTimeout(() => drop.classList.add("is-hidden"), 150));
+    inp.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter") {
+        ev.preventDefault();
+        const first = drop.querySelector(".picker-item");
+        if (first) first.dispatchEvent(new Event("mousedown"));
+        else if (inp.value.trim()) addVal(inp.value.trim());
+      } else if (ev.key === "Backspace" && !inp.value && selected.length) {
+        const removed = selected.pop();
+        seen.delete(removed.toLowerCase());
+        renderChips();
+        renderDrop();
+      }
+    });
+
+    renderChips();
+    wrap.append(chipBox, inp, drop);
+    return {
+      element: wrap,
+      getValues: () => selected.slice(),
+      reset: () => {
+        selected.length = 0;
+        seen.clear();
+        inp.value = "";
+        renderChips();
+      },
+    };
+  }
+
   function openGroupMembersModal(group) {
     const wrap = el("div", { class: "modal-body" });
-    const inMembers = el("input", { type: "text", placeholder: "user1, user2" });
     const selOp = el("select", {}, [
       el("option", { value: "add", text: t("op_add_members") }),
       el("option", { value: "remove", text: t("op_remove_members") }),
     ]);
+    const currentSet = new Set((group.members || []).map((m) => m.toLowerCase()));
+    const userMap = new Map();
+    (STATE.users || []).forEach((u) => userMap.set(u.username.toLowerCase(), u.display_name || u.username));
+
+    const picker = createMemberPicker(() => {
+      if (selOp.value === "remove") {
+        return (group.members || []).map((m) => ({
+          username: m,
+          display_name: userMap.get(m.toLowerCase()) || m,
+        }));
+      }
+      return (STATE.users || []).filter((u) => !currentSet.has(u.username.toLowerCase()));
+    });
+    selOp.addEventListener("change", () => picker.reset());
+
     wrap.append(
       el("p", { class: "hint", text: t("lbl_current_members", { list: (group.members || []).join(", ") || "-" }) }),
       el("label", {}, [t("fld_operation"), selOp]),
-      el("label", {}, [t("fld_usernames_csv"), inMembers]),
+      el("label", {}, [t("fld_members_picker"), picker.element]),
     );
     openModal(`${t("btn_members")}: ${group.name}`, wrap, [
       { label: t("btn_cancel"), onClick: closeModal },
       {
         label: t("btn_save"), cls: "primary",
         onClick: async () => {
-          const members = inMembers.value.split(",").map((s) => s.trim()).filter(Boolean);
+          const members = picker.getValues();
           try {
             const res = await callBackend("group-members", { name: group.name, op: selOp.value, members });
             closeModal();
@@ -1236,10 +1456,27 @@
     });
 
     ["u_search", "u_filter_ou", "u_filter_group", "u_filter_status"].forEach((id) => {
-      $(id).addEventListener("input", renderUsers);
-      $(id).addEventListener("change", renderUsers);
+      $(id).addEventListener("input", () => { TABLE_VIEW.users.page = 1; renderUsers(); });
+      $(id).addEventListener("change", () => { TABLE_VIEW.users.page = 1; renderUsers(); });
     });
-    $("g_show_system").addEventListener("change", renderGroups);
+    $("g_show_system").addEventListener("change", () => { TABLE_VIEW.groups.page = 1; renderGroups(); });
+    if ($("g_search")) $("g_search").addEventListener("input", () => { TABLE_VIEW.groups.page = 1; renderGroups(); });
+    if ($("c_search")) $("c_search").addEventListener("input", () => { TABLE_VIEW.computers.page = 1; renderComputers(); });
+
+    document.querySelectorAll("th.sortable[data-table][data-sort]").forEach((th) => {
+      th.addEventListener("click", () => {
+        const tbl = th.dataset.table;
+        const col = th.dataset.sort;
+        const view = TABLE_VIEW[tbl];
+        if (!view) return;
+        if (view.sort === col) view.dir *= -1;
+        else { view.sort = col; view.dir = 1; }
+        view.page = 1;
+        if (tbl === "users") renderUsers();
+        else if (tbl === "groups") renderGroups();
+        else if (tbl === "computers") renderComputers();
+      });
+    });
 
     $("u_check_all").addEventListener("change", (ev) => {
       const on = ev.target.checked;

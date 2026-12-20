@@ -274,3 +274,17 @@ tbody tr:hover { background: var(--row-hover); }
   font-weight: 600; cursor: pointer; flex: 0 0 auto;
 }
 .toast-btn:hover { background: rgba(255,255,255,.28); }
+th.sortable { cursor: pointer; user-select: none; white-space: nowrap; }
+th.sortable:hover { color: var(--primary); }
+th.sortable::after { content: " ⇅"; font-size: 11px; opacity: .45; }
+th.sortable.sort-asc::after { content: " ▲"; opacity: 1; color: var(--primary); }
+th.sortable.sort-desc::after { content: " ▼"; opacity: 1; color: var(--primary); }
+.pager-bar {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+  gap: 8px; padding-top: 10px; font-size: 13px; color: var(--muted);
+}
+.pager-bar .pager-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.pager-bar .btn.sm.active {
+  background: var(--primary); color: #ffffff; border-color: var(--primary);
+}
+.pager-bar select { width: auto; padding: 3px 8px; font-size: 12px; }

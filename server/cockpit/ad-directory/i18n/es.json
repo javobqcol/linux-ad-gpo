@@ -153,5 +153,14 @@
   "has_photo_tip": "Foto de perfil AD (thumbnailPhoto) configurada",
   "err_photo_invalid": "Selecciona una imagen válida en formato JPEG, PNG o WebP.",
   "err_photo_read": "No se pudo leer ni procesar la imagen seleccionada.",
-  "err_photo_too_large": "No se pudo comprimir la imagen por debajo del límite de 100 KB de Active Directory."
+  "err_photo_too_large": "No se pudo comprimir la imagen por debajo del límite de 100 KB de Active Directory.",
+  "search_groups_ph": "Buscar grupo o miembro...",
+  "search_computers_ph": "Buscar equipo, DNS, OU, SO...",
+  "ph_search_members": "Buscar usuario por nombre o cuenta...",
+  "members_none_selected": "Ningún usuario seleccionado",
+  "fld_members_picker": "Miembros",
+  "pager_range": "{from}–{to} de {total}",
+  "pager_all": "Todos",
+  "pager_prev": "Anterior",
+  "pager_next": "Siguiente"
 }

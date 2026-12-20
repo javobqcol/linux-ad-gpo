@@ -78,17 +78,18 @@
             <thead>
               <tr>
                 <th class="col-chk"><input id="u_check_all" type="checkbox"></th>
-                <th data-i18n="col_user_name">User / Display Name</th>
-                <th data-i18n="col_ou">OU</th>
+                <th class="sortable" data-table="users" data-sort="username" data-i18n="col_user_name">User / Display Name</th>
+                <th class="sortable" data-table="users" data-sort="ou_rel" data-i18n="col_ou">OU</th>
                 <th data-i18n="col_groups">Groups</th>
-                <th data-i18n="col_workstations">Allowed Workstations</th>
-                <th data-i18n="col_status">Status</th>
+                <th class="sortable" data-table="users" data-sort="workstations" data-i18n="col_workstations">Allowed Workstations</th>
+                <th class="sortable" data-table="users" data-sort="enabled" data-i18n="col_status">Status</th>
                 <th data-i18n="col_actions">Actions</th>
               </tr>
             </thead>
             <tbody id="users_tbody"></tbody>
           </table>
         </div>
+        <div id="users_pager" class="pager-bar"></div>
       </div>
     </section>
 
@@ -170,7 +171,10 @@ m.smith;Mark;Smith;;OU=Users;Engineering;WKST-02"></textarea>
       <div class="card">
         <div class="card-head-row">
           <h2 data-i18n="groups_title">Active Directory Groups</h2>
-          <label class="chk-inline"><input id="g_show_system" type="checkbox"> <span data-i18n="show_system_groups">Show built-in system groups</span></label>
+          <div class="row-actions">
+            <input id="g_search" type="search" data-i18n-ph="search_groups_ph" placeholder="Search group or member...">
+            <label class="chk-inline"><input id="g_show_system" type="checkbox"> <span data-i18n="show_system_groups">Show built-in system groups</span></label>
+          </div>
         </div>
         <div class="form-row">
           <label><span data-i18n="new_group_name">New group name</span>
@@ -193,16 +197,17 @@ m.smith;Mark;Smith;;OU=Users;Engineering;WKST-02"></textarea>
           <table>
             <thead>
               <tr>
-                <th data-i18n="col_group">Group</th>
-                <th data-i18n="col_ou">OU</th>
-                <th data-i18n="col_desc">Description</th>
-                <th data-i18n="col_members">Members</th>
+                <th class="sortable" data-table="groups" data-sort="name" data-i18n="col_group">Group</th>
+                <th class="sortable" data-table="groups" data-sort="ou_rel" data-i18n="col_ou">OU</th>
+                <th class="sortable" data-table="groups" data-sort="description" data-i18n="col_desc">Description</th>
+                <th class="sortable" data-table="groups" data-sort="member_count" data-i18n="col_members">Members</th>
                 <th data-i18n="col_actions">Actions</th>
               </tr>
             </thead>
             <tbody id="groups_tbody"></tbody>
           </table>
         </div>
+        <div id="groups_pager" class="pager-bar"></div>
       </div>
     </section>
 
@@ -249,22 +254,24 @@ m.smith;Mark;Smith;;OU=Users;Engineering;WKST-02"></textarea>
             <h2 data-i18n="computers_title">Domain-Joined Computers</h2>
             <p class="hint" data-i18n="computers_hint">Move computers into OUs to apply Linux GPOs.</p>
           </div>
+          <input id="c_search" type="search" data-i18n-ph="search_computers_ph" placeholder="Search computer, DNS, OU, OS...">
         </div>
         <div class="table-wrap">
           <table>
             <thead>
               <tr>
-                <th data-i18n="col_computer">Computer</th>
-                <th data-i18n="col_dns">DNS Name</th>
-                <th data-i18n="col_ou">OU</th>
-                <th data-i18n="col_os">OS</th>
-                <th data-i18n="col_status">Status</th>
+                <th class="sortable" data-table="computers" data-sort="name" data-i18n="col_computer">Computer</th>
+                <th class="sortable" data-table="computers" data-sort="dns_host" data-i18n="col_dns">DNS Name</th>
+                <th class="sortable" data-table="computers" data-sort="ou_rel" data-i18n="col_ou">OU</th>
+                <th class="sortable" data-table="computers" data-sort="os" data-i18n="col_os">OS</th>
+                <th class="sortable" data-table="computers" data-sort="enabled" data-i18n="col_status">Status</th>
                 <th data-i18n="col_actions">Actions</th>
               </tr>
             </thead>
             <tbody id="computers_tbody"></tbody>
           </table>
         </div>
+        <div id="computers_pager" class="pager-bar"></div>
       </div>
     </section>
   </main>
