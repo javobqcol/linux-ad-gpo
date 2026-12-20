@@ -8,6 +8,8 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
+- **R-33 · Agent rollback (`.bak`) + `agent_sha256` build detection:** In `client/lib/02-gpo-agent.sh`, keep `agent.bak` and restore automatically if importing/starting the new agent fails. Report a short `agent_sha256` of `client/agent/*.py` in inventory so `client-deploy` flags `Update available` when code changed even if `AGENT_VERSION` stayed identical.
+- **R-34 · `client-deploy` Wi-Fi throttle & `reboot_required`:** Lower `ThreadPoolExecutor` concurrency in `server/cockpit/client-deploy/backend.py` (`max_workers=32`/`64` → gentler defaults for weak school Wi-Fi), report `reboot_required` in inventory after kernel upgrades, and add `clean_downloads_on_login` to the `Shared Computer` wizard preset.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
