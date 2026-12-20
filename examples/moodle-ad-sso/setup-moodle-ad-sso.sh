@@ -199,6 +199,45 @@ install -m 0640 -o root -g www-data "$KEYTAB_SRC" /etc/apache2/http.keytab
 a2enmod rewrite auth_gssapi >/dev/null
 a2dissite 000-default >/dev/null 2>&1 || true
 
+TLS_CERT="${TLS_CERT:-/etc/ssl/certs/moodle.crt}"
+TLS_KEY="${TLS_KEY:-/etc/ssl/private/moodle.key}"
+USE_HTTPS=0
+if [ -f "$TLS_CERT" ] && [ -f "$TLS_KEY" ]; then
+    USE_HTTPS=1
+    a2enmod ssl >/dev/null
+fi
+
+if [ "$USE_HTTPS" = "1" ]; then
+cat > /etc/apache2/sites-available/moodle.conf <<EOF
+<VirtualHost *:80>
+    ServerName ${MOODLE_FQDN}
+    Redirect permanent / https://${MOODLE_FQDN}/
+</VirtualHost>
+
+<VirtualHost *:443>
+    ServerName ${MOODLE_FQDN}
+    DocumentRoot /var/www/moodle/public
+    SSLEngine on
+    SSLCertificateFile ${TLS_CERT}
+    SSLCertificateKeyFile ${TLS_KEY}
+    <Directory /var/www/moodle/public>
+        Options FollowSymLinks
+        AllowOverride All
+        Require all granted
+    </Directory>
+    <Location /auth/ldap/ntlmsso_magic.php>
+        AuthType GSSAPI
+        AuthName "AD Kerberos SSO"
+        GssapiCredStore keytab:/etc/apache2/http.keytab
+        GssapiLocalName On
+        GssapiBasicAuth Off
+        Require valid-user
+    </Location>
+    ErrorLog \${APACHE_LOG_DIR}/moodle-error.log
+    CustomLog \${APACHE_LOG_DIR}/moodle-access.log combined
+</VirtualHost>
+EOF
+else
 cat > /etc/apache2/sites-available/moodle.conf <<EOF
 <VirtualHost *:80>
     ServerName ${MOODLE_FQDN}
@@ -220,15 +259,18 @@ cat > /etc/apache2/sites-available/moodle.conf <<EOF
     CustomLog \${APACHE_LOG_DIR}/moodle-access.log combined
 </VirtualHost>
 EOF
+fi
 a2ensite moodle >/dev/null
 apache2ctl configtest
 systemctl restart apache2
 
 echo "[6/7] Installing/updating Moodle config, AD LDAPS, SSO, and Moove..."
+MOODLE_SCHEME="http"
+[ "$USE_HTTPS" = "1" ] && MOODLE_SCHEME="https"
 if [ ! -f /var/www/moodle/config.php ]; then
     sudo -u www-data php /var/www/moodle/admin/cli/install.php \
         --non-interactive --agree-license --lang="$LANG_CODE" \
-        --wwwroot="http://${MOODLE_FQDN}" \
+        --wwwroot="${MOODLE_SCHEME}://${MOODLE_FQDN}" \
         --dataroot="/var/moodledata" \
         --dbtype=pgsql --dbhost=localhost --dbname=moodle \
         --dbuser=moodleuser --dbpass="$DB_PASS" \

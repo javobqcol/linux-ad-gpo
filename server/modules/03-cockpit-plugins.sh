@@ -54,6 +54,14 @@ run_mod_03_cockpit_plugins() {
         ui_ok "Optional addon enabled: client-deploy"
     fi
 
+    # 3. Reuse domain CA-signed TLS certificate for Cockpit (:9090) when available
+    if [ -f /etc/linux-ad-gpo/pki/server.crt ] && [ -f /etc/linux-ad-gpo/pki/server.key ]; then
+        mkdir -p /etc/cockpit/ws-certs.d
+        install -m 0644 -o root -g root /etc/linux-ad-gpo/pki/server.crt /etc/cockpit/ws-certs.d/50-linux-ad-gpo.cert
+        install -m 0600 -o root -g root /etc/linux-ad-gpo/pki/server.key /etc/cockpit/ws-certs.d/50-linux-ad-gpo.key
+        ui_ok "Cockpit TLS configured with domain CA certificate"
+    fi
+
     ui_run "Enabling and starting cockpit.socket" systemctl enable --now cockpit.socket
     systemctl try-restart cockpit.service >> "$INSTALL_LOG" 2>&1 || true
 
