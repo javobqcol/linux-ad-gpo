@@ -93,12 +93,41 @@
     if (STATE) renderAll();
   }
 
-  function showToast(msg, isErr = false) {
-    const el = $("toast");
-    el.textContent = msg;
-    el.className = `toast show${isErr ? " err" : ""}`;
+  function showToast(msg, isErr = false, opts = {}) {
+    const elToast = $("toast");
+    const sticky = Boolean(isErr || opts.sticky);
+    elToast.innerHTML = "";
+    const span = document.createElement("span");
+    span.className = "toast-msg";
+    span.textContent = msg;
+    elToast.appendChild(span);
+    if (opts.copyValue) {
+      const btnCopy = document.createElement("button");
+      btnCopy.type = "button";
+      btnCopy.className = "toast-btn";
+      btnCopy.textContent = LANG === "es" ? "Copiar" : "Copy";
+      btnCopy.addEventListener("click", () => {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(String(opts.copyValue)).catch(() => {});
+        }
+        btnCopy.textContent = LANG === "es" ? "Copiado" : "Copied";
+      });
+      elToast.appendChild(btnCopy);
+    }
+    if (sticky) {
+      const btnClose = document.createElement("button");
+      btnClose.type = "button";
+      btnClose.className = "toast-btn";
+      btnClose.setAttribute("aria-label", LANG === "es" ? "Cerrar" : "Close");
+      btnClose.textContent = "×";
+      btnClose.addEventListener("click", () => { elToast.className = "toast"; });
+      elToast.appendChild(btnClose);
+    }
+    elToast.className = `toast show${isErr ? " err" : ""}`;
     clearTimeout(showToast._tmr);
-    showToast._tmr = setTimeout(() => { el.className = "toast"; }, 3600);
+    if (!sticky) {
+      showToast._tmr = setTimeout(() => { elToast.className = "toast"; }, 3600);
+    }
   }
 
   function callBackend(action, payload = null) {
@@ -137,12 +166,28 @@
     body.innerHTML = "";
     foot.innerHTML = "";
     body.appendChild(bodyEl);
+    let busy = false;
+    const footerBtns = [];
     buttons.forEach((b) => {
       const btn = document.createElement("button");
       btn.type = "button";
       btn.className = `btn ${b.cls || ""}`.trim();
       btn.textContent = b.label;
-      btn.addEventListener("click", b.onClick);
+      btn.addEventListener("click", async () => {
+        if (busy) return;
+        const ret = b.onClick && b.onClick();
+        if (ret && typeof ret.then === "function") {
+          busy = true;
+          footerBtns.forEach((x) => { x.disabled = true; });
+          try {
+            await ret;
+          } finally {
+            busy = false;
+            footerBtns.forEach((x) => { x.disabled = false; });
+          }
+        }
+      });
+      footerBtns.push(btn);
       foot.appendChild(btn);
     });
     $("modal_backdrop").classList.remove("is-hidden");
@@ -904,7 +949,11 @@
           try {
             const res = await callBackend(isEdit ? "update-user" : "create-user", payload);
             closeModal();
-            showToast(res.user?.password ? `${res.message} (Password: ${res.user.password})` : res.message);
+            showToast(
+              res.user?.password ? `${res.message} (Password: ${res.user.password})` : res.message,
+              false,
+              res.user?.password ? { sticky: true, copyValue: res.user.password } : {},
+            );
             await refreshState();
           } catch (err) { showToast(err.message, true); }
         },
@@ -932,7 +981,7 @@
               username, password: inPw.value, auto_password: !inPw.value, must_change: chkMust.checked, no_expiry: !chkMust.checked,
             });
             closeModal();
-            showToast(`${res.message} (${res.password})`);
+            showToast(`${res.message} (${res.password})`, false, { sticky: true, copyValue: res.password });
             await refreshState();
           } catch (err) { showToast(err.message, true); }
         },

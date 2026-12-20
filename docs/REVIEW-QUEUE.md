@@ -7,7 +7,6 @@ _Last updated: 2026-12-19_
 
 ## Open
 
-- **R-28 · `ad-directory` persistent error/password toasts & double-submit guard:** `showToast()` in `server/cockpit/ad-directory/app.js` auto-closes after 3.6 s (hiding auto-generated passwords and error messages); also investigate `ad.create-user` `already exists` followed 2 s later by `ad.create_user` `ok: true` in `audit.jsonl`.
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
 - **R-30 · `ad-directory` Groups tab member picker:** Add typeahead + removable chips member selector when editing group members (matching the existing group picker in user create/edit) so admins don't have to memorize usernames.
 - **R-31 · `ad-directory` pagination, column sorting & search:** Paginate large tables (100+ users/groups/computers) with page-size selector + Prev/1/2/3/Next controls, clickable column-header sorting, and fast search/filter across tabs.
@@ -16,6 +15,8 @@ _Last updated: 2026-12-19_
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-28 · `ad-directory` persistent error/password toasts & double-submit guard (2026-12-20):** Updated `showToast()` + `.toast.show` in `server/cockpit/ad-directory/{app.js,style.css}` so errors and auto-generated passwords stay visible until dismissed (`×`) with a one-click **Copy** button; added a global async busy guard in `openModal()` disabling footer buttons while a backend action is in flight (fixes duplicate `create-user` → `already exists` race).
 
 - **R-27 · Browser CA trust on workstations (2026-12-20):** Added `Certificates: {"ImportEnterpriseRoots": True, "Install": [ca_cert]}` to Firefox policies in `client/agent/browsers.py`, added `nss_tools` package group in `client/lib/pkg-compat.sh`, registered `/etc/linux-ad-gpo/ca.pem` in `/etc/pki/nssdb` + `update-ca-trust` in `client/lib/02-gpo-agent.sh`, and added stamp-cached `sync_user_nss_ca()` for `~/.pki/nssdb` in `client/agent/sync.py` (79/79 tests OK).
 
