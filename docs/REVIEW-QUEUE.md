@@ -8,6 +8,7 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
+- **R-32 · `ad-directory` cascade cleanup on `delete-computer`:** Because AD/LDAP has no `ON DELETE CASCADE`, deleting a computer leaves orphan entries in users' `userWorkstations` attribute. On `delete-computer`, find users referencing that hostname in `userWorkstations`, warn in the confirmation dialog (or return removed count), and strip the deleted hostname cleanly.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
