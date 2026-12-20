@@ -7,7 +7,6 @@ _Last updated: 2026-12-19_
 
 ## Open
 
-- **R-27 · Browser CA trust on workstations (Firefox + Chromium):** `client/agent/browsers.py` needs `"Certificates": {"ImportEnterpriseRoots": true}` in Firefox `policies.json`, and `client/lib/02-gpo-agent.sh` needs NSS trust (`certutil` / `p11-kit-trust`) so Chromium/Chrome on Debian/Arch/Fedora trusts `/etc/linux-ad-gpo/ca.pem` without certificate warnings.
 - **R-28 · `ad-directory` persistent error/password toasts & double-submit guard:** `showToast()` in `server/cockpit/ad-directory/app.js` auto-closes after 3.6 s (hiding auto-generated passwords and error messages); also investigate `ad.create-user` `already exists` followed 2 s later by `ad.create_user` `ok: true` in `audit.jsonl`.
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
 - **R-30 · `ad-directory` Groups tab member picker:** Add typeahead + removable chips member selector when editing group members (matching the existing group picker in user create/edit) so admins don't have to memorize usernames.
@@ -17,6 +16,8 @@ _Last updated: 2026-12-19_
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-27 · Browser CA trust on workstations (2026-12-20):** Added `Certificates: {"ImportEnterpriseRoots": True, "Install": [ca_cert]}` to Firefox policies in `client/agent/browsers.py`, added `nss_tools` package group in `client/lib/pkg-compat.sh`, registered `/etc/linux-ad-gpo/ca.pem` in `/etc/pki/nssdb` + `update-ca-trust` in `client/lib/02-gpo-agent.sh`, and added stamp-cached `sync_user_nss_ca()` for `~/.pki/nssdb` in `client/agent/sync.py` (79/79 tests OK).
 
 - **R-26 · Cockpit PatternFly 6 Light/Dark alignment (`2b703cf`, 2026-12-15):** Replaced legacy GitHub-dark styles across all 4 Cockpit modules (`ad-directory`, `plasma-gpo`, `gpo-wizard`, `client-deploy`) with PatternFly 6 visual tokens (`#f2f2f2`/`#ffffff` Light default + `#151515`/`#1f1f1f` `:root.pf-v6-theme-dark`, `RedHatText`/`RedHatDisplay` typography, PF6 brand blue `#0066cc`/`#2b9af3`, semantic badges/cards/tabs/focus rings) and added CSP-safe `initCockpitThemeSync()` in external `app.js` synced live via `localStorage["shell:style"]`, `storage` events, `prefers-color-scheme`, and a `MutationObserver` on parent Cockpit `<html>`.
 - **R-25 · `client-deploy` *Probe* (`Sondear`) SSH stdin refactor (`177e7c5`, 2026-12-15):** Replaced single-quoted `python3 -c '...'` remote command in `server/cockpit/client-deploy/backend.py` with `PROBE_REMOTE_PY` piped over stdin to `ssh -T ... "python3 -"` (zero shell quoting/escaping, clean timeout handling, `shutil.which("systemctl")` guard). Covered by unit test executing `PROBE_REMOTE_PY` directly via `python3 -` stdin.

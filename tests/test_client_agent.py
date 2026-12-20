@@ -1240,6 +1240,18 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIs(f_on["DisableProfileRefresh"], True)
         self.assertIs(f_on["DisableProfileImport"], True)
 
+    def test_firefox_certificates_import_enterprise_roots(self) -> None:
+        from agent.browsers import build_browser_policies
+
+        _, f_none = build_browser_policies({})
+        self.assertNotIn("Certificates", f_none)
+
+        _, f_ca = build_browser_policies({}, ca_cert="/etc/linux-ad-gpo/ca.pem")
+        self.assertEqual(
+            f_ca["Certificates"],
+            {"ImportEnterpriseRoots": True, "Install": ["/etc/linux-ad-gpo/ca.pem"]},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

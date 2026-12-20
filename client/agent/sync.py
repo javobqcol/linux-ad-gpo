@@ -22,7 +22,7 @@ from pathlib import Path
 
 from .api_client import CoreApiClient
 from .avatar import sync_user_avatar
-from .browsers import apply_browser_policies, merge_firefox_dropins
+from .browsers import apply_browser_policies, merge_firefox_dropins, sync_user_nss_ca
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
 from .folder_redirection import sync_folder_redirection
@@ -313,6 +313,7 @@ def run_full_sync(config: AgentConfig) -> int:
                 )
 
                 if os.path.isdir(uhome):
+                    sync_user_nss_ca(config.ca_cert, uhome, cur_uid, ugid)
                     clear_legacy_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", cur_uid, ugid)
 
                     apply_user_system_rules_live(

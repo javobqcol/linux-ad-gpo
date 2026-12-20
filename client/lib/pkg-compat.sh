@@ -85,9 +85,10 @@ gpo_pkg_install() {
                     earlyoom) pkgs+=(earlyoom) ;;
                     ethtool)  pkgs+=(ethtool) ;;
                     curl)     pkgs+=(curl) ;;
-                    flatpak)  pkgs+=(flatpak) ;;
-                    shares)   pkgs+=(cifs-utils nfs-utils) ;;
-                    ad_join)  pkgs+=(samba krb5 sssd openldap cyrus-sasl-gssapi bind) ;;
+                    flatpak)   pkgs+=(flatpak) ;;
+                    nss_tools) pkgs+=(nss) ;;
+                    shares)    pkgs+=(cifs-utils nfs-utils) ;;
+                    ad_join)   pkgs+=(samba krb5 sssd openldap cyrus-sasl-gssapi bind) ;;
                     zram)     pkgs+=(zram-generator pacman-contrib) ;;
                     *)        pkgs+=("$item") ;;
                 esac
@@ -99,9 +100,10 @@ gpo_pkg_install() {
                     earlyoom) pkgs+=(earlyoom) ;;
                     ethtool)  pkgs+=(ethtool) ;;
                     curl)     pkgs+=(curl) ;;
-                    flatpak)  pkgs+=(flatpak) ;;
-                    shares)   pkgs+=(cifs-utils nfs-utils) ;;
-                    ad_join)  pkgs+=(samba-common-tools krb5-workstation sssd sssd-ad sssd-tools oddjob oddjob-mkhomedir authselect bind-utils) ;;
+                    flatpak)   pkgs+=(flatpak) ;;
+                    nss_tools) pkgs+=(nss-tools) ;;
+                    shares)    pkgs+=(cifs-utils nfs-utils) ;;
+                    ad_join)   pkgs+=(samba-common-tools krb5-workstation sssd sssd-ad sssd-tools oddjob oddjob-mkhomedir authselect bind-utils) ;;
                     zram)     pkgs+=(zram-generator) ;;
                     *)        pkgs+=("$item") ;;
                 esac
@@ -113,8 +115,9 @@ gpo_pkg_install() {
                     earlyoom) pkgs+=(earlyoom) ;;
                     ethtool)  pkgs+=(ethtool) ;;
                     curl)     pkgs+=(curl) ;;
-                    flatpak)  pkgs+=(flatpak) ;;
-                    shares)   pkgs+=(cifs-utils nfs-common) ;;
+                    flatpak)   pkgs+=(flatpak) ;;
+                    nss_tools) pkgs+=(libnss3-tools) ;;
+                    shares)    pkgs+=(cifs-utils nfs-common) ;;
                     ad_join)  pkgs+=(samba-common-bin krb5-user sssd sssd-ad sssd-tools libpam-sss libnss-sss dnsutils) ;;
                     zram)     pkgs+=(systemd-zram-generator) ;;
                     *)        pkgs+=("$item") ;;
@@ -127,8 +130,9 @@ gpo_pkg_install() {
                     earlyoom) pkgs+=(earlyoom) ;;
                     ethtool)  pkgs+=(ethtool) ;;
                     curl)     pkgs+=(curl) ;;
-                    flatpak)  pkgs+=(flatpak) ;;
-                    shares)   pkgs+=(cifs-utils nfs-client) ;;
+                    flatpak)   pkgs+=(flatpak) ;;
+                    nss_tools) pkgs+=(mozilla-nss-tools) ;;
+                    shares)    pkgs+=(cifs-utils nfs-client) ;;
                     ad_join)  pkgs+=(samba-client krb5-client sssd sssd-ad sssd-tools pam-config bind-utils) ;;
                     zram)     pkgs+=(zram-generator) ;;
                     *)        pkgs+=("$item") ;;

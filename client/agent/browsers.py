@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -87,7 +89,12 @@ def _parse_sso_domains(raw_val: Any, default_domain: str = "") -> list[str]:
     return out
 
 
-def build_browser_policies(rules: dict[str, Any], *, domain: str = "") -> tuple[dict[str, Any], dict[str, Any]]:
+def build_browser_policies(
+    rules: dict[str, Any],
+    *,
+    domain: str = "",
+    ca_cert: str = "",
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Convert resolved GPO rules into (chrome_policy, firefox_policy) dicts."""
     chrome: dict[str, Any] = {}
     ff: dict[str, Any] = {}
@@ -156,6 +163,12 @@ def build_browser_policies(rules: dict[str, Any], *, domain: str = "") -> tuple[
                 "Locked": True,
             }
 
+    if ca_cert:
+        ff["Certificates"] = {
+            "ImportEnterpriseRoots": True,
+            "Install": [str(ca_cert)],
+        }
+
     return chrome, ff
 
 
@@ -194,9 +207,53 @@ def merge_firefox_dropins(dropin_dir: str | Path, target_dirs: list[str | Path])
     return merged
 
 
+def sync_user_nss_ca(ca_cert: str | Path, home_dir: str | Path, uid: int, gid: int) -> bool:
+    """Ensure the domain CA is trusted in the user's ~/.pki/nssdb for Chromium/Chrome."""
+    cert_path = Path(ca_cert)
+    if not cert_path.is_file() or not shutil.which("certutil"):
+        return False
+    nss_dir = Path(home_dir) / ".pki" / "nssdb"
+    stamp_path = nss_dir / ".linux-ad-gpo-ca.stamp"
+    try:
+        cert_stat = cert_path.stat()
+        stamp_val = f"{cert_stat.st_size}:{cert_stat.st_mtime_ns}"
+        if (nss_dir / "cert9.db").is_file() and stamp_path.is_file():
+            if stamp_path.read_text(encoding="utf-8").strip() == stamp_val:
+                return True
+
+        nss_dir.mkdir(parents=True, exist_ok=True)
+        os.chown(nss_dir.parent, uid, gid)
+        os.chown(nss_dir, uid, gid)
+        db = f"sql:{nss_dir}"
+        if not (nss_dir / "cert9.db").is_file():
+            subprocess.run(
+                ["certutil", "-N", "--empty-password", "-d", db],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            )
+        subprocess.run(
+            ["certutil", "-D", "-n", "linux-ad-gpo-ca", "-d", db],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+        res = subprocess.run(
+            ["certutil", "-A", "-n", "linux-ad-gpo-ca", "-t", "C,,", "-i", str(cert_path), "-d", db],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+        if res.returncode == 0:
+            stamp_path.write_text(stamp_val + "\n", encoding="utf-8")
+        for p in nss_dir.iterdir():
+            try:
+                os.chown(p, uid, gid)
+            except OSError:
+                pass
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
 def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Write Chrome/Chromium 10-linux-ad-gpo.json and Firefox 10-core.json + merge."""
-    chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain)
+    ca_path = str(config.ca_cert) if config.ca_cert and Path(config.ca_cert).is_file() else ""
+    chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain, ca_cert=ca_path)
 
     for cdir in config.chrome_policy_dirs:
         _write_json_atomic(Path(cdir) / "10-linux-ad-gpo.json", chrome_pol, mode=0o644)
