@@ -545,7 +545,18 @@
         actions.appendChild(el("button", {
           class: "btn sm danger", type: "button", text: t("btn_delete"),
           onclick: async () => {
-            if (!window.confirm(t("confirm_delete_computer", { name: c.name }))) return;
+            const targetLow = String(c.name || "").toLowerCase();
+            const refs = (STATE.users || [])
+              .filter((u) => (u.workstations || []).some((w) => String(w).toLowerCase() === targetLow))
+              .map((u) => u.username);
+            const promptMsg = refs.length
+              ? t("confirm_delete_computer_refs", {
+                  name: c.name,
+                  count: refs.length,
+                  list: refs.slice(0, 10).join(", ") + (refs.length > 10 ? "…" : ""),
+                })
+              : t("confirm_delete_computer", { name: c.name });
+            if (!window.confirm(promptMsg)) return;
             try {
               const res = await callBackend("delete-computer", { name: c.name });
               showToast(res.message);

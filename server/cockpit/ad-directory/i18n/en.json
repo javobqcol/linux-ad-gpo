@@ -139,6 +139,7 @@
   "confirm_delete_group": "Delete group '{name}'?",
   "confirm_delete_ou": "Delete OU '{name}'?",
   "confirm_delete_computer": "Delete computer '{name}'?",
+  "confirm_delete_computer_refs": "Delete computer '{name}'?\n\nReferenced in allowed workstations (userWorkstations) of {count} user(s):\n{list}\n\nThese references will be removed automatically.",
   "confirm_disable_computer": "Disable computer '{name}' in Active Directory? It will lose Kerberos and domain logon access immediately.",
   "confirm_delete_batch": "Delete {n} selected users?",
   "prompt_target_ou": "Target OU (e.g. OU=Users):",

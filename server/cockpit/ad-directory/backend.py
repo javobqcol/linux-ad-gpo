@@ -1343,9 +1343,22 @@ def main() -> None:
             name = (payload.get("name") or "").strip().rstrip("$")
             if not name:
                 fail("Missing computer name.")
+            target_low = name.lower()
+            cleaned_users: list[str] = []
+            for u in state["users"]:
+                ws_list = u.get("workstations") or []
+                if any(str(w).strip().lower() == target_low for w in ws_list):
+                    remaining = [w for w in ws_list if str(w).strip().lower() != target_low]
+                    u_dn, _ = find_user_dn(u["username"], base_dn)
+                    if u_dn:
+                        set_ldb_attr(u_dn, "userWorkstations", ",".join(remaining) if remaining else None)
+                        cleaned_users.append(u["username"])
             run_cmd(["samba-tool", "computer", "delete", name], check=True)
-            audit_record("delete_computer", name, True)
-            ok({"message": f"Computer '{name}' deleted from domain."})
+            audit_record("delete_computer", name, True, {"cleaned_users": cleaned_users} if cleaned_users else None)
+            msg = f"Computer '{name}' deleted from domain."
+            if cleaned_users:
+                msg += f" Removed from userWorkstations of {len(cleaned_users)} user(s)."
+            ok({"message": msg, "cleaned_users": cleaned_users})
 
         elif action == "set-password-policy":
             cmd = ["samba-tool", "domain", "passwordsettings", "set"]

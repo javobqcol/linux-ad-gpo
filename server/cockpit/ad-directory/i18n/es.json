@@ -139,6 +139,7 @@
   "confirm_delete_group": "¿Eliminar el grupo '{name}'?",
   "confirm_delete_ou": "¿Eliminar la OU '{name}'?",
   "confirm_delete_computer": "¿Eliminar el equipo '{name}'?",
+  "confirm_delete_computer_refs": "¿Eliminar el equipo '{name}'?\n\nEstá referenciado en las estaciones permitidas (userWorkstations) de {count} usuario(s):\n{list}\n\nEstas referencias se limpiarán automáticamente.",
   "confirm_disable_computer": "¿Deshabilitar el equipo '{name}' en Active Directory? Perderá Kerberos y el acceso al dominio de inmediato.",
   "confirm_delete_batch": "¿Eliminar {n} usuarios seleccionados?",
   "prompt_target_ou": "OU destino (ej. OU=Users):",

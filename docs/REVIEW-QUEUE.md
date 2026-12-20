@@ -8,12 +8,13 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
-- **R-32 · `ad-directory` cascade cleanup on `delete-computer`:** Because AD/LDAP has no `ON DELETE CASCADE`, deleting a computer leaves orphan entries in users' `userWorkstations` attribute. On `delete-computer`, find users referencing that hostname in `userWorkstations`, warn in the confirmation dialog (or return removed count), and strip the deleted hostname cleanly.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-32 · `ad-directory` cascade cleanup on `delete-computer` (2026-12-20):** Confirmation dialog lists users referencing the computer in `userWorkstations` (EN/ES), and `backend.py` automatically strips the deleted hostname from those users' `userWorkstations` before calling `samba-tool computer delete`, returning & auditing `cleaned_users`.
 
 - **R-30 · `ad-directory` Groups tab member picker (2026-12-20):** Added `createMemberPicker()` (typeahead searching display name + username, removable chips, dynamic Add/Remove pool switching) inside `openGroupMembersModal()` in `server/cockpit/ad-directory/app.js` with EN/ES i18n keys.
 - **R-31 · `ad-directory` pagination, column sorting & search (2026-12-20):** Added shared `sortAndPaginate()` (default 25 rows/page with 25/50/100/All selector and Prev/windowed-pages/Next buttons), clickable `th.sortable` headers across Users/Groups/Computers tabs, and search inputs for Groups (`#g_search`) and Computers (`#c_search`).
