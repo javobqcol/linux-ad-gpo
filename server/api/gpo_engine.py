@@ -51,7 +51,6 @@ MACHINE_ONLY_RULES: frozenset[str] = frozenset({
     "sudo_groups",
     "printers_enabled",
     "printers",
-    "allow_local_usershares",
 })
 
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.

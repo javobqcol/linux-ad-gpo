@@ -117,7 +117,6 @@
   "rule_disable_faillock": "Desactivar bloqueo PAM por intentos fallidos (faillock)",
   "rule_disable_sleep": "Impedir suspensión / hibernación automática",
   "rule_disable_bluetooth": "Desactivar Bluetooth (radio y servicio)",
-  "rule_allow_local_usershares": "Permitir compartir carpetas locales (Samba usershares + WS-Discovery)",
   "rule_scheduled_shutdown": "Activar apagado diario programado",
   "rule_kiosk_unlocked_desktop": "Bloquear diseño del escritorio y extensiones",
   "rule_kiosk_configure_locked": "Bloquear configuración de widgets al estar bloqueado",

@@ -132,7 +132,6 @@
     ["disable_faillock", "rule_disable_faillock"],
     ["disable_sleep", "rule_disable_sleep"],
     ["disable_bluetooth", "rule_disable_bluetooth"],
-    ["allow_local_usershares", "rule_allow_local_usershares"],
     ["scheduled_shutdown", "rule_scheduled_shutdown"],
   ];
 
