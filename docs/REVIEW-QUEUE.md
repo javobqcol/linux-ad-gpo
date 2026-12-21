@@ -16,6 +16,8 @@ _(empty — 0/5)_
 
 ## Resolved
 
+- **R-35 · SSSD `gecos` mapped to AD `displayName` (2026-12-20):** Added `ldap_user_gecos = displayName` in `client/lib/00-ad-join.sh` so Linux (`getent passwd`, SDDM, Plasma) immediately reflects AD `displayName` edits without renaming the user's DN/CN.
+
 - **R-32 · `ad-directory` cascade cleanup on `delete-computer` (2026-12-20):** Confirmation dialog lists users referencing the computer in `userWorkstations` (EN/ES), and `backend.py` automatically strips the deleted hostname from those users' `userWorkstations` before calling `samba-tool computer delete`, returning & auditing `cleaned_users`.
 
 - **R-30 · `ad-directory` Groups tab member picker (2026-12-20):** Added `createMemberPicker()` (typeahead searching display name + username, removable chips, dynamic Add/Remove pool switching) inside `openGroupMembersModal()` in `server/cockpit/ad-directory/app.js` with EN/ES i18n keys.

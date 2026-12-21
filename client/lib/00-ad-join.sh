@@ -190,6 +190,7 @@ fallback_homedir = /home/%u
 access_provider = ad
 ad_gpo_access_control = permissive
 entry_cache_user_timeout = 60
+ldap_user_gecos = displayName
 dyndns_update = True
 dyndns_refresh_interval = 43200
 dyndns_update_ptr = True
