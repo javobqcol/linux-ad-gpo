@@ -14,6 +14,8 @@ _(empty — 0/5)_
 
 ## Resolved
 
+- **R-38 · Local Samba `usershares` GPO (prototyped & reverted, 2026-12-21):** Implemented `allow_local_usershares` + configurable AD `usershares_group` (`fa54aa7`, `ec9ff8a`, `6a10a7d`) and intentionally reverted (`05cc31a`, `a4a5948`, `507b7f8`) after live testing on Arch & openSUSE TW. **Why reverted:** (1) Default workstation `smb.conf` runs `security = user`, forcing AD users to create a separate local `smbpasswd` password instead of using Kerberos SSO — unacceptable inside an AD domain. (2) Making local `smbd` authenticate against AD requires `security = ads` + `kerberos method = secrets and keytab` + `winbind` on every workstation (excessive fleet complexity/attack surface). (3) Packaging gaps across distros (`kdenetwork-filesharing` and `wsdd` missing by default on Arch; `wsdd2` is AUR-only on Arch). **Future path:** Use centralized **`--role fileserver`** (`v2.2` backlog) for Kerberos SSO file sharing with AD group ACLs; only revisit workstation `usershares` if a clean `security = ads` design is warranted.
+
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6` (2026-12-21):** Verified working live in `v2-moodle` by maintainer — no code changes required.
 
 - **R-37 · `client-deploy` `reboot` runs after extensions (2026-12-21):** Moved `Reboot After` below *Registered Extensions (Contract v1)* in `server/cockpit/client-deploy/index.html` and updated `run_deploy_stream()` in `backend.py` to defer `--tasks reboot` until after both core tasks and extension deployers succeed.
