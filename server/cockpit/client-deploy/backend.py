@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import importlib.util
+import hashlib
 import ipaddress
 import json
 import os
@@ -72,6 +73,16 @@ m_v = (
     if init_p.is_file()
     else None
 )
+_sha = ""
+if init_p.parent.is_dir():
+    import hashlib
+    _h = hashlib.sha256()
+    for _fp in sorted(init_p.parent.glob("*.py")):
+        try:
+            _h.update(_fp.name.encode("utf-8") + b"\0" + _fp.read_bytes() + b"\0")
+        except OSError:
+            pass
+    _sha = _h.hexdigest()[:12]
 tmr = (
     subprocess.run(["systemctl", "is-active", "linux-ad-gpo-sync.timer"], capture_output=True, text=True).stdout.strip()
     if shutil.which("systemctl")
@@ -88,6 +99,7 @@ print(json.dumps({
     "distro": m_os.group(1) if m_os else "linux",
     "installed": init_p.is_file(),
     "agent_version": m_v.group(1) if m_v else "",
+    "agent_sha256": _sha,
     "timer": tmr,
     "ad_joined": joined,
 }))
@@ -112,10 +124,40 @@ def read_latest_agent_version(client_dir: Path | None = None) -> str:
     return m.group(1).strip() if m else "unknown"
 
 
-def classify_agent_status(installed_version: str | None, latest_version: str) -> str:
+def read_latest_agent_sha256(client_dir: Path | None = None) -> str:
+    cdir = client_dir or locate_client_dir()
+    if not cdir:
+        return ""
+    adir = cdir / "agent"
+    if not adir.is_dir():
+        return ""
+    h = hashlib.sha256()
+    for p in sorted(adir.glob("*.py")):
+        try:
+            h.update(p.name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+        except OSError:
+            continue
+    return h.hexdigest()[:12]
+
+
+def classify_agent_status(
+    installed_version: str | None,
+    latest_version: str,
+    installed_sha: str | None = None,
+    latest_sha: str | None = None,
+) -> str:
     inst = str(installed_version or "").strip()
     if not inst:
         return "not_installed"
+    if latest_version and latest_version != "unknown" and inst != latest_version:
+        return "outdated"
+    isha = str(installed_sha or "").strip()
+    lsha = str(latest_sha or "").strip()
+    if lsha and isha and isha != lsha:
+        return "outdated"
     if latest_version and latest_version != "unknown" and inst == latest_version:
         return "up_to_date"
     return "outdated"
@@ -414,6 +456,7 @@ def discover_lan_hosts(
 def build_state() -> dict[str, Any]:
     cdir = locate_client_dir()
     latest = read_latest_agent_version(cdir)
+    latest_sha = read_latest_agent_sha256(cdir)
     base_dn = CORE.get_base_dn()
 
     inv_map: dict[str, dict[str, Any]] = {}
@@ -454,6 +497,7 @@ def build_state() -> dict[str, Any]:
         inv = inv_map.get(h) or {}
         ad = ad_computers.get(h) or {}
         inst_ver = str(inv.get("agent_version") or "").strip()
+        inst_sha = str(inv.get("agent_sha256") or "").strip()
         fleet.append({
             "host": h,
             "ip": inv.get("ip") or "",
@@ -461,7 +505,8 @@ def build_state() -> dict[str, Any]:
             "ou_rel": ad.get("ou_rel") or "",
             "distro": inv.get("distro") or ad.get("os") or "",
             "agent_version": inst_ver,
-            "status": classify_agent_status(inst_ver, latest),
+            "agent_sha256": inst_sha,
+            "status": classify_agent_status(inst_ver, latest, inst_sha, latest_sha),
             "active_user": inv.get("active_user") or "",
             "updated_at": inv.get("updated_at") or inv.get("timestamp") or "",
             "ad_enabled": ad.get("ad_enabled"),
@@ -574,9 +619,11 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": f"Unexpected probe output: {res.stdout.strip()[:200]}"}
 
     latest = read_latest_agent_version()
+    latest_sha = read_latest_agent_sha256()
     info["target"] = target
     info["latest_version"] = latest
-    info["status"] = classify_agent_status(info.get("agent_version"), latest)
+    info["latest_sha256"] = latest_sha
+    info["status"] = classify_agent_status(info.get("agent_version"), latest, info.get("agent_sha256"), latest_sha)
     return {"ok": True, "probe": info}
 
 
