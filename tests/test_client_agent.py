@@ -1259,6 +1259,26 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIn(r"Defaults:%domain\ admins !targetpw", out)
         self.assertIn(r"%domain\ admins ALL=(ALL:ALL) ALL", out)
 
+    def test_sync_local_usershares_enable_and_revert(self) -> None:
+        from agent.system_rules import sync_local_usershares
+
+        etc = self.base / "etc"
+        lib = self.base / "lib" / "samba"
+        (etc / "samba").mkdir(parents=True, exist_ok=True)
+        (etc / "samba" / "smb.conf").write_text("[global]\n   workgroup = WORKGROUP\n", encoding="utf-8")
+
+        res_on = sync_local_usershares({"allow_local_usershares": True}, etc_dir=etc, lib_dir=lib, run_systemctl=False)
+        self.assertTrue(res_on["active"])
+        self.assertTrue(res_on["changed"])
+        self.assertTrue((etc / "samba" / "usershares.conf").is_file())
+        self.assertIn("include = ", (etc / "samba" / "smb.conf").read_text(encoding="utf-8"))
+        self.assertTrue((lib / "usershares").is_dir())
+
+        res_off = sync_local_usershares({"allow_local_usershares": False}, etc_dir=etc, lib_dir=lib, run_systemctl=False)
+        self.assertFalse(res_off["active"])
+        self.assertTrue(res_off["changed"])
+        self.assertFalse((etc / "samba" / "usershares.conf").exists())
+
 
 if __name__ == "__main__":
     unittest.main()

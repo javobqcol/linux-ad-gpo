@@ -280,13 +280,101 @@ def apply_system_rules(rules: dict[str, Any], *, etc_dir: str | Path = "/etc") -
     # 7. Declarative AD sudo groups (/etc/sudoers.d/50-linux-ad-gpo validated with visudo -cf)
     sudo_result = sync_sudo_groups(rules, etc_dir=etc)
 
+    # 8. Local Samba usershares + optional WS-Discovery (wsdd2 / wsdd)
+    usershares_result = sync_local_usershares(rules, etc_dir=etc)
+
     return {
         "powerdevil_content": powerdevil_content,
         "disable_sleep": disable_sleep_state,
         "baloo_state": baloo_state,
         "kwin_changed": kwin_changed,
         "sudo_groups": sudo_result,
+        "usershares": usershares_result,
     }
+
+
+def _first_existing_unit(candidates: tuple[str, ...]) -> str:
+    """Return the first systemd unit name that exists on this host, or ''."""
+    for unit in candidates:
+        res = subprocess.run(
+            ["systemctl", "cat", unit],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            check=False,
+        )
+        if res.returncode == 0:
+            return unit
+    return ""
+
+
+def sync_local_usershares(
+    rules: dict[str, Any],
+    *,
+    etc_dir: str | Path = "/etc",
+    lib_dir: str | Path = "/var/lib/samba",
+    run_systemctl: bool = True,
+) -> dict[str, Any]:
+    """Manage local Samba usershares + optional WS-Discovery (wsdd2/wsdd) cleanly."""
+    if "allow_local_usershares" not in rules or rules.get("allow_local_usershares") is None:
+        return {"active": None, "changed": False}
+
+    enabled = bool(rules.get("allow_local_usershares"))
+    samba_etc = Path(etc_dir) / "samba"
+    conf_path = samba_etc / "usershares.conf"
+    smb_conf = samba_etc / "smb.conf"
+    shares_dir = Path(lib_dir) / "usershares"
+    include_line = f"include = {conf_path}"
+    changed = False
+
+    if enabled:
+        shares_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            os.chmod(shares_dir, 0o1770)
+            if os.geteuid() == 0:
+                import grp
+                try:
+                    gid = grp.getgrnam("sambashare").gr_gid
+                    os.chown(shares_dir, 0, gid)
+                except KeyError:
+                    pass
+        except OSError:
+            pass
+
+        snippet = (
+            f"{GPO_MANAGED_MARKER} (allow_local_usershares) — do not edit manually\n"
+            f"   usershare path = {shares_dir}\n"
+            "   usershare max shares = 50\n"
+            "   usershare allow guests = no\n"
+            "   usershare owner only = yes\n"
+        )
+        changed = _write_file_if_changed(conf_path, snippet) or changed
+        if smb_conf.is_file():
+            raw = smb_conf.read_text(encoding="utf-8", errors="ignore")
+            if include_line not in raw and "[global]" in raw:
+                updated = raw.replace("[global]", f"[global]\n   {include_line}", 1)
+                smb_conf.write_text(updated, encoding="utf-8")
+                changed = True
+
+        if run_systemctl:
+            smb_unit = _first_existing_unit(("smb.service", "smbd.service"))
+            if smb_unit:
+                subprocess.run(["systemctl", "enable", "--now", smb_unit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            wsd_unit = _first_existing_unit(("wsdd2.service", "wsdd.service"))
+            if wsd_unit:
+                subprocess.run(["systemctl", "enable", "--now", wsd_unit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+        return {"active": True, "changed": changed}
+
+    # Disabled: remove managed usershares drop-in and stop Samba/WS-Discovery
+    if conf_path.is_file():
+        txt = conf_path.read_text(encoding="utf-8", errors="ignore")
+        if GPO_MANAGED_MARKER in txt:
+            conf_path.unlink(missing_ok=True)
+            changed = True
+    if run_systemctl:
+        for unit in ("wsdd2.service", "wsdd.service", "smb.service", "smbd.service"):
+            if _first_existing_unit((unit,)):
+                subprocess.run(["systemctl", "disable", "--now", unit], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+    return {"active": False, "changed": changed}
 
 
 def apply_user_system_rules_live(
