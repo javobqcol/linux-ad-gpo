@@ -679,13 +679,16 @@ def run_deploy_stream(payload: dict[str, Any]) -> int:
         return proc.wait()
 
     rc = 0
-    if tasks:
+    do_reboot = "reboot" in tasks
+    core_tasks = [t for t in tasks if t != "reboot"]
+
+    if core_tasks:
         assert cdir is not None
         cmd = [
             "bash",
             str(cdir / "deploy.sh"),
             "--host", ",".join(hosts),
-            "--tasks", ",".join(tasks),
+            "--tasks", ",".join(core_tasks),
             "--ssh-user", ssh_user,
             "--ad-user", ad_user,
         ]
@@ -706,6 +709,18 @@ def run_deploy_stream(payload: dict[str, Any]) -> int:
             if ext_rc != 0:
                 rc = ext_rc
                 break
+
+    if rc == 0 and do_reboot:
+        assert cdir is not None
+        sys.stdout.write("\n══ Rebooting Target Workstation(s) ══\n")
+        sys.stdout.flush()
+        rc = _stream_cmd([
+            "bash",
+            str(cdir / "deploy.sh"),
+            "--host", ",".join(hosts),
+            "--tasks", "reboot",
+            "--ssh-user", ssh_user,
+        ])
 
     CORE.audit_record(
         "client_deploy",

@@ -14,6 +14,8 @@ _(empty — 0/5)_
 
 ## Resolved
 
+- **R-37 · `client-deploy` `reboot` runs after extensions (2026-12-21):** Moved `Reboot After` below *Registered Extensions (Contract v1)* in `server/cockpit/client-deploy/index.html` and updated `run_deploy_stream()` in `backend.py` to defer `--tasks reboot` until after both core tasks and extension deployers succeed.
+
 - **R-34 · `client-deploy` Wi-Fi throttle, `reboot_required` & `Shared Computer` preset (2026-12-21):** Lowered `ThreadPoolExecutor` concurrency (`32`→`8`, `64`→`16`) in `server/cockpit/client-deploy/backend.py`, added cross-distro `detect_reboot_required()` in `client/agent/inventory_report.py`, and enabled `clean_downloads_on_login` in `core-shared-workstation` (`server/cockpit/gpo-wizard/backend.py`).
 
 - **R-33 · Agent rollback (`.bak`) + `agent_sha256` build detection (2026-12-21):** Updated `client/lib/02-gpo-agent.sh` to keep `agent.bak` and auto-rollback if tarball extraction or `import agent.sync` fails. Added deterministic 12-char `agent_sha256` of `agent/*.py` in `client/agent/inventory_report.py` and `server/cockpit/client-deploy/backend.py` (`PROBE_REMOTE_PY`, `read_latest_agent_sha256()`, `classify_agent_status()`).
