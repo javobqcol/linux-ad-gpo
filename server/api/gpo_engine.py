@@ -52,6 +52,7 @@ MACHINE_ONLY_RULES: frozenset[str] = frozenset({
     "printers_enabled",
     "printers",
     "allow_local_usershares",
+    "usershares_group",
 })
 
 # Dependent fields that are only merged when their controlling toggle is truthy in the SAME policy.
@@ -76,6 +77,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "folder_redirection_share": "folder_redirection_enabled",
     "folder_redirection_folders": "folder_redirection_enabled",
     "folder_redirection_per_user_subdir": "folder_redirection_enabled",
+    "usershares_group": "allow_local_usershares",
 }
 
 
