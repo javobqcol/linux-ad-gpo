@@ -1252,6 +1252,13 @@ class TestClientAgentHooks(unittest.TestCase):
             {"ImportEnterpriseRoots": True, "Install": ["/etc/linux-ad-gpo/ca.pem"]},
         )
 
+    def test_render_sudoers_dropin_disables_targetpw(self) -> None:
+        from agent.system_rules import render_sudoers_dropin
+
+        out = render_sudoers_dropin([{"group": "Domain Admins", "nopasswd": False}])
+        self.assertIn(r"Defaults:%domain\ admins !targetpw", out)
+        self.assertIn(r"%domain\ admins ALL=(ALL:ALL) ALL", out)
+
 
 if __name__ == "__main__":
     unittest.main()

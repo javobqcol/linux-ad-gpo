@@ -78,6 +78,7 @@ def render_sudoers_dropin(sudo_groups: list[Any]) -> str:
 
     lines = [f"{GPO_MANAGED_MARKER} (sudo_groups) — do not edit manually"]
     for spec, nopasswd in entries.values():
+        lines.append(f"Defaults:{spec} !targetpw")
         if nopasswd:
             lines.append(f"{spec} ALL=(ALL:ALL) NOPASSWD: ALL")
         else:
