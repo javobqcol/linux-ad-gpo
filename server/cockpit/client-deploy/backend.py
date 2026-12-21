@@ -334,7 +334,7 @@ def check_online_hosts(payload: dict[str, Any], *, probe_fn=None) -> dict[str, A
     prober = probe_fn or (lambda h: _probe_tcp_ssh(h, timeout=0.6))
     online: list[str] = []
     offline: list[str] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, len(hosts))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
         for h, res in zip(hosts, pool.map(prober, hosts)):
             if res is not None:
                 online.append(h)
@@ -421,7 +421,7 @@ def discover_lan_hosts(
     prober = probe_fn or _probe_tcp_ssh
     open_hosts: list[tuple[str, str]] = []
     if targets:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(64, len(targets))) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(targets))) as pool:
             for res in pool.map(prober, targets):
                 if res is not None:
                     open_hosts.append(res)

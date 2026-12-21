@@ -8,12 +8,13 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
-- **R-34 · `client-deploy` Wi-Fi throttle & `reboot_required`:** Lower `ThreadPoolExecutor` concurrency in `server/cockpit/client-deploy/backend.py` (`max_workers=32`/`64` → gentler defaults for weak school Wi-Fi), report `reboot_required` in inventory after kernel upgrades, and add `clean_downloads_on_login` to the `Shared Computer` wizard preset.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-34 · `client-deploy` Wi-Fi throttle, `reboot_required` & `Shared Computer` preset (2026-12-21):** Lowered `ThreadPoolExecutor` concurrency (`32`→`8`, `64`→`16`) in `server/cockpit/client-deploy/backend.py`, added cross-distro `detect_reboot_required()` in `client/agent/inventory_report.py`, and enabled `clean_downloads_on_login` in `core-shared-workstation` (`server/cockpit/gpo-wizard/backend.py`).
 
 - **R-33 · Agent rollback (`.bak`) + `agent_sha256` build detection (2026-12-21):** Updated `client/lib/02-gpo-agent.sh` to keep `agent.bak` and auto-rollback if tarball extraction or `import agent.sync` fails. Added deterministic 12-char `agent_sha256` of `agent/*.py` in `client/agent/inventory_report.py` and `server/cockpit/client-deploy/backend.py` (`PROBE_REMOTE_PY`, `read_latest_agent_sha256()`, `classify_agent_status()`).
 

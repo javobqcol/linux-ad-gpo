@@ -159,6 +159,19 @@ def compute_agent_sha256(agent_dir: Path | None = None) -> str:
     return h.hexdigest()[:12]
 
 
+def detect_reboot_required() -> bool:
+    """Detect pending kernel/OS reboot across Debian, Arch, Fedora, and openSUSE."""
+    if Path("/var/run/reboot-required").is_file() or Path("/run/reboot-required").is_file():
+        return True
+    try:
+        running = os.uname().release
+        if running and Path("/lib/modules").is_dir() and not (Path("/lib/modules") / running).is_dir():
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def build_inventory_payload(
     config: AgentConfig,
     *,
@@ -184,6 +197,7 @@ def build_inventory_payload(
         "distro": detect_distro(),
         "agent_version": AGENT_VERSION,
         "agent_sha256": compute_agent_sha256(),
+        "reboot_required": detect_reboot_required(),
         "active_user": active_user,
         "policies": policies,
         "policy": ", ".join(policies) if policies else "None",
