@@ -118,7 +118,6 @@
   "rule_disable_sleep": "Prevent automatic sleep/hibernate",
   "rule_disable_bluetooth": "Disable Bluetooth radio & service",
   "rule_allow_local_usershares": "Allow local folder sharing (Samba usershares + WS-Discovery)",
-  "fld_usershares_group": "Allowed AD group for usershares (optional)",
   "rule_scheduled_shutdown": "Enable daily scheduled poweroff",
   "rule_kiosk_unlocked_desktop": "Lock desktop layout & shell extensions",
   "rule_kiosk_configure_locked": "Block widget config when locked",
