@@ -7,12 +7,14 @@ _Last updated: 2026-12-19_
 
 ## Open
 
-- **R-29 · Moodle `H5P.FindTheWords` in `INFO-6`:** `Sopa de Letras: Hardware y Software` (`cmid=35`) did not render in Moodle 5.1; check required `content.json` fields (`behaviour`/`l10n`) for `H5P.FindTheWords 1.4`.
+_(empty — Review Queue 100 % cleared)_
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-29 · Moodle `H5P.FindTheWords` in `INFO-6` (2026-12-21):** Verified working live in `v2-moodle` by maintainer — no code changes required.
 
 - **R-37 · `client-deploy` `reboot` runs after extensions (2026-12-21):** Moved `Reboot After` below *Registered Extensions (Contract v1)* in `server/cockpit/client-deploy/index.html` and updated `run_deploy_stream()` in `backend.py` to defer `--tasks reboot` until after both core tasks and extension deployers succeed.
 

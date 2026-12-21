@@ -4,7 +4,7 @@
 
 - **Last updated:** 2026-12-21
 - **Active milestone:** **v2.1.3 Published (`main`) + Active `dev` (`v2.2` features)** — `main` ships **v2.1.1** (`primaryGroupID` `Domain Users`/`Domain Computers` AD fix), **v2.1.2** (Fedora 45 SELinux Enforcing `cifs.upcall` Kerberos SSO mounts via `KCM:` + `systemd-run` `mount_t` transition), and **v2.1.3** (Firefox 138+ profile manager blocking via `BlockAboutProfiles`/`DisableProfileRefresh` + Chrome Guest mode disable, 77/77 tests passing). On `dev`: Debian 13 `trixie-backports` Samba 4.25.x default + `additional-dc` terminology, neutral `browser_kerberos_sso` SPNEGO browser GPO, `examples/moodle-ad-sso/` (HTTPS `:443`), Cockpit `:9090` domain CA TLS, `R-27..R-28`, `R-30..R-36`, Debian `rfkill` guard, and **80/80 tests passing**.
-- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(1 open item: R-29, 0/5 Small UI Polish)*
+- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
 - **Next agreed step:** Address open items in [REVIEW-QUEUE.md](REVIEW-QUEUE.md) (browser CA trust for Firefox/Chromium, `ad-directory` persistent error/password toasts + double-submit check) and continue `v2.2` items on `dev` (`additional-dc`, dedicated Samba+`winbind` fileserver role, offline folder sync, and classroom GPO rules from [BACKLOG.md](BACKLOG.md)).
 
 ---
