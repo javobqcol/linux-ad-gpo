@@ -328,13 +328,12 @@ def sync_local_usershares(
 
     if enabled:
         shares_dir.mkdir(parents=True, exist_ok=True)
-        group_name = str(rules.get("usershares_group") or "sambashare").strip() or "sambashare"
         try:
             os.chmod(shares_dir, 0o1770)
             if os.geteuid() == 0:
                 import grp
                 try:
-                    gid = grp.getgrnam(group_name).gr_gid
+                    gid = grp.getgrnam("sambashare").gr_gid
                     os.chown(shares_dir, 0, gid)
                 except KeyError:
                     pass
