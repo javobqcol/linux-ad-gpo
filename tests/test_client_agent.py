@@ -1259,6 +1259,32 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIn(r"Defaults:%domain\ admins !targetpw", out)
         self.assertIn(r"%domain\ admins ALL=(ALL:ALL) ALL", out)
 
+    def test_screen_lock_timeout_zero_disables_autolock(self) -> None:
+        from agent import kiosk
+
+        kiosk.sync_kde_kiosk_and_guards(
+            self.cfg,
+            uid=1001,
+            gid=os.getgid(),
+            username="alice_lock0",
+            rules={"screen_lock_autolock": True, "screen_lock_timeout_minutes": 0},
+        )
+        rc_zero = (self.cfg.xdg_base / "alice_lock0" / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("Autolock[$i]=false", rc_zero)
+        self.assertIn("LockOnResume[$i]=false", rc_zero)
+        self.assertNotIn("Timeout[$i]=10", rc_zero)
+
+        kiosk.sync_kde_kiosk_and_guards(
+            self.cfg,
+            uid=1001,
+            gid=os.getgid(),
+            username="alice_lock0",
+            rules={"screen_lock_autolock": True},
+        )
+        rc_def = (self.cfg.xdg_base / "alice_lock0" / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("Autolock[$i]=true", rc_def)
+        self.assertIn("Timeout[$i]=10", rc_def)
+
 
 if __name__ == "__main__":
     unittest.main()

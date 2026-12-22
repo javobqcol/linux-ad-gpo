@@ -154,7 +154,7 @@
   "fld_faillock_unlock": "Faillock Unlock (sec)",
   "fld_screen_off": "Screen Off Timeout (min, 0=never)",
   "fld_shutdown_time": "Daily Poweroff Time (HH:MM)",
-  "fld_screen_lock_timeout": "Screen Auto-Lock Timeout (min)",
+  "fld_screen_lock_timeout": "Screen Auto-Lock Timeout (min, 0=never)",
   "fld_homepage_url": "Homepage URL",
   "fld_url_blocklist": "URL Blocklist",
   "fld_url_allowlist": "URL Allowlist (Exceptions)",

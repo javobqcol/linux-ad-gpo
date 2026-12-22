@@ -154,7 +154,7 @@
   "fld_faillock_unlock": "Tiempo de desbloqueo faillock (seg)",
   "fld_screen_off": "Apagar pantalla tras inactividad (min, 0=nunca)",
   "fld_shutdown_time": "Hora de apagado diario (HH:MM)",
-  "fld_screen_lock_timeout": "Tiempo de bloqueo automático (min)",
+  "fld_screen_lock_timeout": "Tiempo de bloqueo automático (min, 0=nunca)",
   "fld_homepage_url": "URL de página de inicio",
   "fld_url_blocklist": "Lista de URLs bloqueadas",
   "fld_url_allowlist": "Lista de URLs permitidas (excepciones)",
