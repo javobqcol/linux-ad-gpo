@@ -8,6 +8,7 @@ _Last updated: 2026-12-19_
 ## Open
 
 - **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer`:** One-way cascade only — when deleting a computer from AD (`server/cockpit/ad-directory/backend.py`), also remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive match) so *Fleet Inventory* doesn't keep ghosts of decommissioned machines. Deleting from *Fleet Inventory* must never delete the AD computer object.
+- **R-40 · `client-deploy` explicit `known_hosts` reset button:** When a workstation is reinstalled or DHCP reassigns an IP, SSH fails with `REMOTE HOST IDENTIFICATION HAS CHANGED` against `/root/.ssh/known_hosts` on the DC. Do **not** disable `StrictHostKeyChecking` globally; detect that error in `client-deploy` and offer an explicit per-host **"Forget old SSH host key"** button running `ssh-keygen -f /root/.ssh/known_hosts -R <host>`.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
