@@ -19,7 +19,7 @@
 
 ## P2 — Scale & Enterprise (v2.2)
 
-- **Workstation Firewall GPO (`firewalld`, Machine scope):** Unified `firewalld` backend (available in official Arch, Fedora, Debian, and openSUSE repos over `nftables`) for declarative inbound port/service policies per OU, hard-guarding SSH (`22/tcp`), mDNS, and Contract v1 extension rich rules so admins can never lock themselves out, with zero-tattooing revert.
+- **Workstation Firewall GPO (`firewalld`, Machine scope):** Minimalist inbound-only `firewalld` policy (zones/services/ports `tcp`/`udp` + optional source IP/subnet) per OU; **hard-guarded invariant:** never block outbound traffic, never allow locking out SSH (`22/tcp`) or Samba AD client connectivity (Kerberos/LDAP/DNS/SMB), and skip gracefully if `firewalld` is not installed/active. Zero-tattooing revert. *(Web/app blocking stays in browser policies and execution guards — `firewalld` is not an application firewall.)*
 - **Corporate Wi-Fi & System Proxy Profiles (Machine scope):** Declarative NetworkManager profiles (`/etc/NetworkManager/system-connections/`) and HTTP/HTTPS/PAC proxy configuration deployed per OU.
 - **Custom Corporate CA Trust Certificates (Machine scope):** Upload additional root CA certificates in Cockpit (e.g. corporate proxy/firewall or university PKI) and deploy them to system trust stores and browsers.
 - **Declarative Desktop & Menu Shortcuts (`.desktop`, User/Machine scope):** Deploy and cleanly remove corporate/web application shortcuts by OU or AD group without manual logon scripts.
