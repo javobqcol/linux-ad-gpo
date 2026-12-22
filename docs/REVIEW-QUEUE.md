@@ -7,7 +7,7 @@ _Last updated: 2026-12-19_
 
 ## Open
 
-_(empty — Review Queue 100 % cleared)_
+- **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer`:** One-way cascade only — when deleting a computer from AD (`server/cockpit/ad-directory/backend.py`), also remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive match) so *Fleet Inventory* doesn't keep ghosts of decommissioned machines. Deleting from *Fleet Inventory* must never delete the AD computer object.
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
