@@ -468,6 +468,43 @@
     }
   }
 
+  function isHostKeyMismatch(text) {
+    const low = String(text || "").toLowerCase();
+    return low.includes("remote host identification has changed") || low.includes("host key verification failed");
+  }
+
+  function extractMismatchHost(text, fallbackHost) {
+    const raw = String(text || "");
+    const m = raw.match(/ssh-keygen\s+-f\s+['"]?[^'"]+['"]?\s+-R\s+['"]?([A-Za-z0-9._-]+)['"]?/i);
+    if (m && m[1]) return m[1];
+    return fallbackHost || "";
+  }
+
+  function appendHostKeyResetAction(container, host) {
+    if (!container || !host) return;
+    const btn = el("button", {
+      type: "button",
+      class: "btn sm",
+      text: t("btn_forget_host_key", { host }),
+      onclick: async () => {
+        btn.disabled = true;
+        try {
+          const res = await callBackendJson("forget_host_key", { host });
+          showToast(t(res.removed ? "msg_host_key_removed" : "msg_host_key_not_found", { host }));
+          btn.remove();
+        } catch (err) {
+          btn.disabled = false;
+          showToast(err.message || String(err), true);
+        }
+      },
+    });
+    const bar = el("div", { class: "row-actions", style: "margin-top:8px;align-items:center;gap:8px;flex-wrap:wrap;" }, [
+      el("span", { class: "hint", text: t("host_key_mismatch_hint", { host }) }),
+      btn,
+    ]);
+    container.appendChild(bar);
+  }
+
   async function runProbe() {
     const rawHosts = $("in_hosts").value.trim();
     if (!rawHosts) { showToast(t("err_hosts_required"), true); return; }
@@ -499,8 +536,12 @@
         }),
       );
     } catch (err) {
-      box.textContent = err.message || String(err);
-      showToast(err.message, true);
+      const msg = err.message || String(err);
+      box.textContent = msg;
+      if (isHostKeyMismatch(msg)) {
+        appendHostKeyResetAction(box, extractMismatchHost(msg, firstHost));
+      }
+      showToast(msg, true);
     } finally {
       setBusy(false);
     }
@@ -531,7 +572,9 @@
     };
 
     const proc = cockpit.spawn(["python3", BACKEND, "deploy"], { superuser: "require", err: "out" });
+    let capturedLog = "";
     proc.stream((chunk) => {
+      capturedLog += chunk;
       logBox.textContent += chunk;
       logBox.scrollTop = logBox.scrollHeight;
     });
@@ -548,6 +591,14 @@
       $("in_ad_pass").value = "";
       logBox.textContent += `\n✘ ${t("msg_deploy_fail")}: ${err.message || err}\n`;
       logBox.scrollTop = logBox.scrollHeight;
+      if (isHostKeyMismatch(capturedLog)) {
+        const firstHost = hosts.split(/[\s,;]+/).filter(Boolean)[0] || "";
+        const target = extractMismatchHost(capturedLog, firstHost);
+        const box = $("probe_result");
+        box.textContent = "";
+        box.classList.remove("is-hidden");
+        appendHostKeyResetAction(box, target);
+      }
       showToast(t("msg_deploy_fail"), true);
     });
   }

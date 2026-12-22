@@ -83,5 +83,9 @@
   "msg_none_online": "No filtered workstations responded on SSH (:22).",
   "msg_queued_selected": "Queued {n} selected workstation(s) for batch deployment.",
   "lan_merged_new": "Found {n} unmanaged LAN host(s) — added to the top of the table.",
-  "lan_all_known": "LAN scan complete ({n} host(s) found, all already in fleet)."
+  "lan_all_known": "LAN scan complete ({n} host(s) found, all already in fleet).",
+  "host_key_mismatch_hint": "SSH host key for {host} changed (reinstalled workstation or reassigned IP). Strict checking remains enabled.",
+  "btn_forget_host_key": "Forget old SSH host key ({host})",
+  "msg_host_key_removed": "Removed old SSH host key for {host} from /root/.ssh/known_hosts. Retry Probe or Deploy.",
+  "msg_host_key_not_found": "No old SSH host key entry found for {host}."
 }

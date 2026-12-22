@@ -3,17 +3,19 @@
 > Things the maintainer flagged (or found during live tests) that need a decision or a fix **before** being implemented.
 > Rule: nothing here gets coded without agreement. Close an item by moving it to *Resolved* with the commit hash.
 
-_Last updated: 2026-12-19_
+_Last updated: 2026-12-22_
 
 ## Open
 
-- **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer`:** One-way cascade only — when deleting a computer from AD (`server/cockpit/ad-directory/backend.py`), also remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive match) so *Fleet Inventory* doesn't keep ghosts of decommissioned machines. Deleting from *Fleet Inventory* must never delete the AD computer object.
-- **R-40 · `client-deploy` explicit `known_hosts` reset button:** When a workstation is reinstalled or DHCP reassigns an IP, SSH fails with `REMOTE HOST IDENTIFICATION HAS CHANGED` against `/root/.ssh/known_hosts` on the DC. Do **not** disable `StrictHostKeyChecking` globally; detect that error in `client-deploy` and offer an explicit per-host **"Forget old SSH host key"** button running `ssh-keygen -f /root/.ssh/known_hosts -R <host>`.
+_(empty — all review items resolved)_
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
 
 ## Resolved
+
+- **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer` (2026-12-22):** Added `remove_inventory_files()` in `server/cockpit/ad-directory/backend.py` to remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive stem match) during `delete-computer` and audit `removed_inventory`. One-way cascade only (deleting from *Fleet Inventory* never deletes the AD object).
+- **R-40 · `client-deploy` explicit `known_hosts` reset button (2026-12-22):** Added `is_host_key_mismatch()` and `forget_known_host()` (`forget_host_key` CLI action running `ssh-keygen -f /root/.ssh/known_hosts -R <host>`) in `server/cockpit/client-deploy/backend.py`; kept `StrictHostKeyChecking` enabled globally. In `app.js` + `i18n/{en,es}.json`, Probe and Deploy detect host-key mismatch errors and display an explicit per-host **"Forget old SSH host key"** button.
 
 - **R-38 · Local Samba `usershares` GPO (prototyped & reverted, 2026-12-21):** Implemented `allow_local_usershares` + configurable AD `usershares_group` (`fa54aa7`, `ec9ff8a`, `6a10a7d`) and intentionally reverted (`05cc31a`, `a4a5948`, `507b7f8`) after live testing on Arch & openSUSE TW. **Why reverted:** (1) Default workstation `smb.conf` runs `security = user`, forcing AD users to create a separate local `smbpasswd` password instead of using Kerberos SSO — unacceptable inside an AD domain. (2) Making local `smbd` authenticate against AD requires `security = ads` + `kerberos method = secrets and keytab` + `winbind` on every workstation (excessive fleet complexity/attack surface). (3) Packaging gaps across distros (`kdenetwork-filesharing` and `wsdd` missing by default on Arch; `wsdd2` is AUR-only on Arch). **Future path:** Use centralized **`--role fileserver`** (`v2.2` backlog) for Kerberos SSO file sharing with AD group ACLs; only revisit workstation `usershares` if a clean `security = ads` design is warranted.
 

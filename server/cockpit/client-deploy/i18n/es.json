@@ -83,5 +83,9 @@
   "msg_none_online": "Ningún equipo filtrado respondió por SSH (:22).",
   "msg_queued_selected": "Se encolaron {n} equipo(s) seleccionados para despliegue en lote.",
   "lan_merged_new": "Se encontraron {n} equipo(s) nuevos en la LAN — agregados al inicio de la tabla.",
-  "lan_all_known": "Escaneo LAN completo ({n} equipo(s) activos, todos ya están en la tabla)."
+  "lan_all_known": "Escaneo LAN completo ({n} equipo(s) activos, todos ya están en la tabla).",
+  "host_key_mismatch_hint": "La clave SSH de {host} cambió (equipo reinstalado o IP reasignada). La verificación estricta sigue activa.",
+  "btn_forget_host_key": "Olvidar clave SSH anterior ({host})",
+  "msg_host_key_removed": "Se eliminó la clave SSH anterior de {host} en /root/.ssh/known_hosts. Reintenta Sondear o Desplegar.",
+  "msg_host_key_not_found": "No se encontró ninguna entrada previa de clave SSH para {host}."
 }

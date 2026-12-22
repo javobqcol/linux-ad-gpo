@@ -50,6 +50,7 @@ CLIENT_DIR_CANDS = [
     _HERE.parents[2] / "client",
 ]
 DC_SSH_KEY = Path(os.environ.get("LINUX_AD_GPO_SSH_KEY", "/root/.ssh/linux_ad_gpo_ed25519"))
+KNOWN_HOSTS_FILE = Path(os.environ.get("LINUX_AD_GPO_KNOWN_HOSTS", "/root/.ssh/known_hosts"))
 DEPLOY_SVC_USER = "linux-ad-gpo-deploy"
 EXTENSIONS_DIR = Path(os.environ.get("LINUX_AD_GPO_EXTENSIONS_DIR", "/etc/linux-ad-gpo/extensions.d"))
 OPT_ROOT = Path(os.environ.get("LINUX_AD_GPO_OPT_ROOT", "/opt"))
@@ -548,6 +549,41 @@ def init_dc_ssh_key() -> dict[str, Any]:
     return {"ok": False, "error": "Public key missing after ssh-keygen."}
 
 
+def is_host_key_mismatch(text: str) -> bool:
+    low = str(text or "").lower()
+    return (
+        "remote host identification has changed" in low
+        or "host key verification failed" in low
+    )
+
+
+def forget_known_host(
+    payload: dict[str, Any],
+    *,
+    known_hosts: Path | None = None,
+    runner=subprocess.run,
+) -> dict[str, Any]:
+    """Remove a single host's stale SSH host key from the DC's known_hosts file (R-40)."""
+    target = parse_host_list(payload.get("host"))[0]
+    kh = known_hosts or KNOWN_HOSTS_FILE
+    if not kh.is_file():
+        return {"ok": True, "host": target, "removed": False, "message": f"No known_hosts file found at {kh}."}
+    res = runner(
+        ["ssh-keygen", "-f", str(kh), "-R", target],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    if res.returncode != 0:
+        CORE.audit_record("ssh_forget_host_key", target, False, {"error": out[:200]})
+        return {"ok": False, "error": out or f"ssh-keygen failed (exit {res.returncode})"}
+    removed = "updated" in out.lower() or "found" in out.lower()
+    CORE.audit_record("ssh_forget_host_key", target, True, {"removed": removed, "file": str(kh)})
+    return {"ok": True, "host": target, "removed": removed, "output": out}
+
+
 def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
     """Probe a workstation over SSH (ephemeral password env or DC SSH key) without mutating anything."""
     hosts = parse_host_list(payload.get("host"))
@@ -611,7 +647,11 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
         if "permission denied" in err.lower():
             err = f"{err} — Check local SSH username ('{ssh_user}') and ephemeral password, or install the DC SSH key on {target} first."
-        return {"ok": False, "error": err[:380]}
+        resp: dict[str, Any] = {"ok": False, "error": err[:380]}
+        if is_host_key_mismatch(err):
+            resp["host_key_mismatch"] = True
+            resp["host"] = target
+        return resp
 
     try:
         info = json.loads(res.stdout.strip().splitlines()[-1])
@@ -746,6 +786,9 @@ if __name__ == "__main__":
         elif cmd == "probe":
             payload = json.loads(sys.stdin.read() or "{}")
             print(json.dumps(probe_host(payload), ensure_ascii=False))
+        elif cmd == "forget_host_key":
+            payload = json.loads(sys.stdin.read() or "{}")
+            print(json.dumps(forget_known_host(payload), ensure_ascii=False))
         elif cmd == "deploy":
             payload = json.loads(sys.stdin.read() or "{}")
             raise SystemExit(run_deploy_stream(payload))
