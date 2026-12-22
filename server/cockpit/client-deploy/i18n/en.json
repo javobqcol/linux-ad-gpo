@@ -19,6 +19,7 @@
   "st_up_to_date": "Up to date",
   "st_outdated": "Update available",
   "st_not_installed": "Not deployed",
+  "st_reboot_required": "Reboot required",
   "btn_onboard": "Onboard",
   "btn_update_agent": "Update Agent",
   "btn_probe_short": "Probe",

@@ -19,6 +19,7 @@
   "st_up_to_date": "Actualizado",
   "st_outdated": "Actualización disponible",
   "st_not_installed": "Sin agente",
+  "st_reboot_required": "Reinicio pendiente",
   "btn_onboard": "Incorporar",
   "btn_update_agent": "Actualizar agente",
   "btn_probe_short": "Sondear",

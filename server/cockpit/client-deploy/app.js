@@ -334,7 +334,10 @@
         el("td", { text: h.ip || h.dns_host || "-" }),
         el("td", { text: h.distro || "-" }),
         el("td", { text: h.agent_version || "-" }),
-        el("td", {}, [el("span", { class: stCls, text: stTxt })]),
+        el("td", {}, [
+          el("span", { class: stCls, text: stTxt }),
+          h.reboot_required ? el("span", { class: "badge warn", style: "margin-left:6px;", text: t("st_reboot_required") }) : null,
+        ]),
         el("td", {}, [acts]),
       ]));
     });

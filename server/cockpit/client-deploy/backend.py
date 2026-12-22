@@ -509,6 +509,7 @@ def build_state() -> dict[str, Any]:
             "agent_sha256": inst_sha,
             "status": classify_agent_status(inst_ver, latest, inst_sha, latest_sha),
             "active_user": inv.get("active_user") or "",
+            "reboot_required": bool(inv.get("reboot_required")),
             "updated_at": inv.get("updated_at") or inv.get("timestamp") or "",
             "ad_enabled": ad.get("ad_enabled"),
         })
