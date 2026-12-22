@@ -4,8 +4,8 @@
 
 - **Last updated:** 2026-12-22
 - **Active milestone:** **v2.1.3 Published (`main`) + Active `dev` (`v2.2` features)** — `main` ships **v2.1.1** (`primaryGroupID` `Domain Users`/`Domain Computers` AD fix), **v2.1.2** (Fedora 45 SELinux Enforcing `cifs.upcall` Kerberos SSO mounts via `KCM:` + `systemd-run` `mount_t` transition), and **v2.1.3** (Firefox 138+ profile manager blocking via `BlockAboutProfiles`/`DisableProfileRefresh` + Chrome Guest mode disable, 77/77 tests passing). On `dev`: Debian 13 `trixie-backports` Samba 4.25.x default + `additional-dc` terminology, neutral `browser_kerberos_sso` SPNEGO browser GPO, `examples/moodle-ad-sso/` (HTTPS `:443`), Cockpit `:9090` domain CA TLS, `R-27..R-40`, Debian `rfkill` guard, `offline_sync.py`, and **86/86 tests passing**.
-- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** Continue `v2.2` items on `dev` (wire `offline_sync.py` to an optional GPO toggle / systemd user timer, surface `reboot_required` badge in `client-deploy`, `--role additional-dc`, dedicated Samba+`winbind` `--role fileserver`, and `firewalld` design from [BACKLOG.md](BACKLOG.md)).
+- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(1 **P0 SECURITY** open item: **R-41** — cross-user `rwx` on `[Users]` share, 0/5 Small UI Polish)*
+- **Next agreed step:** **FIRST THING TOMORROW — Fix `R-41` (CRITICAL SECURITY)** in `linux-ad-gpo` (`shares_store.py` / `share-ctl.sh` / `folder_redirection.py`) and release a security patch on **`main`** (`v2.1.4`) + **`dev`**, then verify live with `601-01` vs `jvelez`/`m.smith` on `v2-dc01`.
 
 ---
 

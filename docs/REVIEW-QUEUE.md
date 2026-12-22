@@ -7,7 +7,13 @@ _Last updated: 2026-12-22_
 
 ## Open
 
-_(empty — all review items resolved)_
+- **R-41 · 🚨 CRITICAL SECURITY — Cross-user `rwx` on `[Users]` / per-user redirected shares (`v2.1.x` public patch needed!):** Confirmed live on `v2-dc01` (`/srv/samba/shares/Users`): `linux-ad-gpo-share` sets `group:users:rwx` + `default:group:users:rwx` + `inherit permissions = yes` + `force directory mode = 2770` on the parent `[Users]` share (`valid users = @"Domain Users"`). Every subdirectory (`601-01`, `901-01`, `jvelez`, `m.smith`) inherits `drwxrws---+ <owner> users` with `group:users:rwx` — **any domain user (student) can browse, edit, and delete ANY other user's (including teachers') redirected folders.**
+  - **Fix plan (tomorrow, #1 priority — ship on both `dev` and `main` security release):**
+    1. For per-user / folder-redirection root shares (`[Users]`): use Windows-standard **CREATOR OWNER** semantics — parent directory `0711` / `1771` (or POSIX ACL `group:users:x` / `--x` traverse only + no listing, or `access based share enum = yes` + `hide unreadable = yes`) so users can enter only their own `<user>` folder.
+    2. Each `<user>` subdir: owned by `<user>:root` (or `0700 <user>:"Domain Admins"`), **zero** `group:users:rwx` / `default:group:users:rwx`.
+    3. Fix `shares_store.py` / `share-ctl.sh` / `client/agent/folder_redirection.py` to support a dedicated `per-user` / `home` share mode instead of reusing the collaborative group-`rwx` template.
+    4. Also add a migration/audit command to fix existing shares on already-deployed DCs (like `v2-dc01`).
+    5. Verify live with `601-01` trying to list/read/write/delete `jvelez` and `m.smith` (must get `Permission denied`).
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
 _(empty — 0/5)_
