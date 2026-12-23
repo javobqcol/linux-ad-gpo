@@ -3,22 +3,18 @@
 > Things the maintainer flagged (or found during live tests) that need a decision or a fix **before** being implemented.
 > Rule: nothing here gets coded without agreement. Close an item by moving it to *Resolved* with the commit hash.
 
-_Last updated: 2026-12-22_
+_Last updated: 2026-12-23_
 
 ## Open
 
-- **R-41 · 🚨 CRITICAL SECURITY — Cross-user `rwx` on `[Users]` / per-user redirected shares (`v2.1.x` public patch needed!):** Confirmed live on `v2-dc01` (`/srv/samba/shares/Users`): `linux-ad-gpo-share` sets `group:users:rwx` + `default:group:users:rwx` + `inherit permissions = yes` + `force directory mode = 2770` on the parent `[Users]` share (`valid users = @"Domain Users"`). Every subdirectory (`601-01`, `901-01`, `jvelez`, `m.smith`) inherits `drwxrws---+ <owner> users` with `group:users:rwx` — **any domain user (student) can browse, edit, and delete ANY other user's (including teachers') redirected folders.**
-  - **Fix plan (tomorrow, #1 priority — ship on both `dev` and `main` security release):**
-    1. For per-user / folder-redirection root shares (`[Users]`): use Windows-standard **CREATOR OWNER** semantics — parent directory `0711` / `1771` (or POSIX ACL `group:users:x` / `--x` traverse only + no listing, or `access based share enum = yes` + `hide unreadable = yes`) so users can enter only their own `<user>` folder.
-    2. Each `<user>` subdir: owned by `<user>:root` (or `0700 <user>:"Domain Admins"`), **zero** `group:users:rwx` / `default:group:users:rwx`.
-    3. Fix `shares_store.py` / `share-ctl.sh` / `client/agent/folder_redirection.py` to support a dedicated `per-user` / `home` share mode instead of reusing the collaborative group-`rwx` template.
-    4. Also add a migration/audit command to fix existing shares on already-deployed DCs (like `v2-dc01`).
-    5. Verify live with `601-01` trying to list/read/write/delete `jvelez` and `m.smith` (must get `Permission denied`).
+_(none)_
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
-_(empty — 0/5)_
+- Dolphin *Remotos* sidebar shows the empty `Users` backing `cifs` mount alongside redirected `Documentos` (GNOME Files hides it cleanly; ultra-low priority — keep `Users` mounted because `folder_redirection.py` bind-mounts over it; revisit only if mounting `//server/Users/<user>` directly or hiding via KDE Solid is ever worth it). *(1/5)*
 
 ## Resolved
+
+- **R-41 · 🚨 CRITICAL SECURITY — Cross-user `rwx` on `[Users]` / per-user redirected shares (`710292a`, verified live 2026-12-23, patched on `main` `v2.1.4`):** Added dedicated `per-user` share mode (alias: `home`) in `server/api/shares_store.py` and `server/scripts/share-ctl.sh` with `hide unreadable = yes`, `access based share enum = yes`, `inherit permissions = no`, `inherit acls = no`, `create/force create mode = 0600`, `directory/force directory mode = 0700`, sticky root `1730` (`g:<group>:wx` traverse/create only, zero `default:group:users`), and Windows CREATOR-OWNER NTACL (`O:LAG:DAD:(A;OICI;FA;;;LA)(A;OICI;FA;;;DA)(A;OICIIO;FA;;;CO)(A;;0x100024;;;{sid})`). Added `linux-ad-gpo-share harden-per-user <name> [--dry-run]` migration to strip legacy ACLs recursively, reset subdirs to owner `:root` `0700`/`0600`, and reapply owner/admin NTACLs. Fixed misleading `Users --mode rw` example in `share-ctl.sh` and `docs/man/linux-ad-gpo.8`. Verified live on `v2-dc01` (`601-01`, `901-01`, `jvelez`, `m.smith`): zero `group:users` ACLs, Dolphin shows empty `Users` root. *(88/88 tests OK.)*
 
 - **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer` (2026-12-22):** Added `remove_inventory_files()` in `server/cockpit/ad-directory/backend.py` to remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive stem match) during `delete-computer` and audit `removed_inventory`. One-way cascade only (deleting from *Fleet Inventory* never deletes the AD object).
 - **R-40 · `client-deploy` explicit `known_hosts` reset button (2026-12-22):** Added `is_host_key_mismatch()` and `forget_known_host()` (`forget_host_key` CLI action running `ssh-keygen -f /root/.ssh/known_hosts -R <host>`) in `server/cockpit/client-deploy/backend.py`; kept `StrictHostKeyChecking` enabled globally. In `app.js` + `i18n/{en,es}.json`, Probe and Deploy detect host-key mismatch errors and display an explicit per-host **"Forget old SSH host key"** button.
