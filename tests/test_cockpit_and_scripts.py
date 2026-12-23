@@ -346,6 +346,64 @@ class TestCockpitAndScripts(unittest.TestCase):
             self.assertFalse((Path(td) / "data" / "projects").exists())
             self.assertNotIn("[projects]", (Path(td) / "shares.conf").read_text(encoding="utf-8"))
 
+    def test_r41_per_user_share_mode_and_harden_migration(self) -> None:
+        """R-41: per-user/home mode disables group-rwx inheritance and hardens existing subdirs to 0700/0600."""
+        script = REPO_ROOT / "server" / "scripts" / "share-ctl.sh"
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td) / "data"
+            env = {
+                **os.environ,
+                "LINUX_AD_GPO_APP_ROOT": str(REPO_ROOT),
+                "LINUX_AD_GPO_SHARES_D": str(Path(td) / "shares.d"),
+                "LINUX_AD_GPO_SHARES_CONF": str(Path(td) / "shares.conf"),
+                "LINUX_AD_GPO_SHARES_ROOT": str(root),
+            }
+            # 1) Create via 'home' alias -> normalized to 'per-user'
+            res_add = subprocess.run(
+                ["bash", str(script), "add", "Users", "--mode", "home", "--group", "Domain Users", "--no-acls", "--no-reload"],
+                capture_output=True, text=True, env=env, check=True,
+            )
+            add_data = json.loads(res_add.stdout)
+            self.assertEqual(add_data["mode"], "per-user")
+            inc_txt = (Path(td) / "shares.conf").read_text(encoding="utf-8")
+            self.assertIn("[Users]", inc_txt)
+            self.assertIn("hide unreadable = yes", inc_txt)
+            self.assertIn("access based share enum = yes", inc_txt)
+            self.assertIn("inherit permissions = no", inc_txt)
+            self.assertIn("inherit acls = no", inc_txt)
+            self.assertIn("force directory mode = 0700", inc_txt)
+            self.assertIn("force create mode = 0600", inc_txt)
+            self.assertNotIn("2770", inc_txt)
+
+            # list reports mode == "per-user"
+            listed = json.loads(subprocess.check_output(["bash", str(script), "list"], text=True, env=env))
+            self.assertEqual(listed[0]["mode"], "per-user")
+
+            # 2) Simulate legacy over-permissive user subdirectories and harden them
+            alice_dir = root / "Users" / "alice"
+            alice_file = alice_dir / "secret.txt"
+            alice_dir.mkdir(parents=True)
+            alice_file.write_text("private", encoding="utf-8")
+            os.chmod(alice_dir, 0o2770)
+            os.chmod(alice_file, 0o660)
+
+            dry = json.loads(subprocess.check_output(
+                ["bash", str(script), "harden-per-user", "Users", "--dry-run", "--no-reload"],
+                text=True, env=env,
+            ))
+            self.assertTrue(dry["dry_run"])
+            self.assertEqual(dry["subdirs"], ["alice"])
+            self.assertEqual(os.stat(alice_dir).st_mode & 0o777, 0o770)
+
+            hardened = json.loads(subprocess.check_output(
+                ["bash", str(script), "harden-per-user", "Users", "--no-acls", "--no-reload"],
+                text=True, env=env,
+            ))
+            self.assertTrue(hardened["ok"])
+            self.assertEqual(hardened["mode"], "per-user")
+            self.assertEqual(os.stat(alice_dir).st_mode & 0o7777, 0o700)
+            self.assertEqual(os.stat(alice_file).st_mode & 0o7777, 0o600)
+
     def test_r23_flatpak_catalog_search_and_offline_fallback(self) -> None:
         """R-23: Flatpak search supports Flathub API v2, offline neutral catalog fallback, and UI wiring."""
         mod = _load_module("plasma_gpo_backend_r23", REPO_ROOT / "server" / "cockpit" / "plasma-gpo" / "backend.py")

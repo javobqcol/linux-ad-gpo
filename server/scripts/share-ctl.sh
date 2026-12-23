@@ -4,7 +4,8 @@
 #
 # Usage:
 #   linux-ad-gpo-share list
-#   linux-ad-gpo-share add <name> [--mode ro|rw] [--group "Domain Users"] [--comment "..."]
+#   linux-ad-gpo-share add <name> [--mode ro|rw|per-user|home] [--group "Domain Users"] [--comment "..."]
+#   linux-ad-gpo-share harden-per-user <name> [--group "Domain Users"] [--dry-run] [--no-reload]
 #   linux-ad-gpo-share remove <name> [--delete-data]
 #   linux-ad-gpo-share rebuild
 set -euo pipefail
@@ -45,7 +46,8 @@ parser = argparse.ArgumentParser(
     epilog=(
         "Examples:\n"
         "  sudo linux-ad-gpo-share list\n"
-        "  sudo linux-ad-gpo-share add Users --mode rw --group \"Domain Users\" --comment \"User Folders\"\n"
+        "  sudo linux-ad-gpo-share add Users --mode per-user --group \"Domain Users\" --comment \"User Folders\"\n"
+        "  sudo linux-ad-gpo-share harden-per-user Users --group \"Domain Users\"\n"
         "  sudo linux-ad-gpo-share add Shared --mode ro --group \"Domain Users\"\n"
         "  sudo linux-ad-gpo-share remove Shared\n"
         "  sudo linux-ad-gpo-share rebuild\n\n"
@@ -59,11 +61,27 @@ sub.add_parser("rebuild", help="Rebuild /etc/samba/shares.conf from shares.d/ an
 
 p_add = sub.add_parser("add", help="Create or update a confined Samba share under /srv/samba/shares/<name>")
 p_add.add_argument("name", help="Share name (alphanumeric, -, _, .)")
-p_add.add_argument("--mode", choices=["ro", "rw"], default="rw", help="Access mode for --group (default: rw)")
+p_add.add_argument(
+    "--mode",
+    choices=["ro", "rw", "per-user", "home"],
+    default="rw",
+    help="Access mode for --group: ro, rw, or per-user (alias: home) for isolated user folders (default: rw)",
+)
 p_add.add_argument("--group", default="Domain Users", help="AD group granted access (default: 'Domain Users')")
 p_add.add_argument("--comment", default="", help="Optional Samba share description")
 p_add.add_argument("--no-acls", action="store_true", help="Skip POSIX/NTACL setup on the share directory")
 p_add.add_argument("--no-reload", action="store_true", help="Do not reload samba-ad-dc after writing config")
+
+p_harden = sub.add_parser(
+    "harden-per-user",
+    help="Migrate an existing share (e.g. legacy Users share) to strict per-user CREATOR-OWNER isolation",
+)
+p_harden.add_argument("name", help="Existing share name to harden")
+p_harden.add_argument("--group", default=None, help="Override AD group granted traverse/create access")
+p_harden.add_argument("--comment", default=None, help="Override share description")
+p_harden.add_argument("--dry-run", action="store_true", help="Report subdirectories that would be hardened without changing anything")
+p_harden.add_argument("--no-acls", action="store_true", help="Skip POSIX/NTACL updates (config rewrite only)")
+p_harden.add_argument("--no-reload", action="store_true", help="Do not reload samba-ad-dc after writing config")
 
 p_rm = sub.add_parser("remove", help="Remove a managed Samba share definition")
 p_rm.add_argument("name", help="Share name to remove")
@@ -87,6 +105,16 @@ try:
             comment=args.comment,
             apply_acls=not args.no_acls,
             reload_smb=not args.no_reload,
+        )
+        print(json.dumps(res, indent=2))
+    elif args.cmd == "harden-per-user":
+        res = store.harden_per_user_share(
+            args.name,
+            group=args.group,
+            comment=args.comment,
+            apply_acls=not args.no_acls,
+            reload_smb=not args.no_reload,
+            dry_run=args.dry_run,
         )
         print(json.dumps(res, indent=2))
     elif args.cmd == "remove":

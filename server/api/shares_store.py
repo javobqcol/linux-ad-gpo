@@ -23,11 +23,24 @@ RESERVED_SHARES: frozenset[str] = frozenset({
 })
 
 
+VALID_SHARE_MODES: frozenset[str] = frozenset({"ro", "rw", "per-user"})
+
+
+def normalize_share_mode(raw_mode: str) -> str:
+    """Normalize share mode string; 'home' is accepted as an alias for 'per-user'."""
+    m = str(raw_mode or "").strip().lower()
+    if m == "home":
+        return "per-user"
+    if m in VALID_SHARE_MODES:
+        return m
+    return "ro"
+
+
 @dataclass(frozen=True)
 class ShareSpec:
     name: str
     path: str
-    mode: str  # "ro" | "rw"
+    mode: str  # "ro" | "rw" | "per-user"
     group: str
     comment: str = ""
 
@@ -49,26 +62,47 @@ def sanitize_comment(raw_comment: str) -> str:
 
 
 def render_share_stanza(spec: ShareSpec) -> str:
-    ro = "no" if spec.mode == "rw" else "yes"
+    is_per_user = spec.mode == "per-user"
+    ro = "yes" if spec.mode == "ro" else "no"
     lines = [
         f"# Managed by linux-ad-gpo-share ({spec.name}). Do not edit /etc/samba/smb.conf.",
         f"[{spec.name}]",
     ]
     if spec.comment:
         lines.append(f"    comment = {spec.comment}")
-    lines.extend([
-        f"    path = {spec.path}",
-        f"    read only = {ro}",
-        "    browseable = yes",
-        "    guest ok = no",
-        f'    valid users = @"{spec.group}"',
-        "    acl_xattr:ignore system acls = no",
-        "    inherit permissions = yes",
-        "    create mask = 0664",
-        "    force create mode = 0660",
-        "    directory mask = 2775",
-        "    force directory mode = 2770",
-    ])
+    if is_per_user:
+        # Strict CREATOR-OWNER semantics: root is traverse/create-only (no listing),
+        # hide unreadable hides other users' folders, new subfolders/files are 0700/0600.
+        lines.extend([
+            f"    path = {spec.path}",
+            f"    read only = {ro}",
+            "    browseable = yes",
+            "    guest ok = no",
+            f'    valid users = @"{spec.group}"',
+            "    hide unreadable = yes",
+            "    access based share enum = yes",
+            "    acl_xattr:ignore system acls = no",
+            "    inherit permissions = no",
+            "    inherit acls = no",
+            "    create mask = 0600",
+            "    force create mode = 0600",
+            "    directory mask = 0700",
+            "    force directory mode = 0700",
+        ])
+    else:
+        lines.extend([
+            f"    path = {spec.path}",
+            f"    read only = {ro}",
+            "    browseable = yes",
+            "    guest ok = no",
+            f'    valid users = @"{spec.group}"',
+            "    acl_xattr:ignore system acls = no",
+            "    inherit permissions = yes",
+            "    create mask = 0664",
+            "    force create mode = 0660",
+            "    directory mask = 2775",
+            "    force directory mode = 2770",
+        ])
     return "\n".join(lines) + "\n"
 
 
@@ -104,16 +138,108 @@ def _resolve_ad_group_sid(group: str) -> str | None:
     return None
 
 
-def apply_share_permissions(path: Path, *, mode: str, group: str) -> dict[str, Any]:
-    """Apply consistent POSIX + default ACL + inheritable NTACL (OICI) on a Samba AD DC share dir."""
-    path.mkdir(parents=True, exist_ok=True)
-    is_rw = mode == "rw"
-    os.chmod(path, 0o2775 if is_rw else 0o0755)
+def _resolve_uid_to_sid(uid: int) -> str | None:
+    res = subprocess.run(
+        ["wbinfo", f"--uid-to-sid={uid}"],
+        capture_output=True, text=True, check=False, timeout=5,
+    )
+    if res.returncode == 0:
+        tok = res.stdout.strip().split()[0] if res.stdout.strip() else ""
+        if tok.startswith("S-1-5-"):
+            return tok
+    return None
 
-    info: dict[str, Any] = {"gid": None, "sid": None, "ntacl_applied": False, "posix_acl_applied": False}
+
+def _strip_group_other_perms_recursive(root: Path) -> int:
+    """Clear group/other rwx bits on every existing entry inside a per-user directory."""
+    changed = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dp = Path(dirpath)
+        for p in [dp, *(dp / d for d in dirnames), *(dp / f for f in filenames)]:
+            try:
+                if p.is_symlink():
+                    continue
+                st = p.lstat()
+                new_mode = st.st_mode & 0o700
+                if p.is_dir() and (new_mode & 0o700) == 0:
+                    new_mode = 0o700
+                if (st.st_mode & 0o7777) != new_mode:
+                    os.chmod(p, new_mode)
+                    changed += 1
+            except OSError:
+                continue
+    return changed
+
+
+def apply_share_permissions(path: Path, *, mode: str, group: str) -> dict[str, Any]:
+    """Apply consistent POSIX + default ACL + inheritable NTACL on a Samba AD DC share dir.
+
+    Modes:
+      - ``ro`` / ``rw``: collaborative group share with OICI + POSIX default ACL inheritance.
+      - ``per-user``: CREATOR-OWNER isolation (sticky root ``1730`` traverse/create-only,
+        zero ``group:users`` read/list or default ACLs, ``CO`` inherit-only Full Control).
+    """
+    clean_mode = normalize_share_mode(mode)
+    path.mkdir(parents=True, exist_ok=True)
+    info: dict[str, Any] = {
+        "mode": clean_mode,
+        "gid": None,
+        "sid": None,
+        "ntacl_applied": False,
+        "posix_acl_applied": False,
+    }
     gid = _resolve_ad_group_gid(group)
+    sid = _resolve_ad_group_sid(group)
+    info["gid"] = gid
+    info["sid"] = sid
+
+    if clean_mode == "per-user":
+        # Remove any stale collaborative ACLs/default ACLs first.
+        if shutil.which("setfacl"):
+            subprocess.run(
+                ["setfacl", "-b", str(path)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=8,
+            )
+        if gid is not None:
+            if os.geteuid() == 0:
+                try:
+                    os.chown(path, 0, gid)
+                except OSError:
+                    pass
+            # Sticky bit + group traverse/create-subdir only (NO read/list bit).
+            os.chmod(path, 0o1730)
+            if shutil.which("setfacl"):
+                # Ensure Domain Admins can manage root if resolvable; never add Domain Users default ACLs.
+                da_gid = _resolve_ad_group_gid("Domain Admins")
+                acl_spec = f"g:{gid}:wx"
+                if da_gid is not None:
+                    acl_spec = f"{acl_spec},g:{da_gid}:rwx"
+                r_acl = subprocess.run(
+                    ["setfacl", "-m", acl_spec, str(path)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=8,
+                )
+                info["posix_acl_applied"] = r_acl.returncode == 0
+        else:
+            # Fail closed if AD group cannot be resolved.
+            os.chmod(path, 0o1700)
+
+        if sid and shutil.which("samba-tool"):
+            # Windows Creator-Owner semantics:
+            # - Local Admin & Domain Admins: Full Control (this folder, subfolders, files)
+            # - Creator Owner (CO): Full Control (subfolders and files ONLY)
+            # - Target AD group: SYNCHRONIZE | FILE_TRAVERSE | FILE_ADD_SUBDIRECTORY (0x100024) on THIS folder only
+            #   (cannot list other users' folders, cannot read/write/delete them, cannot drop loose files in root)
+            sddl = f"O:LAG:DAD:(A;OICI;FA;;;LA)(A;OICI;FA;;;DA)(A;OICIIO;FA;;;CO)(A;;0x100024;;;{sid})"
+            r_nt = subprocess.run(
+                ["samba-tool", "ntacl", "set", sddl, str(path)],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=8,
+            )
+            info["ntacl_applied"] = r_nt.returncode == 0
+        return info
+
+    is_rw = clean_mode == "rw"
+    os.chmod(path, 0o2775 if is_rw else 0o0755)
     if gid is not None:
-        info["gid"] = gid
         if os.geteuid() == 0:
             try:
                 os.chown(path, 0, gid)
@@ -127,9 +253,7 @@ def apply_share_permissions(path: Path, *, mode: str, group: str) -> dict[str, A
             )
             info["posix_acl_applied"] = r_acl.returncode == 0
 
-    sid = _resolve_ad_group_sid(group)
     if sid and shutil.which("samba-tool"):
-        info["sid"] = sid
         # Inheritable (OICI) NTACL: Local Admin Full Access + Target AD Group Full Access (rw) or Read/Execute (ro)
         grp_rights = "FA" if is_rw else "0x1200a9"
         sddl = f"O:LAG:{sid}D:(A;OICI;FA;;;LA)(A;OICI;{grp_rights};;;{sid})"
@@ -189,7 +313,12 @@ class SambaShareStore:
                 if sec.strip().lower() in RESERVED_SHARES:
                     continue
                 ro_raw = cp.get(sec, "read only", fallback="yes").strip().lower()
-                mode = "ro" if ro_raw in ("yes", "true", "1", "on") else "rw"
+                force_dir = cp.get(sec, "force directory mode", fallback="").strip()
+                hide_unreadable = cp.get(sec, "hide unreadable", fallback="no").strip().lower()
+                if force_dir == "0700" and hide_unreadable in ("yes", "true", "1", "on"):
+                    mode = "per-user"
+                else:
+                    mode = "ro" if ro_raw in ("yes", "true", "1", "on") else "rw"
                 out.append({
                     "name": sec.strip(),
                     "path": cp.get(sec, "path", fallback="").strip(),
@@ -211,7 +340,7 @@ class SambaShareStore:
         reload_smb: bool = True,
     ) -> dict[str, Any]:
         name = validate_share_name(raw_name)
-        clean_mode = "rw" if str(mode or "").strip().lower() == "rw" else "ro"
+        clean_mode = normalize_share_mode(mode)
         clean_group = sanitize_group_name(group)
         clean_comment = sanitize_comment(comment)
 
@@ -271,5 +400,119 @@ class SambaShareStore:
             "name": name,
             "removed": existed,
             "data_deleted": data_deleted,
+            "reloaded": reloaded,
+        }
+
+    def harden_per_user_share(
+        self,
+        raw_name: str,
+        *,
+        group: str | None = None,
+        comment: str | None = None,
+        apply_acls: bool = True,
+        reload_smb: bool = True,
+        dry_run: bool = False,
+    ) -> dict[str, Any]:
+        """Migrate an existing share (e.g. legacy ``[Users]`` created with ``--mode rw``) to ``per-user`` isolation.
+
+        Strips inherited ``group:users:rwx`` / ``default:group:users:rwx`` ACLs from the root and every
+        existing user subdirectory, sets root to sticky traverse/create-only (``1730``), locks each
+        user subdirectory and its contents to owner-only (``0700``/``0600``), rewrites the drop-in
+        stanza with ``hide unreadable = yes`` + ``inherit permissions = no``, and reloads Samba.
+        """
+        name = validate_share_name(raw_name)
+        conf_file = self.shares_d / f"{name}.conf"
+        target_dir = (self.data_root / name).resolve()
+        if target_dir.parent != self.data_root.resolve():
+            raise ValueError("Share path escapes data root")
+        if not target_dir.is_dir():
+            raise ValueError(f"Share directory does not exist: {target_dir}")
+
+        existing_group = "Domain Users"
+        existing_comment = ""
+        if conf_file.is_file():
+            cp = configparser.RawConfigParser(interpolation=None, strict=False)
+            cp.read(conf_file, encoding="utf-8")
+            for sec in cp.sections():
+                if sec.strip().lower() == name.lower():
+                    vu = cp.get(sec, "valid users", fallback="").strip()
+                    m_grp = re.search(r'@"([^"]+)"', vu)
+                    if m_grp:
+                        existing_group = m_grp.group(1)
+                    existing_comment = cp.get(sec, "comment", fallback="").strip()
+                    break
+
+        clean_group = sanitize_group_name(group if group is not None else existing_group)
+        clean_comment = sanitize_comment(comment if comment is not None else existing_comment)
+
+        subdirs = sorted(p for p in target_dir.iterdir() if p.is_dir() and not p.is_symlink())
+        if dry_run:
+            return {
+                "ok": True,
+                "dry_run": True,
+                "name": name,
+                "path": str(target_dir),
+                "group": clean_group,
+                "subdirs": [p.name for p in subdirs],
+            }
+
+        acl_info: dict[str, Any] = {}
+        if apply_acls:
+            acl_info = apply_share_permissions(target_dir, mode="per-user", group=clean_group)
+
+        hardened: list[dict[str, Any]] = []
+        da_gid = _resolve_ad_group_gid("Domain Admins") if apply_acls else None
+        for sub in subdirs:
+            st = sub.lstat()
+            owner_uid = st.st_uid
+            entry: dict[str, Any] = {"name": sub.name, "uid": owner_uid, "chmod_changed": 0, "ntacl_applied": False}
+            if apply_acls and shutil.which("setfacl"):
+                subprocess.run(
+                    ["setfacl", "-bR", str(sub)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=30,
+                )
+            if os.geteuid() == 0:
+                try:
+                    os.chown(sub, owner_uid, 0)
+                except OSError:
+                    pass
+            entry["chmod_changed"] = _strip_group_other_perms_recursive(sub)
+            os.chmod(sub, 0o700)
+
+            if apply_acls and da_gid is not None and shutil.which("setfacl"):
+                subprocess.run(
+                    ["setfacl", "-m", f"g:{da_gid}:rwx,d:g:{da_gid}:rwx", str(sub)],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=15,
+                )
+            if apply_acls and shutil.which("samba-tool"):
+                owner_sid = _resolve_uid_to_sid(owner_uid) if owner_uid != 0 else None
+                if owner_sid:
+                    sddl = f"O:{owner_sid}G:DAD:(A;OICI;FA;;;{owner_sid})(A;OICI;FA;;;LA)(A;OICI;FA;;;DA)"
+                    r_nt = subprocess.run(
+                        ["samba-tool", "ntacl", "set", sddl, str(sub)],
+                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False, timeout=15,
+                    )
+                    entry["ntacl_applied"] = r_nt.returncode == 0
+            hardened.append(entry)
+
+        spec = ShareSpec(
+            name=name,
+            path=str(target_dir),
+            mode="per-user",
+            group=clean_group,
+            comment=clean_comment,
+        )
+        _write_atomic(conf_file, render_share_stanza(spec), mode=0o644)
+        self.rebuild_include()
+        reloaded = self.reload_samba() if reload_smb else False
+        return {
+            "ok": True,
+            "name": name,
+            "path": str(target_dir),
+            "mode": "per-user",
+            "group": clean_group,
+            "file": str(conf_file),
+            "root_acls": acl_info,
+            "subdirs_hardened": hardened,
             "reloaded": reloaded,
         }
