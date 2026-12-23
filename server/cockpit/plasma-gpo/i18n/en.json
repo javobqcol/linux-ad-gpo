@@ -244,5 +244,9 @@
   "fr_dir_download": "Downloads",
   "fr_dir_pictures": "Pictures",
   "fr_dir_music": "Music",
-  "fr_dir_videos": "Videos"
+  "fr_dir_videos": "Videos",
+  "sec_folder_backup": "Compressed Folder Backup (HTTPS, Offline-Safe)",
+  "hint_folder_backup": "Keeps files 100% on local SSD (no freezes on unstable Wi-Fi) and syncs compressed .tar.gz archives over HTTPS with zero SSH/shell. Pulls & restores automatically on a replacement PC before uploading, and keeps one previous generation.",
+  "fld_fb_master": "Enable automatic HTTPS folder backup",
+  "fld_fb_folders": "Folders to Back Up"
 }

@@ -244,5 +244,9 @@
   "fr_dir_download": "Descargas",
   "fr_dir_pictures": "Imágenes",
   "fr_dir_music": "Música",
-  "fr_dir_videos": "Vídeos"
+  "fr_dir_videos": "Vídeos",
+  "sec_folder_backup": "Respaldo Comprimido de Carpetas (HTTPS, Apto para Wi-Fi)",
+  "hint_folder_backup": "Mantiene los archivos 100% en el SSD local (cero cuelgues si falla el Wi-Fi) y sincroniza copias .tar.gz comprimidas por HTTPS sin SSH ni shell. En un PC de reemplazo restaura automáticamente antes de subir, y conserva una versión anterior.",
+  "fld_fb_master": "Activar respaldo automático HTTPS",
+  "fld_fb_folders": "Carpetas a respaldar"
 }

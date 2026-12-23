@@ -22,10 +22,11 @@ from pathlib import Path
 
 from .api_client import CoreApiClient
 from .avatar import sync_user_avatar
+from .backup_client import sync_folder_backup_https
 from .browsers import apply_browser_policies, merge_firefox_dropins, sync_user_nss_ca
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
-from .folder_redirection import sync_folder_redirection
+from .folder_redirection import XDG_FOLDER_MAP, _parse_user_dirs, _resolve_local_xdg_dir, sync_folder_redirection
 from .gnome_dconf import sync_gnome_dconf
 from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
@@ -344,6 +345,31 @@ def run_full_sync(config: AgentConfig) -> int:
                         config, uid=cur_uid, gid=ugid, username=cur_user, uhome=uhome,
                         rules=rules,
                     )
+
+                    if rules.get("folder_backup_enabled") is True and config.api_urls:
+                        tok_path = Path(config.token_file)
+                        api_tok = tok_path.read_text(encoding="utf-8", errors="ignore").strip() if tok_path.is_file() else ""
+                        raw_bf = rules.get("folder_backup_folders") if isinstance(rules.get("folder_backup_folders"), list) else []
+                        bf_codes = [str(f).strip().upper() for f in raw_bf if str(f).strip().upper() in XDG_FOLDER_MAP]
+                        if api_tok and bf_codes:
+                            home_p = Path(uhome)
+                            ud_file = home_p / ".config" / "user-dirs.dirs"
+                            ud_map = _parse_user_dirs(ud_file.read_text(encoding="utf-8", errors="ignore")) if ud_file.is_file() else {}
+                            for fcode in bf_codes:
+                                xdg_k, canon_name = XDG_FOLDER_MAP[fcode]
+                                loc_dir = _resolve_local_xdg_dir(home_p, ud_map, xdg_k, canon_name)
+                                sync_folder_backup_https(
+                                    server_url=config.api_urls[0],
+                                    token=api_tok,
+                                    ca_cert=config.ca_cert,
+                                    username=cur_user,
+                                    folder_name=canon_name,
+                                    local_dir=loc_dir,
+                                    state_dir=config.cache_dir,
+                                    host=config.hostname_short,
+                                    uid=cur_uid,
+                                    gid=ugid,
+                                )
 
                     sync_user_avatar(
                         config,

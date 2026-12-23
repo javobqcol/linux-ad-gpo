@@ -3,9 +3,9 @@
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
 - **Last updated:** 2026-12-23
-- **Active milestone:** **v2.1.4 Security Patch (`main`) + Active `dev` (`v2.2` features)** — `main` ships **v2.1.1** (`primaryGroupID` `Domain Users`/`Domain Computers` AD fix), **v2.1.2** (Fedora 45 SELinux Enforcing `cifs.upcall` Kerberos SSO mounts), **v2.1.3** (Firefox 138+ profile manager blocking + Chrome Guest mode disable), and **v2.1.4** (`R-41` security patch: `per-user` share isolation + `harden-per-user` migration). On `dev`: Debian 13 `trixie-backports` Samba 4.25.x default + `additional-dc` terminology, neutral `browser_kerberos_sso`, `examples/moodle-ad-sso/`, Cockpit `:9090` domain CA TLS, `R-27..R-41`, Debian `rfkill` guard, zero-shell HTTPS compressed folder backup/restore (`backup_store.py` + `backup_client.py`), and **90/90 tests passing**.
+- **Active milestone:** **v2.1.4 Security Patch (`main`) + Active `dev` (`v2.2` features)** — `main` ships **v2.1.1** (`primaryGroupID` `Domain Users`/`Domain Computers` AD fix), **v2.1.2** (Fedora 45 SELinux Enforcing `cifs.upcall` Kerberos SSO mounts), **v2.1.3** (Firefox 138+ profile manager blocking + Chrome Guest mode disable), and **v2.1.4** (`R-41` security patch: `per-user` share isolation + `harden-per-user` migration). On `dev`: Debian 13 `trixie-backports` Samba 4.25.x default + `additional-dc` terminology, neutral `browser_kerberos_sso`, `examples/moodle-ad-sso/`, Cockpit `:9090` domain CA TLS, `R-27..R-41`, Debian `rfkill` guard, zero-shell compressed **HTTPS folder backup** end-to-end (`backup_store.py` + `backup_client.py` + GPO engine + Cockpit `plasma-gpo` EN/ES + `sync.py`), and **90/90 tests passing**.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
-- **Next agreed step:** Wire optional GPO toggle for HTTPS folder backup (`gpo_engine.py` + `plasma-gpo` + client sync) when ready.
+- **Next agreed step:** Live test HTTPS folder backup (including PC replacement restore) on a lab workstation.
 
 ---
 
