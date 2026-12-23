@@ -55,6 +55,8 @@ class ServerConfig:
     tokens_dir: str = "/etc/linux-ad-gpo/tokens.d"
     extensions_dir: str = "/etc/linux-ad-gpo/extensions.d"
     inventory_dir: str = "/var/lib/linux-ad-gpo/inventory"
+    backup_dir: str = "/var/lib/linux-ad-gpo/backups"
+    backup_max_mb: int = 100
     wallpapers_dir: str = "/srv/samba/wallpapers"
     thumb_cache_dir: str = "/tmp/linux-ad-gpo-wp-thumbs"
     audit_log_path: str = "/var/log/linux-ad-gpo/audit.jsonl"
@@ -124,6 +126,8 @@ class ServerConfig:
             tokens_dir=raw.get("TOKENS_DIR", "/etc/linux-ad-gpo/tokens.d"),
             extensions_dir=raw.get("EXTENSIONS_DIR", "/etc/linux-ad-gpo/extensions.d"),
             inventory_dir=raw.get("INVENTORY_DIR", "/var/lib/linux-ad-gpo/inventory"),
+            backup_dir=raw.get("BACKUP_DIR", "/var/lib/linux-ad-gpo/backups"),
+            backup_max_mb=_int("BACKUP_MAX_MB", 100),
             wallpapers_dir=raw.get("WALLPAPERS_DIR", "/srv/samba/wallpapers"),
             thumb_cache_dir=raw.get("THUMB_CACHE_DIR", "/tmp/linux-ad-gpo-wp-thumbs"),
             audit_log_path=raw.get("AUDIT_LOG_PATH", "/var/log/linux-ad-gpo/audit.jsonl"),
