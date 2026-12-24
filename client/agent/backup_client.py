@@ -95,8 +95,13 @@ def safe_extract_targz(
     *,
     uid: int | None = None,
     gid: int | None = None,
+    preserve_newer: bool = True,
 ) -> int:
-    """Safely extract a ``.tar.gz`` into ``target_dir`` (rejecting path traversal / ZipSlip)."""
+    """Safely extract a ``.tar.gz`` into ``target_dir`` (rejecting path traversal / ZipSlip).
+
+    When ``preserve_newer=True``, never overwrites an existing local file whose mtime is newer
+    than the archive entry.
+    """
     dest = Path(target_dir).resolve()
     dest.mkdir(parents=True, exist_ok=True)
     extracted = 0
@@ -113,11 +118,22 @@ def safe_extract_targz(
             if member.isdir():
                 out_path.mkdir(parents=True, exist_ok=True)
             else:
+                if preserve_newer and out_path.is_file():
+                    try:
+                        if out_path.stat().st_mtime > float(member.mtime or 0):
+                            continue
+                    except OSError:
+                        pass
                 out_path.parent.mkdir(parents=True, exist_ok=True)
                 src = tf.extractfile(member)
                 if src is not None:
                     out_path.write_bytes(src.read())
                     os.chmod(out_path, (member.mode & 0o700) or 0o600)
+                    if member.mtime:
+                        try:
+                            os.utime(out_path, (member.mtime, member.mtime))
+                        except OSError:
+                            pass
                     extracted += 1
             if os.geteuid() == 0 and uid is not None and gid is not None:
                 try:

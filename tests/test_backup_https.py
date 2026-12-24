@@ -136,6 +136,17 @@ class TestBackupHttps(unittest.TestCase):
         with self.assertRaises(PermissionError):
             self.ctx.backups.save_backup("student1", "Documents", empty_blob, host="PC2")
 
+        # preserve_newer=True: never overwrite a newer local file with an older backup entry
+        pc3_docs = self.base / "pc3" / "Documents"
+        pc3_docs.mkdir(parents=True)
+        newer_file = pc3_docs / "tarea.txt"
+        newer_file.write_text("newer local work", encoding="utf-8")
+        future_ts = newer_file.stat().st_mtime + 3600
+        os.utime(newer_file, (future_ts, future_ts))
+        saved_blob, _ = self.ctx.backups.read_backup("student1", "Documents")
+        safe_extract_targz(saved_blob, pc3_docs, preserve_newer=True)
+        self.assertEqual(newer_file.read_text(encoding="utf-8"), "newer local work")
+
 
 if __name__ == "__main__":
     unittest.main()
