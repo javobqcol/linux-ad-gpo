@@ -32,5 +32,6 @@
 ## P3 — Future / Optional (v3.0+)
 
 - **Selective Windows AD GPO Interop (SYSVOL):** Evaluate reading safe, portable Windows AD policies (e.g. drive/SMB mappings, browser policies, proxy, basic wallpaper/lock timeout) on Linux — with strict precedence: **`linux-ad-gpo` native policies always override Windows GPOs**.
+- **Optional Copy-Back to Local on Folder Redirection Removal:** Keep safe default (`umount -l`, leaving server files untouched), and optionally offer an explicit opt-in checkbox (with a size cap) mirroring Windows' *"Redirect the folder back to the local userprofile location"*.
 - **Optional Roaming Profiles (Core GPO):** Full roaming profile mode (kept strictly optional with clear caveats about network dependency).
 - **Optional Network Infrastructure Modules:** `BIND9_DLZ` DNS backend option, Kea DHCPv4 + DDNS, FreeRADIUS 802.1X, and local Pacman/Flatpak cache mirrors.
