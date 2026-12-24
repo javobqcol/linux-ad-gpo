@@ -861,6 +861,26 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse((dconf_root / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo").exists())
             m_run.assert_called_once()
 
+    def test_gnome_dconf_extension_allowlist_dropin(self) -> None:
+        """Neutral gnome-extensions.d/*.list unlocks explicit system extensions while blocking user installs."""
+        from client.agent.gnome_dconf import read_allowed_gnome_extensions, render_gnome_dconf
+
+        with tempfile.TemporaryDirectory() as td:
+            ext_d = Path(td)
+            (ext_d / "20-corp.list").write_text("# comment\ncorp-helper@example.internal\ninvalid-no-at\n", encoding="utf-8")
+            allowed = read_allowed_gnome_extensions([ext_d])
+            self.assertEqual(allowed, ["corp-helper@example.internal"])
+
+            db_txt, locks_txt = render_gnome_dconf(
+                {"kiosk_configure_locked": True},
+                allowed_extensions=allowed,
+            )
+            self.assertIn("disable-user-extensions=false", db_txt)
+            self.assertIn("enabled-extensions=['corp-helper@example.internal']", db_txt)
+            self.assertIn("allow-extension-installation=false", db_txt)
+            self.assertIn("/org/gnome/shell/enabled-extensions", locks_txt)
+            self.assertIn("/org/gnome/shell/allow-extension-installation", locks_txt)
+
     def test_r24_hide_unmanaged_epiphany_when_browser_restrictions_active(self) -> None:
         """R-24: hide org.gnome.Epiphany.desktop when managed browser restrictions are active and revert cleanly."""
         uid, gid, user = 20015, 20015, "gnomeuser"

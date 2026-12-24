@@ -69,11 +69,43 @@ def _dconf_str(val: str) -> str:
     return f"'{escaped}'"
 
 
+DEFAULT_GNOME_EXT_DIRS: tuple[Path, ...] = (
+    Path("/etc/linux-ad-gpo/gnome-extensions.d"),
+    Path("/run/linux-ad-gpo/gnome-extensions.d"),
+)
+
+
+def read_allowed_gnome_extensions(dirs: tuple[Path, ...] | list[Path] = DEFAULT_GNOME_EXT_DIRS) -> list[str]:
+    """Read neutral Contract v1 system extension UUID allowlist drop-ins (*.list)."""
+    found: list[str] = []
+    seen: set[str] = set()
+    for d in dirs:
+        if not d.is_dir():
+            continue
+        for f in sorted(d.glob("*.list")):
+            if not f.is_file():
+                continue
+            try:
+                for raw in f.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("#") or "@" not in line:
+                        continue
+                    if "'" in line or '"' in line or "\n" in line:
+                        continue
+                    if line not in seen:
+                        seen.add(line)
+                        found.append(line)
+            except OSError:
+                continue
+    return found
+
+
 def render_gnome_dconf(
     rules: dict[str, Any],
     *,
     desktop_wallpaper_path: str = "",
     lockscreen_wallpaper_path: str = "",
+    allowed_extensions: list[str] | None = None,
 ) -> tuple[str, str]:
     """Render (db_keyfile_text, locks_text) from resolved core GPO rules.
 
@@ -148,7 +180,16 @@ def render_gnome_dconf(
         rules.get("kiosk_unlocked_desktop") is True
         or rules.get("kiosk_configure_locked") is True
     ):
-        set_key("org/gnome/shell", "disable-user-extensions", "true")
+        ext_list = read_allowed_gnome_extensions() if allowed_extensions is None else list(allowed_extensions)
+        if ext_list:
+            # GNOME's disable-user-extensions=true also disables /usr/share/gnome-shell/extensions/.
+            # Lock an explicit allowlist + forbid user installs instead.
+            quoted = ", ".join(f"'{u}'" for u in ext_list)
+            set_key("org/gnome/shell", "disable-user-extensions", "false")
+            set_key("org/gnome/shell", "enabled-extensions", f"[{quoted}]")
+            set_key("org/gnome/shell", "allow-extension-installation", "false")
+        else:
+            set_key("org/gnome/shell", "disable-user-extensions", "true")
 
     # 5. Power / sleep inhibition
     if rules.get("disable_sleep") is True:
