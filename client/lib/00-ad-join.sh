@@ -148,7 +148,7 @@ if [ "$ALREADY_JOINED" = "0" ]; then
         if net --authentication-file="$AUTH_FILE" ads join createcomputer="${AD_JOIN_OU}" -S "$DC_FQDN"; then
             JOIN_OK=1
         else
-            echo "[$HOST_NETBIOS] WARN: could not join into OU=${AD_JOIN_OU}; falling back to Computers container..."
+            echo "[$HOST_NETBIOS] WARN: could not join into ${AD_JOIN_OU}; falling back to Computers container..."
         fi
     fi
     if [ "$JOIN_OK" = "0" ]; then

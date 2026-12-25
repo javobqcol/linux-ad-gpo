@@ -150,7 +150,16 @@ sudo linux-ad-gpo-addon enable client-deploy
 sudo linux-ad-gpo-ext install https://github.com/javobqcol/labwatch.git
 ```
 
-### 3. Desplegar estaciones (desde Cockpit o CLI)
+### 3. Opcional: crear recurso por usuario para Redirección de Carpetas
+
+> **Nunca** uses `--mode rw` para `[Users]` — usa siempre **`--mode per-user`** (aislamiento estricto CREATOR-OWNER). Guía completa (en inglés) en [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md).
+
+```bash
+sudo linux-ad-gpo-share add Users --mode per-user --group "Domain Users" --comment "Carpetas de usuario"
+sudo linux-ad-gpo-share list
+```
+
+### 4. Desplegar estaciones (desde Cockpit o CLI)
 
 Usa **Cockpit (`https://<IP-DC>:9090`) → Despliegue de Clientes** (*Descubrir en LAN* → marcar equipos → *Ejecutar despliegue*), o por consola:
 
@@ -239,7 +248,18 @@ sudo ./tools/vm-lab/lab-dc01.sh snapshot
 sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /ruta/a/distro.iso
 ```
 
-En **VirtualBox** o **VMware**, crea una red NAT (`10.10.0.0/24` con DHCP activo), asigna IP estática `10.10.0.10/24` a `dc01`, conecta los clientes por DHCP con `sshd` activo, toma un snapshot base y ejecuta `server/install.sh` + `client/deploy.sh`.
+### Opción 2: VirtualBox
+
+1. **Red NAT:** *Archivo → Herramientas → Administrador de red → Redes NAT → Crear* (`gpo-v2-net`, `10.10.0.0/24`, **DHCP activo**, puerta de enlace `10.10.0.1`).
+   - Reenvío de puertos opcional desde el host hacia `10.10.0.10`: TCP `9090` (Cockpit), `8760` (API Core), `8443` (LabWatch opcional).
+2. **`dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disco, red **`gpo-v2-net`**, IP estática `10.10.0.10/24`, gateway `10.10.0.1`, DNS `1.1.1.1`. Snapshot `clean-base` → `sudo ./server/install.sh --lang es`.
+3. **Clientes:** 2+ vCPU, 4 GB RAM, 30+ GB disco, red **`gpo-v2-net`** (DHCP), `sshd` activo y DNS apuntando a `10.10.0.10`. Snapshot `clean-base` → Cockpit **Client Deploy** o `./client/deploy.sh`.
+
+### Opción 3: VMware Workstation / Player / ESXi
+
+1. **Red NAT aislada:** *Edit → Virtual Network Editor → Add Network* (ej. `VMnet10`), subred `10.10.0.0/24`, **NAT activo** (gateway típico `10.10.0.2`), **DHCP activo** (`10.10.0.100–200`), reenvío opcional `9090`/`8760`/`8443` → `10.10.0.10`.
+2. **`dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disco, NIC en **`VMnet10`**, IP estática `10.10.0.10/24`, gateway `10.10.0.2`. Snapshot `clean-base` → `sudo ./server/install.sh --lang es`.
+3. **Clientes:** 2+ vCPU, 4 GB RAM, 30+ GB disco, NIC en **`VMnet10`** (DHCP), `openssh-server` y `open-vm-tools-desktop` instalados. Snapshot `clean-base` → despliegue con Cockpit **Client Deploy** o `./client/deploy.sh`.
 
 ---
 
@@ -256,12 +276,13 @@ Lo que `v2.1.0` **no** incluye todavía de forma intencional (registrado en [doc
 ## Pruebas y licencia
 
 - [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Estado actual y comandos de verificación
+- [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md) — Recursos Samba (`--mode per-user`), Redirección de Carpetas y Respaldo HTTPS (en inglés)
 - [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md) — Especificación del Contrato de Extensiones v1
 - [docs/DE-SUPPORT-MATRIX.md](docs/DE-SUPPORT-MATRIX.md) — Matriz de soporte KDE Plasma 6 vs. GNOME
 - [docs/adr/ADR-001-platform-and-extension-contract.md](docs/adr/ADR-001-platform-and-extension-contract.md) — Registro de decisiones de arquitectura
 
 ```bash
-# Ejecutar los 74 tests unitarios y de integración HTTP (sin dependencias externas)
+# Ejecutar los 91 tests unitarios y de integración HTTP (sin dependencias externas)
 python3 -m unittest discover -s tests -v
 ```
 

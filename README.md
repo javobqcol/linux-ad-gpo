@@ -151,7 +151,16 @@ sudo linux-ad-gpo-addon enable client-deploy
 sudo linux-ad-gpo-ext install https://github.com/javobqcol/labwatch.git
 ```
 
-### 3. Deploy Workstations (Cockpit UI or CLI)
+### 3. Optional: Create Per-User Share for Folder Redirection
+
+> **Never** use `--mode rw` for `[Users]` — always use `--mode per-user` (strict CREATOR-OWNER isolation). See [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md) for Folder Redirection and zero-shell Compressed HTTPS Backup.
+
+```bash
+sudo linux-ad-gpo-share add Users --mode per-user --group "Domain Users" --comment "Per-user folders"
+sudo linux-ad-gpo-share list
+```
+
+### 4. Deploy Workstations (Cockpit UI or CLI)
 
 Either use **Cockpit (`https://<DC-IP>:9090`) → Client Deploy** (*Discover on LAN* → select machines → *Run Deployment*), or run from CLI:
 
@@ -255,9 +264,32 @@ sudo ./tools/vm-lab/lab-dc01.sh snapshot
 sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /path/to/distro.iso
 ```
 
-### Option 2 & 3: VirtualBox / VMware
+### Option 2: VirtualBox
 
-Create a NAT network (`10.10.0.0/24`, DHCP enabled), assign `dc01` static IP `10.10.0.10/24`, attach desktop clients via DHCP, enable `sshd` on clients, take a `clean-base` snapshot, and run `server/install.sh` + `client/deploy.sh`.
+1. **Create a NAT Network:** *File → Tools → Network Manager → NAT Networks → Create*
+   - Name: `gpo-v2-net`, CIDR: `10.10.0.0/24`, **Enable DHCP** (gateway `10.10.0.1`).
+   - Add port forwarding if connecting from the host: TCP `9090 → 10.10.0.10:9090` (Cockpit), `8760 → 10.10.0.10:8760` (Core API), `8443 → 10.10.0.10:8443` (optional LabWatch).
+2. **Create `dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disk, adapter attached to **NAT Network (`gpo-v2-net`)**.
+   - Set static IP `10.10.0.10/24`, gateway `10.10.0.1`, DNS `1.1.1.1` (Samba takes over local DNS after install).
+   - Take snapshot `clean-base`, then run `sudo ./server/install.sh`.
+3. **Create clients (KDE Plasma 6 / GNOME):** 2+ vCPU, 4 GB RAM, 30+ GB disk, adapter on **`gpo-v2-net`** (DHCP).
+   - Enable `sshd` (`sudo systemctl enable --now ssh` / `sshd`) and verify ping to `10.10.0.10`.
+   - Set VM DNS to `10.10.0.10` (or configure DHCP option 6 on the lab network) before running `client/deploy.sh`.
+   - Take snapshot `clean-base` so you can retest deployments anytime.
+
+### Option 3: VMware Workstation / Player / ESXi
+
+1. **Create an isolated NAT Virtual Network:** *Edit → Virtual Network Editor → Add Network* (e.g. `VMnet10`):
+   - Subnet IP: `10.10.0.0`, Mask: `255.255.255.0`, **NAT enabled** (VMware gateway is typically `10.10.0.2`), **DHCP enabled** (range `10.10.0.100–200`).
+   - In *NAT Settings*, optionally forward host ports `9090`, `8760`, and `8443` to `10.10.0.10`.
+2. **Create `dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disk, NIC attached to **`VMnet10`**.
+   - Assign static IP `10.10.0.10/24`, gateway `10.10.0.2`, initial DNS `1.1.1.1`.
+   - Take snapshot `clean-base` and run `sudo ./server/install.sh`.
+3. **Create desktop clients:** 2+ vCPU, 4 GB RAM, 30+ GB disk, NIC attached to **`VMnet10`** (DHCP).
+   - Install `openssh-server`, enable `sshd`, disable Secure Boot only if your chosen distro requires unsigned modules, and install `open-vm-tools-desktop` for clean resizing/clipboard.
+   - Take snapshot `clean-base` and deploy via Cockpit **Client Deploy** (`:9090`) or `./client/deploy.sh`.
+
+> **Tip:** Disable any host VPN or conflicting `10.10.0.0/24` route before testing AD DNS resolution from the host browser.
 
 ---
 
@@ -274,12 +306,13 @@ What `v2.1.0` intentionally does **not** include yet (tracked in [docs/BACKLOG.m
 ## Tests & License
 
 - [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Current status & verification commands
+- [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md) — Samba shares (`--mode per-user`), Folder Redirection & Compressed HTTPS Backup
 - [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md) — Extension Contract v1 specification
 - [docs/DE-SUPPORT-MATRIX.md](docs/DE-SUPPORT-MATRIX.md) — KDE Plasma 6 vs. GNOME policy matrix
 - [docs/adr/ADR-001-platform-and-extension-contract.md](docs/adr/ADR-001-platform-and-extension-contract.md) — Architecture Decision Record
 
 ```bash
-# Run all 74 unit & HTTP integration tests (zero external dependencies)
+# Run all 91 unit & HTTP integration tests (zero external dependencies)
 python3 -m unittest discover -s tests -v
 ```
 
