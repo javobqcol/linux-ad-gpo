@@ -118,7 +118,7 @@ gpo_pkg_install() {
                     flatpak)   pkgs+=(flatpak) ;;
                     nss_tools) pkgs+=(libnss3-tools) ;;
                     shares)    pkgs+=(cifs-utils nfs-common) ;;
-                    ad_join)  pkgs+=(samba-common-bin krb5-user sssd sssd-ad sssd-tools libpam-sss libnss-sss dnsutils) ;;
+                    ad_join)  pkgs+=(samba-common-bin krb5-user sssd sssd-ad sssd-tools libpam-sss libnss-sss libsasl2-modules-gssapi-mit dnsutils) ;;
                     zram)     pkgs+=(systemd-zram-generator) ;;
                     *)        pkgs+=("$item") ;;
                 esac
