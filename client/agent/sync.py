@@ -208,7 +208,13 @@ def _run_folder_backups(config: AgentConfig, uid: int, gid: int, username: str, 
         return
     home_p = Path(uhome)
     ud_file = home_p / ".config" / "user-dirs.dirs"
-    ud_map = _parse_user_dirs(ud_file.read_text(encoding="utf-8", errors="ignore")) if ud_file.is_file() else {}
+    # Wait for xdg-user-dirs-update to create user-dirs.dirs on a fresh login so we never
+    # create stray English ~/Desktop or ~/Documents dirs on localized (e.g. Spanish) homes.
+    if not ud_file.is_file():
+        return
+    ud_map = _parse_user_dirs(ud_file.read_text(encoding="utf-8", errors="ignore"))
+    if not ud_map:
+        return
     for fcode in bf_codes:
         xdg_k, canon_name = XDG_FOLDER_MAP[fcode]
         loc_dir = _resolve_local_xdg_dir(home_p, ud_map, xdg_k, canon_name)

@@ -106,6 +106,11 @@ def safe_extract_targz(
     """
     dest = Path(target_dir).resolve()
     dest.mkdir(parents=True, exist_ok=True)
+    if os.geteuid() == 0 and uid is not None and gid is not None:
+        try:
+            os.chown(dest, uid, gid)
+        except OSError:
+            pass
     extracted = 0
     with tarfile.open(fileobj=io.BytesIO(blob), mode="r:gz") as tf:
         for member in tf.getmembers():
