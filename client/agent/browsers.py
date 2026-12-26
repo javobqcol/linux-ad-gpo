@@ -256,6 +256,8 @@ def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[
     chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain, ca_cert=ca_path)
 
     for cdir in config.chrome_policy_dirs:
+        if str(cdir).startswith("/var/snap/chromium/") and not Path("/var/snap/chromium/current").is_dir():
+            continue
         _write_json_atomic(Path(cdir) / "10-linux-ad-gpo.json", chrome_pol, mode=0o644)
 
     dropin_dir = config.firefox_dropin_dir
