@@ -10,6 +10,7 @@ always restores the user's files before uploads are permitted.
 from __future__ import annotations
 
 import fnmatch
+import gzip
 import hashlib
 import io
 import json
@@ -61,30 +62,31 @@ def pack_folder_targz(
     base = Path(local_dir)
     buf = io.BytesIO()
     file_count = 0
-    with tarfile.open(fileobj=buf, mode="w:gz", compresslevel=6) as tf:
-        if base.is_dir():
-            for root_str, dirnames, filenames in os.walk(base, followlinks=False):
-                root = Path(root_str)
-                rel_root = root.relative_to(base).as_posix()
-                dirnames[:] = sorted(
-                    d for d in dirnames
-                    if not _is_excluded(d if rel_root == "." else f"{rel_root}/{d}", d, excludes)
-                )
-                for fname in sorted(filenames):
-                    rel = fname if rel_root == "." else f"{rel_root}/{fname}"
-                    if _is_excluded(rel, fname, excludes):
-                        continue
-                    fp = root / fname
-                    if fp.is_symlink() or not fp.is_file():
-                        continue
-                    try:
-                        st = fp.stat()
-                        if max_file_bytes > 0 and st.st_size > max_file_bytes:
+    with gzip.GzipFile(fileobj=buf, mode="wb", compresslevel=6, mtime=0) as gzf:
+        with tarfile.open(fileobj=gzf, mode="w") as tf:
+            if base.is_dir():
+                for root_str, dirnames, filenames in os.walk(base, followlinks=False):
+                    root = Path(root_str)
+                    rel_root = root.relative_to(base).as_posix()
+                    dirnames[:] = sorted(
+                        d for d in dirnames
+                        if not _is_excluded(d if rel_root == "." else f"{rel_root}/{d}", d, excludes)
+                    )
+                    for fname in sorted(filenames):
+                        rel = fname if rel_root == "." else f"{rel_root}/{fname}"
+                        if _is_excluded(rel, fname, excludes):
                             continue
-                        tf.add(fp, arcname=rel, recursive=False)
-                        file_count += 1
-                    except OSError:
-                        continue
+                        fp = root / fname
+                        if fp.is_symlink() or not fp.is_file():
+                            continue
+                        try:
+                            st = fp.stat()
+                            if max_file_bytes > 0 and st.st_size > max_file_bytes:
+                                continue
+                            tf.add(fp, arcname=rel, recursive=False)
+                            file_count += 1
+                        except OSError:
+                            continue
     blob = buf.getvalue()
     return blob, file_count, hashlib.sha256(blob).hexdigest()
 
