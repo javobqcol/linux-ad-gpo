@@ -1,7 +1,7 @@
 # linux-ad-gpo
 
 [![Licencia: GPL v3](https://img.shields.io/badge/Licencia-GPLv3-blue.svg)](LICENSE)
-[![Versión: v2.1.0](https://img.shields.io/badge/Versi%C3%B3n-v2.1.0-0066CC.svg)](#alcance-honesto-y-hoja-de-ruta-v22)
+[![Versión: v2.2.0](https://img.shields.io/badge/Versi%C3%B3n-v2.2.0-0066CC.svg)](#alcance-honesto-y-hoja-de-ruta-v22)
 [![Servidor: Debian 13](https://img.shields.io/badge/Servidor-Debian%2013%20Trixie-A81D33.svg)](#arquitectura)
 [![Clientes: Multi-Distro KDE y GNOME](https://img.shields.io/badge/Clientes-Arch%20%7C%20Fedora%20%7C%20Debian%20%7C%20openSUSE-1793D1.svg)](#matriz-de-soporte-kde-plasma-6-y-gnome)
 [![Contrato: Extension v1](https://img.shields.io/badge/Contrato%20Extensiones-v1.0-2ea44f.svg)](docs/CONTRACT-V1.md)
@@ -16,7 +16,7 @@
 
 1. [Por qué existe `linux-ad-gpo`](#por-qué-existe-linux-ad-gpo)
 2. [Arquitectura](#arquitectura)
-3. [Qué incluye `v2.1.0`](#qué-incluye-v210)
+3. [Qué incluye `v2.2.0`](#qué-incluye-v220)
 4. [Inicio rápido (3 comandos)](#inicio-rápido-3-comandos)
 5. [Matriz de soporte (KDE Plasma 6 y GNOME)](#matriz-de-soporte-kde-plasma-6-y-gnome)
 6. [Red, DNS y descubrimiento en LAN](#red-dns-y-descubrimiento-en-lan)
@@ -100,7 +100,7 @@ flowchart TB
 
 ---
 
-## Qué incluye `v2.1.0`
+## Qué incluye `v2.2.0`
 
 ### 1. Administración Web en Cockpit (`https://<dc>:9090`, EN/ES, Claro/Oscuro PatternFly 6)
 - **`ad-directory` (Core):** gestión completa de Active Directory — Usuarios, Grupos, OUs, Equipos (mover OU, activar/deshabilitar con cuarentena real, eliminar), importación masiva CSV/Excel, política de contraseñas, atributos UNIX RFC2307 (`uidNumber`/`gidNumber`), restricción de estaciones (`userWorkstations`) y **fotos de perfil AD (`thumbnailPhoto`)** con recorte cuadrado automático a 256×256 JPEG en el navegador.
@@ -150,7 +150,16 @@ sudo linux-ad-gpo-addon enable client-deploy
 sudo linux-ad-gpo-ext install https://github.com/javobqcol/labwatch.git
 ```
 
-### 3. Desplegar estaciones (desde Cockpit o CLI)
+### 3. Opcional: crear recurso por usuario para Redirección de Carpetas
+
+> **Nunca** uses `--mode rw` para `[Users]` — usa siempre **`--mode per-user`** (aislamiento estricto CREATOR-OWNER). Guía completa (en inglés) en [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md).
+
+```bash
+sudo linux-ad-gpo-share add Users --mode per-user --group "Domain Users" --comment "Carpetas de usuario"
+sudo linux-ad-gpo-share list
+```
+
+### 4. Desplegar estaciones (desde Cockpit o CLI)
 
 Usa **Cockpit (`https://<IP-DC>:9090`) → Despliegue de Clientes** (*Descubrir en LAN* → marcar equipos → *Ejecutar despliegue*), o por consola:
 
@@ -239,16 +248,27 @@ sudo ./tools/vm-lab/lab-dc01.sh snapshot
 sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /ruta/a/distro.iso
 ```
 
-En **VirtualBox** o **VMware**, crea una red NAT (`10.10.0.0/24` con DHCP activo), asigna IP estática `10.10.0.10/24` a `dc01`, conecta los clientes por DHCP con `sshd` activo, toma un snapshot base y ejecuta `server/install.sh` + `client/deploy.sh`.
+### Opción 2: VirtualBox
+
+1. **Red NAT:** *Archivo → Herramientas → Administrador de red → Redes NAT → Crear* (`gpo-v2-net`, `10.10.0.0/24`, **DHCP activo**, puerta de enlace `10.10.0.1`).
+   - Reenvío de puertos opcional desde el host hacia `10.10.0.10`: TCP `9090` (Cockpit), `8760` (API Core), `8443` (LabWatch opcional).
+2. **`dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disco, red **`gpo-v2-net`**, IP estática `10.10.0.10/24`, gateway `10.10.0.1`, DNS `1.1.1.1`. Snapshot `clean-base` → `sudo ./server/install.sh --lang es`.
+3. **Clientes:** 2+ vCPU, 4 GB RAM, 30+ GB disco, red **`gpo-v2-net`** (DHCP), `sshd` activo y DNS apuntando a `10.10.0.10`. Snapshot `clean-base` → Cockpit **Client Deploy** o `./client/deploy.sh`.
+
+### Opción 3: VMware Workstation / Player / ESXi
+
+1. **Red NAT aislada:** *Edit → Virtual Network Editor → Add Network* (ej. `VMnet10`), subred `10.10.0.0/24`, **NAT activo** (gateway típico `10.10.0.2`), **DHCP activo** (`10.10.0.100–200`), reenvío opcional `9090`/`8760`/`8443` → `10.10.0.10`.
+2. **`dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disco, NIC en **`VMnet10`**, IP estática `10.10.0.10/24`, gateway `10.10.0.2`. Snapshot `clean-base` → `sudo ./server/install.sh --lang es`.
+3. **Clientes:** 2+ vCPU, 4 GB RAM, 30+ GB disco, NIC en **`VMnet10`** (DHCP), `openssh-server` y `open-vm-tools-desktop` instalados. Snapshot `clean-base` → despliegue con Cockpit **Client Deploy** o `./client/deploy.sh`.
 
 ---
 
 ## Alcance honesto y hoja de ruta v2.2
 
-Lo que `v2.1.0` **no** incluye todavía de forma intencional (registrado en [docs/BACKLOG.md](docs/BACKLOG.md)):
+Lo que `v2.2.0` **no** incluye todavía de forma intencional (registrado en [docs/BACKLOG.md](docs/BACKLOG.md)):
 - **`plasma-login-manager`:** se mantiene SDDM en KDE hasta que KDE upstream resuelva `#515108` (ocultar lista de usuarios en flotas AD) y `#49` (`PAM_NEW_AUTHTOK_REQD`).
 - **Fondo de login en GDM:** GNOME Shell no expone una clave `dconf` oficial para el fondo de GDM sin parchear GResources binarios; `linux-ad-gpo` evita hacks frágiles a propósito.
-- **Instalador multi-rol (`--role secondary-dc` y `--role fileserver`):** planeado para `v2.2` (el agente ya soporta failover multi-DC por `DC_SERVERS` y las GPOs ya montan servidores de archivos SMB/NFS externos).
+- **Instalador multi-rol (`--role additional-dc` y `--role fileserver`):** planeado para `v2.2` — une un DC par adicional (con replicación SYSVOL + `idmap.ldb`) o un servidor de archivos miembro de dominio dedicado con Samba + `winbind` (el agente ya soporta failover multi-DC por `DC_SERVERS` y las GPOs ya montan servidores SMB/NFS externos).
 - **Sincronización offline asíncrona (*Roaming Light*):** planeada para `v2.2` en redes Wi-Fi inestables donde un montaje SMB3/NFSv4 en vivo no conviene.
 
 ---
@@ -256,12 +276,13 @@ Lo que `v2.1.0` **no** incluye todavía de forma intencional (registrado en [doc
 ## Pruebas y licencia
 
 - [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) — Estado actual y comandos de verificación
+- [docs/SHARES-AND-BACKUP.md](docs/SHARES-AND-BACKUP.md) — Recursos Samba (`--mode per-user`), Redirección de Carpetas y Respaldo HTTPS (en inglés)
 - [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md) — Especificación del Contrato de Extensiones v1
 - [docs/DE-SUPPORT-MATRIX.md](docs/DE-SUPPORT-MATRIX.md) — Matriz de soporte KDE Plasma 6 vs. GNOME
 - [docs/adr/ADR-001-platform-and-extension-contract.md](docs/adr/ADR-001-platform-and-extension-contract.md) — Registro de decisiones de arquitectura
 
 ```bash
-# Ejecutar los 74 tests unitarios y de integración HTTP (sin dependencias externas)
+# Ejecutar los 91 tests unitarios y de integración HTTP (sin dependencias externas)
 python3 -m unittest discover -s tests -v
 ```
 

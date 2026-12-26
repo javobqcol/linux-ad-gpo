@@ -97,8 +97,8 @@ CORE_NEUTRAL_PRESETS: list[dict[str, Any]] = [
         "scope": "user",
         "label": {"en": "Shared Computer", "es": "Equipo Compartido"},
         "description": {
-            "en": "Lock desktop layout, hide System Settings & Discover, block terminal/USB/incognito/extensions.",
-            "es": "Bloquea escritorio, oculta Preferencias y Discover, bloquea terminal, USB, incógnito y extensiones.",
+            "en": "Lock desktop layout, hide System Settings & Discover, block terminal/USB/incognito/extensions, and clean Downloads on login.",
+            "es": "Bloquea escritorio, oculta Preferencias y Discover, bloquea terminal, USB, incógnito, extensiones y limpia Descargas al iniciar sesión.",
         },
         "suggested_name": {"en": "Shared Computer Policy", "es": "Política de Equipo Compartido"},
         "rules": {
@@ -116,6 +116,7 @@ CORE_NEUTRAL_PRESETS: list[dict[str, Any]] = [
             "block_extensions": True,
             "disable_doh": True,
             "safe_search": True,
+            "clean_downloads_on_login": True,
         },
     },
     {

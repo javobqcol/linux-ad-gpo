@@ -3,16 +3,44 @@
 > Things the maintainer flagged (or found during live tests) that need a decision or a fix **before** being implemented.
 > Rule: nothing here gets coded without agreement. Close an item by moving it to *Resolved* with the commit hash.
 
-_Last updated: 2026-12-15_
+_Last updated: 2026-12-23_
 
 ## Open
 
-_(empty — Review Queue 100 % cleared)_
+_(none)_
 
 ### Small UI Polish (parking lot — remind maintainer to batch when ≥5 items)
-_(empty — 0/5)_
+- Dolphin *Remotos* sidebar shows the empty `Users` backing `cifs` mount alongside redirected `Documentos` (GNOME Files hides it cleanly; ultra-low priority — keep `Users` mounted because `folder_redirection.py` bind-mounts over it; revisit only if mounting `//server/Users/<user>` directly or hiding via KDE Solid is ever worth it). *(1/5)*
 
 ## Resolved
+
+- **R-41 · 🚨 CRITICAL SECURITY — Cross-user `rwx` on `[Users]` / per-user redirected shares (`710292a`, verified live 2026-12-23, patched on `main` `v2.1.4`):** Added dedicated `per-user` share mode (alias: `home`) in `server/api/shares_store.py` and `server/scripts/share-ctl.sh` with `hide unreadable = yes`, `access based share enum = yes`, `inherit permissions = no`, `inherit acls = no`, `create/force create mode = 0600`, `directory/force directory mode = 0700`, sticky root `1730` (`g:<group>:wx` traverse/create only, zero `default:group:users`), and Windows CREATOR-OWNER NTACL (`O:LAG:DAD:(A;OICI;FA;;;LA)(A;OICI;FA;;;DA)(A;OICIIO;FA;;;CO)(A;;0x100024;;;{sid})`). Added `linux-ad-gpo-share harden-per-user <name> [--dry-run]` migration to strip legacy ACLs recursively, reset subdirs to owner `:root` `0700`/`0600`, and reapply owner/admin NTACLs. Fixed misleading `Users --mode rw` example in `share-ctl.sh` and `docs/man/linux-ad-gpo.8`. Verified live on `v2-dc01` (`601-01`, `901-01`, `jvelez`, `m.smith`): zero `group:users` ACLs, Dolphin shows empty `Users` root. *(88/88 tests OK.)*
+
+- **R-39 · `ad-directory` delete stale inventory `.json` on `delete-computer` (2026-12-22):** Added `remove_inventory_files()` in `server/cockpit/ad-directory/backend.py` to remove `/var/lib/linux-ad-gpo/inventory/<HOST>.json` (case-insensitive stem match) during `delete-computer` and audit `removed_inventory`. One-way cascade only (deleting from *Fleet Inventory* never deletes the AD object).
+- **R-40 · `client-deploy` explicit `known_hosts` reset button (2026-12-22):** Added `is_host_key_mismatch()` and `forget_known_host()` (`forget_host_key` CLI action running `ssh-keygen -f /root/.ssh/known_hosts -R <host>`) in `server/cockpit/client-deploy/backend.py`; kept `StrictHostKeyChecking` enabled globally. In `app.js` + `i18n/{en,es}.json`, Probe and Deploy detect host-key mismatch errors and display an explicit per-host **"Forget old SSH host key"** button.
+
+- **R-38 · Local Samba `usershares` GPO (prototyped & reverted, 2026-12-21):** Implemented `allow_local_usershares` + configurable AD `usershares_group` (`fa54aa7`, `ec9ff8a`, `6a10a7d`) and intentionally reverted (`05cc31a`, `a4a5948`, `507b7f8`) after live testing on Arch & openSUSE TW. **Why reverted:** (1) Default workstation `smb.conf` runs `security = user`, forcing AD users to create a separate local `smbpasswd` password instead of using Kerberos SSO — unacceptable inside an AD domain. (2) Making local `smbd` authenticate against AD requires `security = ads` + `kerberos method = secrets and keytab` + `winbind` on every workstation (excessive fleet complexity/attack surface). (3) Packaging gaps across distros (`kdenetwork-filesharing` and `wsdd` missing by default on Arch; `wsdd2` is AUR-only on Arch). **Future path:** Use centralized **`--role fileserver`** (`v2.2` backlog) for Kerberos SSO file sharing with AD group ACLs; only revisit workstation `usershares` if a clean `security = ads` design is warranted.
+
+- **R-29 · Moodle `H5P.FindTheWords` in `INFO-6` (2026-12-21):** Verified working live in `v2-moodle` by maintainer — no code changes required.
+
+- **R-37 · `client-deploy` `reboot` runs after extensions (2026-12-21):** Moved `Reboot After` below *Registered Extensions (Contract v1)* in `server/cockpit/client-deploy/index.html` and updated `run_deploy_stream()` in `backend.py` to defer `--tasks reboot` until after both core tasks and extension deployers succeed.
+
+- **R-34 · `client-deploy` Wi-Fi throttle, `reboot_required` & `Shared Computer` preset (2026-12-21):** Lowered `ThreadPoolExecutor` concurrency (`32`→`8`, `64`→`16`) in `server/cockpit/client-deploy/backend.py`, added cross-distro `detect_reboot_required()` in `client/agent/inventory_report.py`, and enabled `clean_downloads_on_login` in `core-shared-workstation` (`server/cockpit/gpo-wizard/backend.py`).
+
+- **R-33 · Agent rollback (`.bak`) + `agent_sha256` build detection (2026-12-21):** Updated `client/lib/02-gpo-agent.sh` to keep `agent.bak` and auto-rollback if tarball extraction or `import agent.sync` fails. Added deterministic 12-char `agent_sha256` of `agent/*.py` in `client/agent/inventory_report.py` and `server/cockpit/client-deploy/backend.py` (`PROBE_REMOTE_PY`, `read_latest_agent_sha256()`, `classify_agent_status()`).
+
+- **R-36 · openSUSE `sudo` `!targetpw` for AD `sudo_groups` (2026-12-21):** Emitted `Defaults:<%group> !targetpw` per group in `render_sudoers_dropin()` (`client/agent/system_rules.py`) so AD admins enter their own password instead of `root`'s under openSUSE `Defaults targetpw` (80/80 tests OK).
+
+- **R-35 · SSSD `gecos` mapped to AD `displayName` (2026-12-20):** Added `ldap_user_gecos = displayName` in `client/lib/00-ad-join.sh` so Linux (`getent passwd`, SDDM, Plasma) immediately reflects AD `displayName` edits without renaming the user's DN/CN.
+
+- **R-32 · `ad-directory` cascade cleanup on `delete-computer` (2026-12-20):** Confirmation dialog lists users referencing the computer in `userWorkstations` (EN/ES), and `backend.py` automatically strips the deleted hostname from those users' `userWorkstations` before calling `samba-tool computer delete`, returning & auditing `cleaned_users`.
+
+- **R-30 · `ad-directory` Groups tab member picker (2026-12-20):** Added `createMemberPicker()` (typeahead searching display name + username, removable chips, dynamic Add/Remove pool switching) inside `openGroupMembersModal()` in `server/cockpit/ad-directory/app.js` with EN/ES i18n keys.
+- **R-31 · `ad-directory` pagination, column sorting & search (2026-12-20):** Added shared `sortAndPaginate()` (default 25 rows/page with 25/50/100/All selector and Prev/windowed-pages/Next buttons), clickable `th.sortable` headers across Users/Groups/Computers tabs, and search inputs for Groups (`#g_search`) and Computers (`#c_search`).
+
+- **R-28 · `ad-directory` persistent error/password toasts & double-submit guard (2026-12-20):** Updated `showToast()` + `.toast.show` in `server/cockpit/ad-directory/{app.js,style.css}` so errors and auto-generated passwords stay visible until dismissed (`×`) with a one-click **Copy** button; added a global async busy guard in `openModal()` disabling footer buttons while a backend action is in flight (fixes duplicate `create-user` → `already exists` race).
+
+- **R-27 · Browser CA trust on workstations (2026-12-20):** Added `Certificates: {"ImportEnterpriseRoots": True, "Install": [ca_cert]}` to Firefox policies in `client/agent/browsers.py`, added `nss_tools` package group in `client/lib/pkg-compat.sh`, registered `/etc/linux-ad-gpo/ca.pem` in `/etc/pki/nssdb` + `update-ca-trust` in `client/lib/02-gpo-agent.sh`, and added stamp-cached `sync_user_nss_ca()` for `~/.pki/nssdb` in `client/agent/sync.py` (79/79 tests OK).
 
 - **R-26 · Cockpit PatternFly 6 Light/Dark alignment (`2b703cf`, 2026-12-15):** Replaced legacy GitHub-dark styles across all 4 Cockpit modules (`ad-directory`, `plasma-gpo`, `gpo-wizard`, `client-deploy`) with PatternFly 6 visual tokens (`#f2f2f2`/`#ffffff` Light default + `#151515`/`#1f1f1f` `:root.pf-v6-theme-dark`, `RedHatText`/`RedHatDisplay` typography, PF6 brand blue `#0066cc`/`#2b9af3`, semantic badges/cards/tabs/focus rings) and added CSP-safe `initCockpitThemeSync()` in external `app.js` synced live via `localStorage["shell:style"]`, `storage` events, `prefers-color-scheme`, and a `MutationObserver` on parent Cockpit `<html>`.
 - **R-25 · `client-deploy` *Probe* (`Sondear`) SSH stdin refactor (`177e7c5`, 2026-12-15):** Replaced single-quoted `python3 -c '...'` remote command in `server/cockpit/client-deploy/backend.py` with `PROBE_REMOTE_PY` piped over stdin to `ssh -T ... "python3 -"` (zero shell quoting/escaping, clean timeout handling, `shutil.which("systemctl")` guard). Covered by unit test executing `PROBE_REMOTE_PY` directly via `python3 -` stdin.

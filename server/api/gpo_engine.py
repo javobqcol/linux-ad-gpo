@@ -65,6 +65,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "browser_url_allowlist_list": "browser_url_blocklist",
     "browser_homepage_url": "browser_homepage",
     "browser_bookmarks_list": "browser_homepage",
+    "browser_kerberos_sso_domains": "browser_kerberos_sso",
     "scheduled_shutdown_time": "scheduled_shutdown",
     "screen_lock_timeout_minutes": "screen_lock_autolock",
     "flatpak_remote_name": "flatpak_enabled",
@@ -74,6 +75,7 @@ DEPENDENT_GUARDS: dict[str, str] = {
     "folder_redirection_share": "folder_redirection_enabled",
     "folder_redirection_folders": "folder_redirection_enabled",
     "folder_redirection_per_user_subdir": "folder_redirection_enabled",
+    "folder_backup_folders": "folder_backup_enabled",
 }
 
 
@@ -427,6 +429,18 @@ def evaluate_gpo(
                     merged_rules[rk] = valid_f
             elif rk == "folder_redirection_per_user_subdir":
                 merged_rules[rk] = bool(rv)
+            elif rk == "folder_backup_enabled":
+                merged_rules[rk] = bool(rv)
+                if rv is False:
+                    merged_rules.pop("folder_backup_folders", None)
+            elif rk == "folder_backup_folders" and isinstance(rv, list):
+                valid_b = list(dict.fromkeys(
+                    str(f).strip().upper()
+                    for f in rv
+                    if str(f).strip().upper() in REDIRECTABLE_XDG_FOLDERS
+                ))
+                if valid_b:
+                    merged_rules[rk] = valid_b
             else:
                 merged_rules[rk] = rv
 

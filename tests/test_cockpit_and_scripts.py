@@ -823,6 +823,47 @@ class TestCockpitAndScripts(unittest.TestCase):
         )
         self.assertEqual(mod.parse_ldif_binary(ldif, "thumbnailPhoto"), jpeg_bytes)
 
+    def test_ad_directory_remove_inventory_files_case_insensitive(self) -> None:
+        mod = _load_module("ad_dir_inv_backend", REPO_ROOT / "server/cockpit/ad-directory/backend.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            inv = Path(tmp)
+            (inv / "WKST-01.json").write_text("{}", encoding="utf-8")
+            (inv / "wkst-02.json").write_text("{}", encoding="utf-8")
+            (inv / "WKST-01.txt").write_text("keep", encoding="utf-8")
+
+            removed = mod.remove_inventory_files("wkst-01$", inventory_dir=inv)
+            self.assertEqual(removed, ["WKST-01.json"])
+            self.assertFalse((inv / "WKST-01.json").exists())
+            self.assertTrue((inv / "wkst-02.json").exists())
+            self.assertTrue((inv / "WKST-01.txt").exists())
+
+    def test_client_deploy_host_key_mismatch_and_forget(self) -> None:
+        import subprocess
+        from unittest import mock
+
+        mod = _load_module("client_deploy_kh_backend", REPO_ROOT / "server/cockpit/client-deploy/backend.py")
+        self.assertTrue(mod.is_host_key_mismatch("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!"))
+        self.assertTrue(mod.is_host_key_mismatch("Host key verification failed."))
+        self.assertFalse(mod.is_host_key_mismatch("Permission denied (publickey)."))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kh = Path(tmp) / "known_hosts"
+            kh.write_text("10.10.0.123 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA\n", encoding="utf-8")
+            calls = []
+
+            def fake_run(cmd, **_kwargs):
+                calls.append(cmd)
+                return subprocess.CompletedProcess(cmd, 0, stdout=f"# Host 10.10.0.123 found: line 1\n{kh} updated.\n", stderr="")
+
+            with mock.patch.object(mod.CORE, "audit_record"):
+                res = mod.forget_known_host({"host": "10.10.0.123"}, known_hosts=kh, runner=fake_run)
+            self.assertTrue(res["ok"])
+            self.assertTrue(res["removed"])
+            self.assertEqual(calls, [["ssh-keygen", "-f", str(kh), "-R", "10.10.0.123"]])
+
+            with self.assertRaises(ValueError):
+                mod.forget_known_host({"host": "10.10.0.123; rm -rf /"}, known_hosts=kh, runner=fake_run)
+
 
 if __name__ == "__main__":
     unittest.main()

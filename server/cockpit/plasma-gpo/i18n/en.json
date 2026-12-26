@@ -148,11 +148,13 @@
   "rule_block_extensions": "Block browser extension installs",
   "rule_browser_url_blocklist": "Enable URL blocklist / allowlist",
   "rule_browser_homepage": "Force homepage & managed bookmarks",
+  "rule_browser_kerberos_sso": "Enable domain Kerberos SSO (SPNEGO)",
+  "fld_kerberos_sso_domains": "Kerberos SSO Domains (blank = joined AD domain)",
   "fld_faillock_deny": "Faillock Max Failures",
   "fld_faillock_unlock": "Faillock Unlock (sec)",
   "fld_screen_off": "Screen Off Timeout (min, 0=never)",
   "fld_shutdown_time": "Daily Poweroff Time (HH:MM)",
-  "fld_screen_lock_timeout": "Screen Auto-Lock Timeout (min)",
+  "fld_screen_lock_timeout": "Screen Auto-Lock Timeout (min, 0=never)",
   "fld_homepage_url": "Homepage URL",
   "fld_url_blocklist": "URL Blocklist",
   "fld_url_allowlist": "URL Allowlist (Exceptions)",
@@ -242,5 +244,9 @@
   "fr_dir_download": "Downloads",
   "fr_dir_pictures": "Pictures",
   "fr_dir_music": "Music",
-  "fr_dir_videos": "Videos"
+  "fr_dir_videos": "Videos",
+  "sec_folder_backup": "Compressed Folder Backup (HTTPS, Offline-Safe)",
+  "hint_folder_backup": "Keeps files 100% on local SSD (no freezes on unstable Wi-Fi) and syncs compressed .tar.gz archives over HTTPS with zero SSH/shell. Pulls & restores automatically on a replacement PC before uploading, and keeps one previous generation.",
+  "fld_fb_master": "Enable automatic HTTPS folder backup",
+  "fld_fb_folders": "Folders to Back Up"
 }

@@ -32,17 +32,30 @@ set -euo pipefail
 
 echo "[$_GPO_H] ── Installing linux-ad-gpo workstation agent & Contract v1 hooks ──"
 
-gpo_pkg_install shares curl flatpak
+gpo_pkg_install shares curl flatpak nss_tools
 
-# 1. Install modular Python agent package
+# 1. Install modular Python agent package (with automatic rollback on failure, R-33)
 install -d -m 0755 /usr/local/lib/linux-ad-gpo
 if [ ! -r /tmp/linux-ad-gpo-agent.tar.gz ]; then
     echo "[$_GPO_H] ERROR: /tmp/linux-ad-gpo-agent.tar.gz not uploaded." >&2
     exit 1
 fi
-rm -rf /usr/local/lib/linux-ad-gpo/agent
-tar -C /usr/local/lib/linux-ad-gpo -xzf /tmp/linux-ad-gpo-agent.tar.gz
-chmod -R a+rX /usr/local/lib/linux-ad-gpo/agent
+_AGENT_DIR="/usr/local/lib/linux-ad-gpo/agent"
+_AGENT_BAK="/usr/local/lib/linux-ad-gpo/agent.bak"
+rm -rf "$_AGENT_BAK"
+if [ -d "$_AGENT_DIR" ]; then
+    mv "$_AGENT_DIR" "$_AGENT_BAK"
+fi
+if tar -C /usr/local/lib/linux-ad-gpo -xzf /tmp/linux-ad-gpo-agent.tar.gz \
+    && chmod -R a+rX "$_AGENT_DIR" \
+    && PYTHONPATH=/usr/local/lib/linux-ad-gpo python3 -c "import agent.sync" >/dev/null 2>&1; then
+    rm -rf "$_AGENT_BAK"
+else
+    echo "[$_GPO_H] ERROR: New agent failed verification — rolling back previous version." >&2
+    rm -rf "$_AGENT_DIR"
+    [ -d "$_AGENT_BAK" ] && mv "$_AGENT_BAK" "$_AGENT_DIR"
+    exit 1
+fi
 
 # 2. Configuration, token, and Domain CA certificate
 install -d -m 0755 /etc/linux-ad-gpo /etc/linux-ad-gpo/xdg-layers.d /var/cache/linux-ad-gpo /usr/local/share/backgrounds
@@ -62,6 +75,17 @@ if [ -r /tmp/ca.pem ]; then
         update-ca-trust extract >/dev/null 2>&1 || true
     elif command -v trust >/dev/null 2>&1; then
         trust anchor --store /etc/linux-ad-gpo/ca.pem >/dev/null 2>&1 || true
+        command -v update-ca-trust >/dev/null 2>&1 && update-ca-trust >/dev/null 2>&1 || true
+    fi
+    # Also register domain CA in system NSS DB for Chromium/Chrome (especially Debian)
+    if command -v certutil >/dev/null 2>&1; then
+        mkdir -p /etc/pki/nssdb
+        if [ ! -f /etc/pki/nssdb/cert9.db ]; then
+            certutil -N --empty-password -d sql:/etc/pki/nssdb >/dev/null 2>&1 || true
+        fi
+        certutil -D -n "linux-ad-gpo-ca" -d sql:/etc/pki/nssdb >/dev/null 2>&1 || true
+        certutil -A -n "linux-ad-gpo-ca" -t "C,," -i /etc/linux-ad-gpo/ca.pem -d sql:/etc/pki/nssdb >/dev/null 2>&1 || true
+        chmod 0644 /etc/pki/nssdb/*.db 2>/dev/null || true
     fi
 fi
 

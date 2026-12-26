@@ -6,6 +6,8 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
 from typing import Any
 
@@ -71,7 +73,28 @@ def _write_json_atomic(path: Path, payload: Any, mode: int = 0o644) -> None:
     os.replace(tmp, path)
 
 
-def build_browser_policies(rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+def _parse_sso_domains(raw_val: Any, default_domain: str = "") -> list[str]:
+    """Parse Kerberos SPNEGO trusted domains, falling back to the joined AD domain."""
+    out: list[str] = []
+    for tok in re.split(r"[\r\n,;\s]+", str(raw_val or "")):
+        dom = tok.strip().lower()
+        dom = re.sub(r"^https?://", "", dom).split("/")[0].split(":")[0]
+        dom = dom.strip()
+        if dom and re.fullmatch(r"(\*\.)?[a-z0-9.-]+", dom) and dom not in out:
+            out.append(dom)
+    if not out and default_domain:
+        fallback = default_domain.strip().lower()
+        if fallback and re.fullmatch(r"[a-z0-9.-]+", fallback):
+            out.append(fallback)
+    return out
+
+
+def build_browser_policies(
+    rules: dict[str, Any],
+    *,
+    domain: str = "",
+    ca_cert: str = "",
+) -> tuple[dict[str, Any], dict[str, Any]]:
     """Convert resolved GPO rules into (chrome_policy, firefox_policy) dicts."""
     chrome: dict[str, Any] = {}
     ff: dict[str, Any] = {}
@@ -130,6 +153,22 @@ def build_browser_policies(rules: dict[str, Any]) -> tuple[dict[str, Any], dict[
             ff["DisplayBookmarksToolbar"] = "always"
             ff["ManagedBookmarks"] = managed
 
+    if rules.get("browser_kerberos_sso"):
+        sso_domains = _parse_sso_domains(rules.get("browser_kerberos_sso_domains"), default_domain=domain)
+        if sso_domains:
+            chrome["AuthServerAllowlist"] = ",".join(d if d.startswith("*") else f"*.{d}" for d in sso_domains)
+            ff["Authentication"] = {
+                "SPNEGO": [d.lstrip("*.") for d in sso_domains],
+                "AllowNonFQDN": {"SPNEGO": True},
+                "Locked": True,
+            }
+
+    if ca_cert:
+        ff["Certificates"] = {
+            "ImportEnterpriseRoots": True,
+            "Install": [str(ca_cert)],
+        }
+
     return chrome, ff
 
 
@@ -168,11 +207,93 @@ def merge_firefox_dropins(dropin_dir: str | Path, target_dirs: list[str | Path])
     return merged
 
 
+def _install_ca_into_nss_dir(cert_path: Path, nss_dir: Path, stamp_val: str, uid: int, gid: int) -> bool:
+    stamp_path = nss_dir / ".linux-ad-gpo-ca.stamp"
+    try:
+        if (nss_dir / "cert9.db").is_file() and stamp_path.is_file():
+            if stamp_path.read_text(encoding="utf-8").strip() == stamp_val:
+                return True
+
+        nss_dir.mkdir(parents=True, exist_ok=True)
+        os.chown(nss_dir.parent, uid, gid)
+        os.chown(nss_dir, uid, gid)
+        db = f"sql:{nss_dir}"
+        if not (nss_dir / "cert9.db").is_file():
+            subprocess.run(
+                ["certutil", "-N", "--empty-password", "-d", db],
+                check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+            )
+        subprocess.run(
+            ["certutil", "-D", "-n", "linux-ad-gpo-ca", "-d", db],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+        res = subprocess.run(
+            ["certutil", "-A", "-n", "linux-ad-gpo-ca", "-t", "C,,", "-i", str(cert_path), "-d", db],
+            check=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10,
+        )
+        if res.returncode == 0:
+            stamp_path.write_text(stamp_val + "\n", encoding="utf-8")
+        for p in nss_dir.iterdir():
+            try:
+                os.chown(p, uid, gid)
+            except OSError:
+                pass
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def sync_user_nss_ca(ca_cert: str | Path, home_dir: str | Path, uid: int, gid: int) -> bool:
+    """Ensure the domain CA is trusted in ~/.pki/nssdb and Snap Chromium's isolated nssdb."""
+    cert_path = Path(ca_cert)
+    if not cert_path.is_file() or not shutil.which("certutil"):
+        return False
+    try:
+        cert_stat = cert_path.stat()
+        stamp_val = f"{cert_stat.st_size}:{cert_stat.st_mtime_ns}"
+    except OSError:
+        return False
+
+    home = Path(home_dir)
+    targets = [home / ".pki" / "nssdb"]
+    snap_chromium_home = home / "snap" / "chromium" / "current"
+    if snap_chromium_home.is_dir():
+        targets.append(snap_chromium_home / ".pki" / "nssdb")
+
+    ok = True
+    for nss_dir in targets:
+        if not _install_ca_into_nss_dir(cert_path, nss_dir, stamp_val, uid, gid):
+            ok = False
+    return ok
+
+
 def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
     """Write Chrome/Chromium 10-linux-ad-gpo.json and Firefox 10-core.json + merge."""
-    chrome_pol, ff_pol = build_browser_policies(rules)
+    ca_path = str(config.ca_cert) if config.ca_cert and Path(config.ca_cert).is_file() else ""
+    chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain, ca_cert=ca_path)
+
+    # Copy CA cert directly inside /etc/firefox/policies/ so confined Firefox Snaps can read it.
+    if ca_path:
+        try:
+            ca_bytes = Path(ca_path).read_bytes()
+            ff_policy_dir = Path("/etc/firefox/policies")
+            ff_policy_dir.mkdir(parents=True, exist_ok=True)
+            ff_ca_dst = ff_policy_dir / "linux-ad-gpo-ca.pem"
+            if (not ff_ca_dst.is_file()) or ff_ca_dst.read_bytes() != ca_bytes:
+                tmp_ca = ff_ca_dst.with_name(f".{ff_ca_dst.name}.{os.getpid()}.tmp")
+                tmp_ca.write_bytes(ca_bytes)
+                os.chmod(tmp_ca, 0o644)
+                os.replace(tmp_ca, ff_ca_dst)
+            ff_pol["Certificates"] = {
+                "ImportEnterpriseRoots": True,
+                "Install": [str(ff_ca_dst), ca_path],
+            }
+        except OSError:
+            pass
 
     for cdir in config.chrome_policy_dirs:
+        if str(cdir).startswith("/var/snap/chromium/") and not Path("/var/snap/chromium/current").is_dir():
+            continue
         _write_json_atomic(Path(cdir) / "10-linux-ad-gpo.json", chrome_pol, mode=0o644)
 
     dropin_dir = config.firefox_dropin_dir

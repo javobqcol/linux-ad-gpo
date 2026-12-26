@@ -861,6 +861,26 @@ class TestClientAgentHooks(unittest.TestCase):
             self.assertFalse((dconf_root / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo").exists())
             m_run.assert_called_once()
 
+    def test_gnome_dconf_extension_allowlist_dropin(self) -> None:
+        """Neutral gnome-extensions.d/*.list unlocks explicit system extensions while blocking user installs."""
+        from client.agent.gnome_dconf import read_allowed_gnome_extensions, render_gnome_dconf
+
+        with tempfile.TemporaryDirectory() as td:
+            ext_d = Path(td)
+            (ext_d / "20-corp.list").write_text("# comment\ncorp-helper@example.internal\ninvalid-no-at\n", encoding="utf-8")
+            allowed = read_allowed_gnome_extensions([ext_d])
+            self.assertEqual(allowed, ["corp-helper@example.internal"])
+
+            db_txt, locks_txt = render_gnome_dconf(
+                {"kiosk_configure_locked": True},
+                allowed_extensions=allowed,
+            )
+            self.assertIn("disable-user-extensions=false", db_txt)
+            self.assertIn("enabled-extensions=['corp-helper@example.internal']", db_txt)
+            self.assertIn("allow-extension-installation=false", db_txt)
+            self.assertIn("/org/gnome/shell/enabled-extensions", locks_txt)
+            self.assertIn("/org/gnome/shell/allow-extension-installation", locks_txt)
+
     def test_r24_hide_unmanaged_epiphany_when_browser_restrictions_active(self) -> None:
         """R-24: hide org.gnome.Epiphany.desktop when managed browser restrictions are active and revert cleanly."""
         uid, gid, user = 20015, 20015, "gnomeuser"
@@ -1202,6 +1222,27 @@ class TestClientAgentHooks(unittest.TestCase):
             "KCM:10042",
         )
 
+    def test_browser_kerberos_sso_spnego_policies(self) -> None:
+        from agent.browsers import build_browser_policies
+
+        # 1. Disabled -> no SPNEGO / AuthServerAllowlist keys emitted
+        c0, f0 = build_browser_policies({"browser_kerberos_sso": False, "browser_kerberos_sso_domains": "corp.local"}, domain="ad.example.org")
+        self.assertNotIn("AuthServerAllowlist", c0)
+        self.assertNotIn("Authentication", f0)
+
+        # 2. Enabled with blank domains -> uses joined AD domain automatically
+        c1, f1 = build_browser_policies({"browser_kerberos_sso": True}, domain="ad.qlman.internal")
+        self.assertEqual(c1["AuthServerAllowlist"], "*.ad.qlman.internal")
+        self.assertEqual(f1["Authentication"], {"SPNEGO": ["ad.qlman.internal"], "AllowNonFQDN": {"SPNEGO": True}, "Locked": True})
+
+        # 3. Enabled with explicit custom domain list
+        c2, f2 = build_browser_policies(
+            {"browser_kerberos_sso": True, "browser_kerberos_sso_domains": "apps.school.edu, https://sso.example.org/login"},
+            domain="ad.qlman.internal",
+        )
+        self.assertEqual(c2["AuthServerAllowlist"], "*.apps.school.edu,*.sso.example.org")
+        self.assertEqual(f2["Authentication"]["SPNEGO"], ["apps.school.edu", "sso.example.org"])
+
     def test_block_add_person_blocks_firefox_profiles_and_chrome_guest(self) -> None:
         from agent.browsers import build_browser_policies
 
@@ -1218,6 +1259,51 @@ class TestClientAgentHooks(unittest.TestCase):
         self.assertIs(f_on["BlockAboutProfiles"], True)
         self.assertIs(f_on["DisableProfileRefresh"], True)
         self.assertIs(f_on["DisableProfileImport"], True)
+
+    def test_firefox_certificates_import_enterprise_roots(self) -> None:
+        from agent.browsers import build_browser_policies
+
+        _, f_none = build_browser_policies({})
+        self.assertNotIn("Certificates", f_none)
+
+        _, f_ca = build_browser_policies({}, ca_cert="/etc/linux-ad-gpo/ca.pem")
+        self.assertEqual(
+            f_ca["Certificates"],
+            {"ImportEnterpriseRoots": True, "Install": ["/etc/linux-ad-gpo/ca.pem"]},
+        )
+
+    def test_render_sudoers_dropin_disables_targetpw(self) -> None:
+        from agent.system_rules import render_sudoers_dropin
+
+        out = render_sudoers_dropin([{"group": "Domain Admins", "nopasswd": False}])
+        self.assertIn(r"Defaults:%domain\ admins !targetpw", out)
+        self.assertIn(r"%domain\ admins ALL=(ALL:ALL) ALL", out)
+
+    def test_screen_lock_timeout_zero_disables_autolock(self) -> None:
+        from agent import kiosk
+
+        kiosk.sync_kde_kiosk_and_guards(
+            self.cfg,
+            uid=1001,
+            gid=os.getgid(),
+            username="alice_lock0",
+            rules={"screen_lock_autolock": True, "screen_lock_timeout_minutes": 0},
+        )
+        rc_zero = (self.cfg.xdg_base / "alice_lock0" / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("Autolock[$i]=false", rc_zero)
+        self.assertIn("LockOnResume[$i]=false", rc_zero)
+        self.assertNotIn("Timeout[$i]=10", rc_zero)
+
+        kiosk.sync_kde_kiosk_and_guards(
+            self.cfg,
+            uid=1001,
+            gid=os.getgid(),
+            username="alice_lock0",
+            rules={"screen_lock_autolock": True},
+        )
+        rc_def = (self.cfg.xdg_base / "alice_lock0" / "kscreenlockerrc").read_text(encoding="utf-8")
+        self.assertIn("Autolock[$i]=true", rc_def)
+        self.assertIn("Timeout[$i]=10", rc_def)
 
 
 if __name__ == "__main__":

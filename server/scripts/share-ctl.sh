@@ -37,7 +37,11 @@ store = SambaShareStore(shares_d=shares_d, shares_conf=shares_conf, data_root=da
 
 parser = argparse.ArgumentParser(
     prog="linux-ad-gpo-share",
-    description="Manage decoupled Samba file shares under /etc/samba/shares.d/ with POSIX + Windows NTACL inheritance.",
+    description=(
+        "Manage decoupled Samba file shares under /etc/samba/shares.d/ with POSIX + Windows NTACL inheritance.\n"
+        "Note: Samba recommends a dedicated domain member file server for production; using shares on an AD DC\n"
+        "is strictly an opt-in fallback for small single-server deployments."
+    ),
     formatter_class=argparse.RawDescriptionHelpFormatter,
     epilog=(
         "Examples:\n"

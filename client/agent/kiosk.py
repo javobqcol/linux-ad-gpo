@@ -378,11 +378,18 @@ def sync_kde_kiosk_and_guards(
     auto_lock = rules.get("screen_lock_autolock")
     lock_sections: list[str] = []
     if auto_lock is True:
-        try:
-            l_min = max(1, min(480, int(rules.get("screen_lock_timeout_minutes") or 10)))
-        except (TypeError, ValueError):
+        raw_lock_min = rules.get("screen_lock_timeout_minutes")
+        if raw_lock_min is None or str(raw_lock_min).strip() == "":
             l_min = 10
-        lock_sections.append(f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={l_min}\nLockOnResume[$i]=true\n")
+        else:
+            try:
+                l_min = max(0, min(480, int(raw_lock_min)))
+            except (TypeError, ValueError):
+                l_min = 10
+        if l_min == 0:
+            lock_sections.append("[Daemon]\nAutolock[$i]=false\nLockOnResume[$i]=false\n")
+        else:
+            lock_sections.append(f"[Daemon]\nAutolock[$i]=true\nTimeout[$i]={l_min}\nLockOnResume[$i]=true\n")
     elif auto_lock is False or rules.get("kiosk_lock_screen") is True:
         lock_sections.append("[Daemon]\nAutolock[$i]=false\nLockOnResume[$i]=false\n")
 

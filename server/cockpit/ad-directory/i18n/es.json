@@ -139,6 +139,7 @@
   "confirm_delete_group": "¿Eliminar el grupo '{name}'?",
   "confirm_delete_ou": "¿Eliminar la OU '{name}'?",
   "confirm_delete_computer": "¿Eliminar el equipo '{name}'?",
+  "confirm_delete_computer_refs": "¿Eliminar el equipo '{name}'?\n\nEstá referenciado en las estaciones permitidas (userWorkstations) de {count} usuario(s):\n{list}\n\nEstas referencias se limpiarán automáticamente.",
   "confirm_disable_computer": "¿Deshabilitar el equipo '{name}' en Active Directory? Perderá Kerberos y el acceso al dominio de inmediato.",
   "confirm_delete_batch": "¿Eliminar {n} usuarios seleccionados?",
   "prompt_target_ou": "OU destino (ej. OU=Users):",
@@ -153,5 +154,14 @@
   "has_photo_tip": "Foto de perfil AD (thumbnailPhoto) configurada",
   "err_photo_invalid": "Selecciona una imagen válida en formato JPEG, PNG o WebP.",
   "err_photo_read": "No se pudo leer ni procesar la imagen seleccionada.",
-  "err_photo_too_large": "No se pudo comprimir la imagen por debajo del límite de 100 KB de Active Directory."
+  "err_photo_too_large": "No se pudo comprimir la imagen por debajo del límite de 100 KB de Active Directory.",
+  "search_groups_ph": "Buscar grupo o miembro...",
+  "search_computers_ph": "Buscar equipo, DNS, OU, SO...",
+  "ph_search_members": "Buscar usuario por nombre o cuenta...",
+  "members_none_selected": "Ningún usuario seleccionado",
+  "fld_members_picker": "Miembros",
+  "pager_range": "{from}–{to} de {total}",
+  "pager_all": "Todos",
+  "pager_prev": "Anterior",
+  "pager_next": "Siguiente"
 }

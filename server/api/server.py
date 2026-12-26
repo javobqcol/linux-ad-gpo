@@ -17,6 +17,7 @@ from . import CONTRACT_VERSION, PACKAGE_VERSION
 from .ad_directory import ADDirectory, detect_image_content_type
 from .atomic import sanitize_host
 from .audit import AuditLogger
+from .backup_store import BackupStore
 from .config import ServerConfig
 from .extensions import ExtensionRegistry
 from .gpo_engine import evaluate_from_sysvol
@@ -45,6 +46,7 @@ class ApiContext:
         directory: ADDirectory | None = None,
         tokens: TokenStore | None = None,
         inventory: InventoryStore | None = None,
+        backups: BackupStore | None = None,
         wallpapers: WallpaperStore | None = None,
         extensions: ExtensionRegistry | None = None,
         audit: AuditLogger | None = None,
@@ -55,6 +57,7 @@ class ApiContext:
         self.directory = directory or ADDirectory(config.sam_ldb_path, domain=config.domain)
         self.tokens = tokens or TokenStore(config.tokens_dir)
         self.inventory = inventory or InventoryStore(config.inventory_dir)
+        self.backups = backups or BackupStore(config.backup_dir, max_archive_bytes=max(1, config.backup_max_mb) * 1024 * 1024)
         self.wallpapers = wallpapers or WallpaperStore(config.wallpapers_dir, config.thumb_cache_dir)
         self.extensions = extensions or ExtensionRegistry(config.extensions_dir)
         self.audit = audit or AuditLogger(config.audit_log_path)
@@ -258,6 +261,34 @@ class CoreApiHandler(BaseHTTPRequestHandler):
             self._send_bytes(blob, detect_image_content_type(blob), extra_headers={"ETag": etag})
             return
 
+        if path.startswith("/api/v1/backup/"):
+            auth = self._authenticate("agent")
+            if not auth:
+                return
+            parts = [unquote(p) for p in path[len("/api/v1/backup/") :].split("/") if p]
+            if len(parts) != 2:
+                self._send_json({"ok": False, "error": "invalid_backup_path"}, 400)
+                return
+            try:
+                res = ctx.backups.read_backup(parts[0], parts[1])
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
+            if res is None:
+                self._send_json({"ok": False, "error": "not_found"}, 404)
+                return
+            blob, meta = res
+            self._send_bytes(
+                blob,
+                "application/gzip",
+                extra_headers={
+                    "ETag": f'"{meta.get("sha256", "")}"',
+                    "X-Backup-SHA256": str(meta.get("sha256", "")),
+                    "X-Backup-Files": str(meta.get("file_count", 0)),
+                },
+            )
+            return
+
         if path.startswith("/api/v1/wallpapers/"):
             auth = self._authenticate("agent")
             if not auth:
@@ -299,6 +330,54 @@ class CoreApiHandler(BaseHTTPRequestHandler):
                 return
             include_sys = qs.get("include_system", ["0"])[0].lower() in ("1", "true", "yes")
             self._send_json({"ok": True, "groups": ctx.directory.list_groups(include_system=include_sys)})
+            return
+
+        self._send_json({"ok": False, "error": "not_found"}, 404)
+
+    def do_PUT(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        qs = parse_qs(parsed.query)
+        ctx = self.server.api_ctx
+
+        if path.startswith("/api/v1/backup/"):
+            auth = self._authenticate("agent")
+            if not auth:
+                return
+            parts = [unquote(p) for p in path[len("/api/v1/backup/") :].split("/") if p]
+            if len(parts) != 2:
+                self._send_json({"ok": False, "error": "invalid_backup_path"}, 400)
+                return
+            try:
+                length = int(self.headers.get("Content-Length", "0"))
+            except ValueError:
+                self._send_json({"ok": False, "error": "invalid_content_length"}, 400)
+                return
+            if length <= 0 or length > ctx.backups.max_archive_bytes:
+                self._send_json({"ok": False, "error": "payload_too_large"}, 413)
+                return
+            blob = self.rfile.read(length)
+            force = qs.get("force", ["0"])[0].lower() in ("1", "true", "yes")
+            host = sanitize_host(self.headers.get("X-Client-Host", "") or "")
+            try:
+                meta = ctx.backups.save_backup(parts[0], parts[1], blob, host=host, force=force)
+            except PermissionError as exc:
+                ctx.audit.record("backup.put", actor=auth.actor, role=auth.role, target=f"{parts[0]}/{parts[1]}", ok=False, source_ip=auth.source_ip, details={"error": str(exc)})
+                self._send_json({"ok": False, "error": str(exc)}, 409)
+                return
+            except ValueError as exc:
+                self._send_json({"ok": False, "error": str(exc)}, 400)
+                return
+            ctx.audit.record(
+                action="backup.put",
+                actor=auth.actor,
+                role=auth.role,
+                target=f"{parts[0]}/{parts[1]}",
+                ok=True,
+                source_ip=auth.source_ip,
+                details={"files": meta["file_count"], "bytes": meta["size"], "host": host},
+            )
+            self._send_json({"ok": True, **meta})
             return
 
         self._send_json({"ok": False, "error": "not_found"}, 404)

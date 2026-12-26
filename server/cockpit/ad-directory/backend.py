@@ -24,6 +24,7 @@ from pathlib import Path
 
 SAM_LDB = "/var/lib/samba/private/sam.ldb"
 AUDIT_LOG = "/var/log/linux-ad-gpo/audit.jsonl"
+INVENTORY_DIR = "/var/lib/linux-ad-gpo/inventory"
 UF_DONT_EXPIRE_PASSWD = 0x10000
 
 PROTECTED_USERS = frozenset({"administrator", "guest", "krbtgt"})
@@ -1037,6 +1038,27 @@ def parse_bulk_rows(payload: dict, state: dict) -> list[dict]:
     return parsed
 
 
+def remove_inventory_files(computer_name: str, inventory_dir: str | Path = INVENTORY_DIR) -> list[str]:
+    """Delete stale inventory JSON file(s) matching computer_name case-insensitively (one-way cascade)."""
+    target_low = (computer_name or "").strip().rstrip("$").lower()
+    if not target_low:
+        return []
+    inv_path = Path(inventory_dir)
+    if not inv_path.is_dir():
+        return []
+    removed: list[str] = []
+    for entry in sorted(inv_path.iterdir()):
+        if not entry.is_file() or entry.suffix.lower() != ".json":
+            continue
+        if entry.stem.lower() == target_low:
+            try:
+                entry.unlink()
+                removed.append(entry.name)
+            except OSError:
+                continue
+    return removed
+
+
 def main() -> None:
     if len(sys.argv) < 2:
         fail("Usage: backend.py <action>")
@@ -1343,9 +1365,30 @@ def main() -> None:
             name = (payload.get("name") or "").strip().rstrip("$")
             if not name:
                 fail("Missing computer name.")
+            target_low = name.lower()
+            cleaned_users: list[str] = []
+            for u in state["users"]:
+                ws_list = u.get("workstations") or []
+                if any(str(w).strip().lower() == target_low for w in ws_list):
+                    remaining = [w for w in ws_list if str(w).strip().lower() != target_low]
+                    u_dn, _ = find_user_dn(u["username"], base_dn)
+                    if u_dn:
+                        set_ldb_attr(u_dn, "userWorkstations", ",".join(remaining) if remaining else None)
+                        cleaned_users.append(u["username"])
             run_cmd(["samba-tool", "computer", "delete", name], check=True)
-            audit_record("delete_computer", name, True)
-            ok({"message": f"Computer '{name}' deleted from domain."})
+            removed_inv = remove_inventory_files(name)
+            audit_meta: dict = {}
+            if cleaned_users:
+                audit_meta["cleaned_users"] = cleaned_users
+            if removed_inv:
+                audit_meta["removed_inventory"] = removed_inv
+            audit_record("delete_computer", name, True, audit_meta or None)
+            msg = f"Computer '{name}' deleted from domain."
+            if cleaned_users:
+                msg += f" Removed from userWorkstations of {len(cleaned_users)} user(s)."
+            if removed_inv:
+                msg += f" Cleaned {len(removed_inv)} stale inventory file(s)."
+            ok({"message": msg, "cleaned_users": cleaned_users, "removed_inventory": removed_inv})
 
         elif action == "set-password-policy":
             cmd = ["samba-tool", "domain", "passwordsettings", "set"]

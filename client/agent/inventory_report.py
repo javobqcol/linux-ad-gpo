@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -141,6 +142,36 @@ def collect_extension_snippets(inventory_dropin_dir: str | Path) -> dict[str, An
     return out
 
 
+def compute_agent_sha256(agent_dir: Path | None = None) -> str:
+    """Return a short deterministic SHA-256 digest of all agent/*.py files."""
+    adir = agent_dir or Path(__file__).resolve().parent
+    if not adir.is_dir():
+        return ""
+    h = hashlib.sha256()
+    for p in sorted(adir.glob("*.py")):
+        try:
+            h.update(p.name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+        except OSError:
+            continue
+    return h.hexdigest()[:12]
+
+
+def detect_reboot_required() -> bool:
+    """Detect pending kernel/OS reboot across Debian, Arch, Fedora, and openSUSE."""
+    if Path("/var/run/reboot-required").is_file() or Path("/run/reboot-required").is_file():
+        return True
+    try:
+        running = os.uname().release
+        if running and Path("/lib/modules").is_dir() and not (Path("/lib/modules") / running).is_dir():
+            return True
+    except OSError:
+        pass
+    return False
+
+
 def build_inventory_payload(
     config: AgentConfig,
     *,
@@ -165,6 +196,8 @@ def build_inventory_payload(
         "mac": detect_primary_mac(),
         "distro": detect_distro(),
         "agent_version": AGENT_VERSION,
+        "agent_sha256": compute_agent_sha256(),
+        "reboot_required": detect_reboot_required(),
         "active_user": active_user,
         "policies": policies,
         "policy": ", ".join(policies) if policies else "None",

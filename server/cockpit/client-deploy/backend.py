@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import concurrent.futures
 import importlib.util
+import hashlib
 import ipaddress
 import json
 import os
@@ -49,6 +50,7 @@ CLIENT_DIR_CANDS = [
     _HERE.parents[2] / "client",
 ]
 DC_SSH_KEY = Path(os.environ.get("LINUX_AD_GPO_SSH_KEY", "/root/.ssh/linux_ad_gpo_ed25519"))
+KNOWN_HOSTS_FILE = Path(os.environ.get("LINUX_AD_GPO_KNOWN_HOSTS", "/root/.ssh/known_hosts"))
 DEPLOY_SVC_USER = "linux-ad-gpo-deploy"
 EXTENSIONS_DIR = Path(os.environ.get("LINUX_AD_GPO_EXTENSIONS_DIR", "/etc/linux-ad-gpo/extensions.d"))
 OPT_ROOT = Path(os.environ.get("LINUX_AD_GPO_OPT_ROOT", "/opt"))
@@ -72,6 +74,16 @@ m_v = (
     if init_p.is_file()
     else None
 )
+_sha = ""
+if init_p.parent.is_dir():
+    import hashlib
+    _h = hashlib.sha256()
+    for _fp in sorted(init_p.parent.glob("*.py")):
+        try:
+            _h.update(_fp.name.encode("utf-8") + b"\0" + _fp.read_bytes() + b"\0")
+        except OSError:
+            pass
+    _sha = _h.hexdigest()[:12]
 tmr = (
     subprocess.run(["systemctl", "is-active", "linux-ad-gpo-sync.timer"], capture_output=True, text=True).stdout.strip()
     if shutil.which("systemctl")
@@ -88,6 +100,7 @@ print(json.dumps({
     "distro": m_os.group(1) if m_os else "linux",
     "installed": init_p.is_file(),
     "agent_version": m_v.group(1) if m_v else "",
+    "agent_sha256": _sha,
     "timer": tmr,
     "ad_joined": joined,
 }))
@@ -112,10 +125,40 @@ def read_latest_agent_version(client_dir: Path | None = None) -> str:
     return m.group(1).strip() if m else "unknown"
 
 
-def classify_agent_status(installed_version: str | None, latest_version: str) -> str:
+def read_latest_agent_sha256(client_dir: Path | None = None) -> str:
+    cdir = client_dir or locate_client_dir()
+    if not cdir:
+        return ""
+    adir = cdir / "agent"
+    if not adir.is_dir():
+        return ""
+    h = hashlib.sha256()
+    for p in sorted(adir.glob("*.py")):
+        try:
+            h.update(p.name.encode("utf-8"))
+            h.update(b"\0")
+            h.update(p.read_bytes())
+            h.update(b"\0")
+        except OSError:
+            continue
+    return h.hexdigest()[:12]
+
+
+def classify_agent_status(
+    installed_version: str | None,
+    latest_version: str,
+    installed_sha: str | None = None,
+    latest_sha: str | None = None,
+) -> str:
     inst = str(installed_version or "").strip()
     if not inst:
         return "not_installed"
+    if latest_version and latest_version != "unknown" and inst != latest_version:
+        return "outdated"
+    isha = str(installed_sha or "").strip()
+    lsha = str(latest_sha or "").strip()
+    if lsha and isha and isha != lsha:
+        return "outdated"
     if latest_version and latest_version != "unknown" and inst == latest_version:
         return "up_to_date"
     return "outdated"
@@ -292,7 +335,7 @@ def check_online_hosts(payload: dict[str, Any], *, probe_fn=None) -> dict[str, A
     prober = probe_fn or (lambda h: _probe_tcp_ssh(h, timeout=0.6))
     online: list[str] = []
     offline: list[str] = []
-    with concurrent.futures.ThreadPoolExecutor(max_workers=min(32, len(hosts))) as pool:
+    with concurrent.futures.ThreadPoolExecutor(max_workers=min(8, len(hosts))) as pool:
         for h, res in zip(hosts, pool.map(prober, hosts)):
             if res is not None:
                 online.append(h)
@@ -379,7 +422,7 @@ def discover_lan_hosts(
     prober = probe_fn or _probe_tcp_ssh
     open_hosts: list[tuple[str, str]] = []
     if targets:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(64, len(targets))) as pool:
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(16, len(targets))) as pool:
             for res in pool.map(prober, targets):
                 if res is not None:
                     open_hosts.append(res)
@@ -414,6 +457,7 @@ def discover_lan_hosts(
 def build_state() -> dict[str, Any]:
     cdir = locate_client_dir()
     latest = read_latest_agent_version(cdir)
+    latest_sha = read_latest_agent_sha256(cdir)
     base_dn = CORE.get_base_dn()
 
     inv_map: dict[str, dict[str, Any]] = {}
@@ -454,6 +498,7 @@ def build_state() -> dict[str, Any]:
         inv = inv_map.get(h) or {}
         ad = ad_computers.get(h) or {}
         inst_ver = str(inv.get("agent_version") or "").strip()
+        inst_sha = str(inv.get("agent_sha256") or "").strip()
         fleet.append({
             "host": h,
             "ip": inv.get("ip") or "",
@@ -461,8 +506,10 @@ def build_state() -> dict[str, Any]:
             "ou_rel": ad.get("ou_rel") or "",
             "distro": inv.get("distro") or ad.get("os") or "",
             "agent_version": inst_ver,
-            "status": classify_agent_status(inst_ver, latest),
+            "agent_sha256": inst_sha,
+            "status": classify_agent_status(inst_ver, latest, inst_sha, latest_sha),
             "active_user": inv.get("active_user") or "",
+            "reboot_required": bool(inv.get("reboot_required")),
             "updated_at": inv.get("updated_at") or inv.get("timestamp") or "",
             "ad_enabled": ad.get("ad_enabled"),
         })
@@ -501,6 +548,41 @@ def init_dc_ssh_key() -> dict[str, Any]:
         os.chmod(pub_path, 0o644)
         return {"ok": True, "pubkey": pub_path.read_text(encoding="utf-8").strip()}
     return {"ok": False, "error": "Public key missing after ssh-keygen."}
+
+
+def is_host_key_mismatch(text: str) -> bool:
+    low = str(text or "").lower()
+    return (
+        "remote host identification has changed" in low
+        or "host key verification failed" in low
+    )
+
+
+def forget_known_host(
+    payload: dict[str, Any],
+    *,
+    known_hosts: Path | None = None,
+    runner=subprocess.run,
+) -> dict[str, Any]:
+    """Remove a single host's stale SSH host key from the DC's known_hosts file (R-40)."""
+    target = parse_host_list(payload.get("host"))[0]
+    kh = known_hosts or KNOWN_HOSTS_FILE
+    if not kh.is_file():
+        return {"ok": True, "host": target, "removed": False, "message": f"No known_hosts file found at {kh}."}
+    res = runner(
+        ["ssh-keygen", "-f", str(kh), "-R", target],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    out = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    if res.returncode != 0:
+        CORE.audit_record("ssh_forget_host_key", target, False, {"error": out[:200]})
+        return {"ok": False, "error": out or f"ssh-keygen failed (exit {res.returncode})"}
+    removed = "updated" in out.lower() or "found" in out.lower()
+    CORE.audit_record("ssh_forget_host_key", target, True, {"removed": removed, "file": str(kh)})
+    return {"ok": True, "host": target, "removed": removed, "output": out}
 
 
 def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
@@ -566,7 +648,11 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         err = (res.stderr or res.stdout or f"SSH failed (exit {res.returncode})").strip()
         if "permission denied" in err.lower():
             err = f"{err} — Check local SSH username ('{ssh_user}') and ephemeral password, or install the DC SSH key on {target} first."
-        return {"ok": False, "error": err[:380]}
+        resp: dict[str, Any] = {"ok": False, "error": err[:380]}
+        if is_host_key_mismatch(err):
+            resp["host_key_mismatch"] = True
+            resp["host"] = target
+        return resp
 
     try:
         info = json.loads(res.stdout.strip().splitlines()[-1])
@@ -574,9 +660,11 @@ def probe_host(payload: dict[str, Any]) -> dict[str, Any]:
         return {"ok": False, "error": f"Unexpected probe output: {res.stdout.strip()[:200]}"}
 
     latest = read_latest_agent_version()
+    latest_sha = read_latest_agent_sha256()
     info["target"] = target
     info["latest_version"] = latest
-    info["status"] = classify_agent_status(info.get("agent_version"), latest)
+    info["latest_sha256"] = latest_sha
+    info["status"] = classify_agent_status(info.get("agent_version"), latest, info.get("agent_sha256"), latest_sha)
     return {"ok": True, "probe": info}
 
 
@@ -632,13 +720,16 @@ def run_deploy_stream(payload: dict[str, Any]) -> int:
         return proc.wait()
 
     rc = 0
-    if tasks:
+    do_reboot = "reboot" in tasks
+    core_tasks = [t for t in tasks if t != "reboot"]
+
+    if core_tasks:
         assert cdir is not None
         cmd = [
             "bash",
             str(cdir / "deploy.sh"),
             "--host", ",".join(hosts),
-            "--tasks", ",".join(tasks),
+            "--tasks", ",".join(core_tasks),
             "--ssh-user", ssh_user,
             "--ad-user", ad_user,
         ]
@@ -659,6 +750,18 @@ def run_deploy_stream(payload: dict[str, Any]) -> int:
             if ext_rc != 0:
                 rc = ext_rc
                 break
+
+    if rc == 0 and do_reboot:
+        assert cdir is not None
+        sys.stdout.write("\n══ Rebooting Target Workstation(s) ══\n")
+        sys.stdout.flush()
+        rc = _stream_cmd([
+            "bash",
+            str(cdir / "deploy.sh"),
+            "--host", ",".join(hosts),
+            "--tasks", "reboot",
+            "--ssh-user", ssh_user,
+        ])
 
     CORE.audit_record(
         "client_deploy",
@@ -684,6 +787,9 @@ if __name__ == "__main__":
         elif cmd == "probe":
             payload = json.loads(sys.stdin.read() or "{}")
             print(json.dumps(probe_host(payload), ensure_ascii=False))
+        elif cmd == "forget_host_key":
+            payload = json.loads(sys.stdin.read() or "{}")
+            print(json.dumps(forget_known_host(payload), ensure_ascii=False))
         elif cmd == "deploy":
             payload = json.loads(sys.stdin.read() or "{}")
             raise SystemExit(run_deploy_stream(payload))

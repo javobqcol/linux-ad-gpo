@@ -671,6 +671,13 @@ def save_gpo(payload_str: str) -> None:
                 ))
                 if valid_f:
                     clean_rules[k] = valid_f
+        elif k == "folder_backup_folders":
+            if isinstance(v, list):
+                valid_b = list(dict.fromkeys(
+                    str(f).strip().upper() for f in v if str(f).strip().upper() in REDIRECTABLE_XDG_FOLDERS
+                ))
+                if valid_b:
+                    clean_rules[k] = valid_b
         elif k == "folder_redirection_share":
             sh_n = str(v or "").strip().lstrip(".")
             if sh_n and SHARE_FOLDER_NAME_RE.match(sh_n):

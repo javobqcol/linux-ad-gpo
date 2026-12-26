@@ -78,6 +78,7 @@ def render_sudoers_dropin(sudo_groups: list[Any]) -> str:
 
     lines = [f"{GPO_MANAGED_MARKER} (sudo_groups) — do not edit manually"]
     for spec, nopasswd in entries.values():
+        lines.append(f"Defaults:{spec} !targetpw")
         if nopasswd:
             lines.append(f"{spec} ALL=(ALL:ALL) NOPASSWD: ALL")
         else:
@@ -219,13 +220,16 @@ def apply_system_rules(rules: dict[str, Any], *, etc_dir: str | Path = "/etc") -
     # 4. Bluetooth
     if "disable_bluetooth" in rules and rules.get("disable_bluetooth") is not None:
         bt_state = subprocess.run(["systemctl", "is-enabled", "bluetooth.service"], capture_output=True, text=True, check=False).stdout.strip()
+        rfkill_bin = shutil.which("rfkill") or ("/usr/sbin/rfkill" if os.path.isfile("/usr/sbin/rfkill") else None)
         if bool(rules.get("disable_bluetooth")):
-            subprocess.run(["rfkill", "block", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if rfkill_bin:
+                subprocess.run([rfkill_bin, "block", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             if bt_state != "masked":
                 subprocess.run(["systemctl", "mask", "--now", "bluetooth.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
         elif bt_state == "masked":
             subprocess.run(["systemctl", "unmask", "bluetooth.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
-            subprocess.run(["rfkill", "unblock", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
+            if rfkill_bin:
+                subprocess.run([rfkill_bin, "unblock", "bluetooth"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
             subprocess.run(["systemctl", "enable", "--now", "bluetooth.service"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=False)
 
     # 5. Scheduled daily poweroff

@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-16
-- **Active milestone:** **v2.0.0 Release-Ready & Clean-Install Verified** — Review Queue **100 % cleared (`R-01..R-26`)**; **74/74 tests passing**; verified live from scratch on clean Debian 13 (`v3-dc01`, 7/7 services healthy on first try). Includes `sudo_groups` GPO (`visudo -cf`), closed GNOME/GDM scope ([DE-SUPPORT-MATRIX.md](DE-SUPPORT-MATRIX.md)), key-only `linux-ad-gpo-deploy`, simplified `client-deploy` (LAN discovery merged into main table + multi-select + Contract v1 `client_deploy` hook), CUPS IPP Everywhere GPO, kernel `mount --bind` Folder Redirection GPO, AD `thumbnailPhoto` profile photos (Cockpit + Core API + AccountsService KDE/GNOME), standardized `--help` on all CLIs + `man linux-ad-gpo(8)`, and refreshed v2.0.0 `README.md`/`README.es.md`.
-- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 0/5 Small UI Polish)*
-- **Next agreed step:** Capture 3–4 clean screenshots, tag & publish GitHub Release `v2.0.0` (alongside `labwatch` `v2.1.0`), and send authentic community announcements (`samba@lists.samba.org` + Reddit).
+- **Last updated:** 2026-12-26
+- **Active milestone:** **v2.2.0 Released (`main` + `dev`)** — Ships `R-41` (`per-user` share isolation + `harden-per-user`), **zero-shell compressed HTTPS folder backup** (pull-before-push, deterministic gzip `mtime=0`, `user-dirs.dirs` race fix, `preserve_newer`), `gnome-extensions.d/*.list` allowlist, **Ubuntu/Kubuntu 26.04** support (`libsasl2-modules-gssapi-mit`, Chromium Snap policy/CA, Firefox Snap CA), `docs/SHARES-AND-BACKUP.md`, expanded VirtualBox/VMware docs, and **91/91 tests passing**.
+- **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
+- **Next agreed step:** Evaluate Ubuntu Server LTS support tweaks or multi-role installer (`--role additional-dc` / `--role fileserver`).
 
 ---
 

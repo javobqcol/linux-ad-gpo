@@ -62,6 +62,9 @@ Manage role-scoped API tokens stored as SHA-256 digests under
 Create, list, rebuild, and remove decoupled Samba file shares under
 \fI/etc/samba/shares.d/\fR (included by \fI/etc/samba/shares.conf\fR) with
 automatic POSIX and Windows NTACL inheritance on \fI/srv/samba/shares/<name>\fR.
+Note: Samba recommends a dedicated domain member file server for production;
+running file shares on an AD DC is strictly an opt-in helper for small
+single-server labs.
 .TP
 .B linux-ad-gpo-addon
 Enable or disable optional Cockpit addons staged under

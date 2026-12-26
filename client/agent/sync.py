@@ -22,10 +22,11 @@ from pathlib import Path
 
 from .api_client import CoreApiClient
 from .avatar import sync_user_avatar
-from .browsers import apply_browser_policies, merge_firefox_dropins
+from .backup_client import sync_folder_backup_https
+from .browsers import apply_browser_policies, merge_firefox_dropins, sync_user_nss_ca
 from .config import AgentConfig
 from .flatpak_worker import run_flatpak_worker, write_flatpak_desired_if_changed
-from .folder_redirection import sync_folder_redirection
+from .folder_redirection import XDG_FOLDER_MAP, _parse_user_dirs, _resolve_local_xdg_dir, sync_folder_redirection
 from .gnome_dconf import sync_gnome_dconf
 from .inventory_report import build_inventory_payload, write_sddm_hw_state
 from .kiosk import sync_kde_kiosk_and_guards
@@ -195,6 +196,42 @@ def run_check_usb(config: AgentConfig, username: str) -> int:
         return 0
 
 
+def _run_folder_backups(config: AgentConfig, uid: int, gid: int, username: str, uhome: str, rules: dict) -> None:
+    """Run zero-shell compressed HTTPS backup/restore for configured XDG folders."""
+    if rules.get("folder_backup_enabled") is not True or not config.api_urls:
+        return
+    tok_path = Path(config.token_file)
+    api_tok = tok_path.read_text(encoding="utf-8", errors="ignore").strip() if tok_path.is_file() else ""
+    raw_bf = rules.get("folder_backup_folders") if isinstance(rules.get("folder_backup_folders"), list) else []
+    bf_codes = [str(f).strip().upper() for f in raw_bf if str(f).strip().upper() in XDG_FOLDER_MAP]
+    if not api_tok or not bf_codes:
+        return
+    home_p = Path(uhome)
+    ud_file = home_p / ".config" / "user-dirs.dirs"
+    # Wait for xdg-user-dirs-update to create user-dirs.dirs on a fresh login so we never
+    # create stray English ~/Desktop or ~/Documents dirs on localized (e.g. Spanish) homes.
+    if not ud_file.is_file():
+        return
+    ud_map = _parse_user_dirs(ud_file.read_text(encoding="utf-8", errors="ignore"))
+    if not ud_map:
+        return
+    for fcode in bf_codes:
+        xdg_k, canon_name = XDG_FOLDER_MAP[fcode]
+        loc_dir = _resolve_local_xdg_dir(home_p, ud_map, xdg_k, canon_name)
+        sync_folder_backup_https(
+            server_url=config.api_urls[0],
+            token=api_tok,
+            ca_cert=config.ca_cert,
+            username=username,
+            folder_name=canon_name,
+            local_dir=loc_dir,
+            state_dir=config.cache_dir,
+            host=config.hostname_short,
+            uid=uid,
+            gid=gid,
+        )
+
+
 def run_full_sync(config: AgentConfig) -> int:
     run_dir = Path(config.run_dir)
     run_dir.mkdir(parents=True, exist_ok=True)
@@ -236,6 +273,17 @@ def run_full_sync(config: AgentConfig) -> int:
             rules = gpo["rules"]
             policies = gpo.get("policies") if isinstance(gpo.get("policies"), list) else []
             rules_hash = str(gpo.get("rules_hash") or "")
+
+            # Prioritize compressed HTTPS backup restore/sync before slow wallpapers/printers/shares
+            # so a replacement workstation populates user folders immediately after login.
+            if cur_uid >= 1000 and cur_user:
+                try:
+                    _pw_fast = pwd.getpwnam(cur_user)
+                    _uhome_fast, _ugid_fast = _pw_fast.pw_dir or f"/home/{cur_user}", _pw_fast.pw_gid
+                except KeyError:
+                    _uhome_fast, _ugid_fast = f"/home/{cur_user}", cur_uid
+                if os.path.isdir(_uhome_fast):
+                    _run_folder_backups(config, cur_uid, _ugid_fast, cur_user, _uhome_fast, rules)
 
             apply_browser_policies(config, rules)
             sys_result = apply_system_rules(rules)
@@ -313,6 +361,7 @@ def run_full_sync(config: AgentConfig) -> int:
                 )
 
                 if os.path.isdir(uhome):
+                    sync_user_nss_ca(config.ca_cert, uhome, cur_uid, ugid)
                     clear_legacy_lockscreen_wallpaper(Path(uhome) / ".config" / "kscreenlockerrc", cur_uid, ugid)
 
                     apply_user_system_rules_live(

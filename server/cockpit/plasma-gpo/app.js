@@ -176,6 +176,7 @@
     ["block_extensions", "rule_block_extensions"],
     ["browser_url_blocklist", "rule_browser_url_blocklist"],
     ["browser_homepage", "rule_browser_homepage"],
+    ["browser_kerberos_sso", "rule_browser_kerberos_sso"],
   ];
 
   function makeTriSelect(ruleKey) {
@@ -233,6 +234,7 @@
     ["scheduled_shutdown_time", "fld_shutdown_time"],
     ["screen_lock_timeout_minutes", "fld_screen_lock_timeout"],
     ["browser_homepage_url", "fld_homepage_url"],
+    ["browser_kerberos_sso_domains", "fld_kerberos_sso_domains"],
     ["browser_url_blocklist_list", "fld_url_blocklist"],
     ["browser_url_allowlist_list", "fld_url_allowlist"],
     ["browser_bookmarks_list", "fld_managed_bookmarks"],
@@ -254,6 +256,8 @@
     ["folder_redirection_enabled", "fld_fr_master"],
     ["folder_redirection_share", "fld_fr_share"],
     ["folder_redirection_folders", "fld_fr_folders"],
+    ["folder_backup_enabled", "fld_fb_master"],
+    ["folder_backup_folders", "fld_fb_folders"],
     ["folder_redirection_per_user_subdir", "fld_fr_per_user"],
   ]);
 
@@ -1016,6 +1020,49 @@
     return sec;
   }
 
+  function renderFolderBackupSection() {
+    const sec = el("div", { class: "rule-sec" }, [
+      el("h3", { text: t("sec_folder_backup") }),
+      el("p", { class: "hint", text: t("hint_folder_backup") }),
+    ]);
+    const masterSel = makeTriSelect("folder_backup_enabled");
+    const enableIfUnset = () => {
+      if (CURRENT_RULES.folder_backup_enabled === undefined) {
+        CURRENT_RULES.folder_backup_enabled = true;
+        masterSel.value = "true";
+      }
+    };
+    const selected = new Set(Array.isArray(CURRENT_RULES.folder_backup_folders) ? CURRENT_RULES.folder_backup_folders : []);
+    const folderDefs = [
+      ["DESKTOP", "fr_dir_desktop"],
+      ["DOCUMENTS", "fr_dir_documents"],
+      ["DOWNLOAD", "fr_dir_download"],
+      ["PICTURES", "fr_dir_pictures"],
+      ["MUSIC", "fr_dir_music"],
+      ["VIDEOS", "fr_dir_videos"],
+    ];
+    const folderChecks = folderDefs.map(([code, i18nKey]) => {
+      const chk = el("input", { type: "checkbox" });
+      chk.checked = selected.has(code);
+      chk.addEventListener("change", () => {
+        if (chk.checked) { selected.add(code); enableIfUnset(); }
+        else selected.delete(code);
+        CURRENT_RULES.folder_backup_folders = Array.from(selected);
+      });
+      return el("label", { class: "chk-inline" }, [chk, el("span", { text: t(i18nKey) })]);
+    });
+    sec.append(
+      el("div", { class: "toolbar" }, [
+        el("div", { class: "field" }, [el("label", { text: t("fld_fb_master") }), masterSel]),
+      ]),
+      el("div", { class: "field" }, [
+        el("label", { text: t("fld_fb_folders") }),
+        el("div", { class: "row-actions" }, folderChecks),
+      ]),
+    );
+    return sec;
+  }
+
   function renderEditor() {
     const scope = $("gpo_scope").value;
     const container = $("rules_container");
@@ -1052,6 +1099,7 @@
         makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
         makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
           makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
+          makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)"),
           el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),
           el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]),
           el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]),
@@ -1059,6 +1107,7 @@
         renderWallpaperSection("user"),
         renderSharesSection(),
         renderFolderRedirectionSection(),
+        renderFolderBackupSection(),
         renderScriptsSection(),
       );
     }

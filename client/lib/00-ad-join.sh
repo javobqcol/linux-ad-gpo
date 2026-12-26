@@ -148,7 +148,7 @@ if [ "$ALREADY_JOINED" = "0" ]; then
         if net --authentication-file="$AUTH_FILE" ads join createcomputer="${AD_JOIN_OU}" -S "$DC_FQDN"; then
             JOIN_OK=1
         else
-            echo "[$HOST_NETBIOS] WARN: could not join into OU=${AD_JOIN_OU}; falling back to Computers container..."
+            echo "[$HOST_NETBIOS] WARN: could not join into ${AD_JOIN_OU}; falling back to Computers container..."
         fi
     fi
     if [ "$JOIN_OK" = "0" ]; then
@@ -190,6 +190,7 @@ fallback_homedir = /home/%u
 access_provider = ad
 ad_gpo_access_control = permissive
 entry_cache_user_timeout = 60
+ldap_user_gecos = displayName
 dyndns_update = True
 dyndns_refresh_interval = 43200
 dyndns_update_ptr = True
