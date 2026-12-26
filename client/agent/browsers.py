@@ -272,6 +272,25 @@ def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[
     ca_path = str(config.ca_cert) if config.ca_cert and Path(config.ca_cert).is_file() else ""
     chrome_pol, ff_pol = build_browser_policies(rules, domain=config.domain, ca_cert=ca_path)
 
+    # Copy CA cert directly inside /etc/firefox/policies/ so confined Firefox Snaps can read it.
+    if ca_path:
+        try:
+            ca_bytes = Path(ca_path).read_bytes()
+            ff_policy_dir = Path("/etc/firefox/policies")
+            ff_policy_dir.mkdir(parents=True, exist_ok=True)
+            ff_ca_dst = ff_policy_dir / "linux-ad-gpo-ca.pem"
+            if (not ff_ca_dst.is_file()) or ff_ca_dst.read_bytes() != ca_bytes:
+                tmp_ca = ff_ca_dst.with_name(f".{ff_ca_dst.name}.{os.getpid()}.tmp")
+                tmp_ca.write_bytes(ca_bytes)
+                os.chmod(tmp_ca, 0o644)
+                os.replace(tmp_ca, ff_ca_dst)
+            ff_pol["Certificates"] = {
+                "ImportEnterpriseRoots": True,
+                "Install": [str(ff_ca_dst), ca_path],
+            }
+        except OSError:
+            pass
+
     for cdir in config.chrome_policy_dirs:
         if str(cdir).startswith("/var/snap/chromium/") and not Path("/var/snap/chromium/current").is_dir():
             continue
