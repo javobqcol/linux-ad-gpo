@@ -207,16 +207,9 @@ def merge_firefox_dropins(dropin_dir: str | Path, target_dirs: list[str | Path])
     return merged
 
 
-def sync_user_nss_ca(ca_cert: str | Path, home_dir: str | Path, uid: int, gid: int) -> bool:
-    """Ensure the domain CA is trusted in the user's ~/.pki/nssdb for Chromium/Chrome."""
-    cert_path = Path(ca_cert)
-    if not cert_path.is_file() or not shutil.which("certutil"):
-        return False
-    nss_dir = Path(home_dir) / ".pki" / "nssdb"
+def _install_ca_into_nss_dir(cert_path: Path, nss_dir: Path, stamp_val: str, uid: int, gid: int) -> bool:
     stamp_path = nss_dir / ".linux-ad-gpo-ca.stamp"
     try:
-        cert_stat = cert_path.stat()
-        stamp_val = f"{cert_stat.st_size}:{cert_stat.st_mtime_ns}"
         if (nss_dir / "cert9.db").is_file() and stamp_path.is_file():
             if stamp_path.read_text(encoding="utf-8").strip() == stamp_val:
                 return True
@@ -248,6 +241,30 @@ def sync_user_nss_ca(ca_cert: str | Path, home_dir: str | Path, uid: int, gid: i
         return res.returncode == 0
     except Exception:
         return False
+
+
+def sync_user_nss_ca(ca_cert: str | Path, home_dir: str | Path, uid: int, gid: int) -> bool:
+    """Ensure the domain CA is trusted in ~/.pki/nssdb and Snap Chromium's isolated nssdb."""
+    cert_path = Path(ca_cert)
+    if not cert_path.is_file() or not shutil.which("certutil"):
+        return False
+    try:
+        cert_stat = cert_path.stat()
+        stamp_val = f"{cert_stat.st_size}:{cert_stat.st_mtime_ns}"
+    except OSError:
+        return False
+
+    home = Path(home_dir)
+    targets = [home / ".pki" / "nssdb"]
+    snap_chromium_home = home / "snap" / "chromium" / "current"
+    if snap_chromium_home.is_dir():
+        targets.append(snap_chromium_home / ".pki" / "nssdb")
+
+    ok = True
+    for nss_dir in targets:
+        if not _install_ca_into_nss_dir(cert_path, nss_dir, stamp_val, uid, gid):
+            ok = False
+    return ok
 
 
 def apply_browser_policies(config: AgentConfig, rules: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
