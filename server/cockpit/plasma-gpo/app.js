@@ -1092,18 +1092,35 @@
       taBm.value = CURRENT_RULES.browser_bookmarks_list || "";
       taBm.addEventListener("input", () => { CURRENT_RULES.browser_bookmarks_list = taBm.value; });
 
+      const fldHome = makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal");
+      const fldSso = makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)");
+      const fldBlock = el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]);
+      const fldAllow = el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]);
+      const fldBm = el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]);
+
+      const browserSec = makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
+        fldHome, fldSso, fldBlock, fldAllow, fldBm,
+      ]);
+      const syncBrowserDeps = () => {
+        const setDep = (wrap, enabled) => {
+          wrap.style.opacity = enabled ? "1" : "0.45";
+          wrap.querySelectorAll("input, textarea, select").forEach((inp) => { inp.disabled = !enabled; });
+        };
+        setDep(fldHome, CURRENT_RULES.browser_homepage === true);
+        setDep(fldBm, CURRENT_RULES.browser_homepage === true);
+        setDep(fldSso, CURRENT_RULES.browser_kerberos_sso === true);
+        setDep(fldBlock, CURRENT_RULES.browser_url_blocklist === true);
+        setDep(fldAllow, CURRENT_RULES.browser_url_blocklist === true);
+      };
+      browserSec.addEventListener("change", syncBrowserDeps);
+      syncBrowserDeps();
+
       container.append(
         makeToggleSection(t("sec_desktop_common"), USER_DESKTOP_COMMON_TOGGLES, [
           makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
         ]),
         makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
-        makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
-          makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
-          makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)"),
-          el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),
-          el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]),
-          el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]),
-        ]),
+        browserSec,
         renderWallpaperSection("user"),
         renderSharesSection(),
         renderFolderRedirectionSection(),
