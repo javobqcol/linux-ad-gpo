@@ -15,6 +15,7 @@ import io
 import json
 import os
 import re
+import shutil
 import tarfile
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,12 @@ from typing import Any
 USER_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
 FOLDER_RE = re.compile(r"^[A-Za-z0-9._-]{1,48}$")
 DEFAULT_MAX_ARCHIVE_BYTES = 100 * 1024 * 1024  # 100 MiB
+DEFAULT_MAX_USER_BYTES = 200 * 1024 * 1024     # 200 MiB per user (all folders + .prev)
+DEFAULT_MIN_FREE_BYTES = 2048 * 1024 * 1024    # 2 GiB free floor to protect Samba/AD
+
+
+class StorageQuotaError(OSError):
+    """Raised when saving a backup would breach per-user quota or minimum free disk space."""
 
 
 def validate_segment(raw: str, pattern: re.Pattern[str], label: str) -> str:
@@ -64,9 +71,54 @@ def _write_atomic_bytes(path: Path, data: bytes, mode: int = 0o600) -> None:
 
 
 class BackupStore:
-    def __init__(self, backup_root: str | Path = "/var/lib/linux-ad-gpo/backups", *, max_archive_bytes: int = DEFAULT_MAX_ARCHIVE_BYTES) -> None:
+    def __init__(
+        self,
+        backup_root: str | Path = "/var/lib/linux-ad-gpo/backups",
+        *,
+        max_archive_bytes: int = DEFAULT_MAX_ARCHIVE_BYTES,
+        max_user_bytes: int = DEFAULT_MAX_USER_BYTES,
+        min_free_bytes: int = DEFAULT_MIN_FREE_BYTES,
+    ) -> None:
         self.root = Path(backup_root)
         self.max_archive_bytes = max(1024, int(max_archive_bytes))
+        self.max_user_bytes = max(0, int(max_user_bytes))
+        self.min_free_bytes = max(0, int(min_free_bytes))
+
+    def _user_dir_other_bytes(self, udir: Path, exclude: set[Path]) -> int:
+        if not udir.is_dir():
+            return 0
+        total = 0
+        for entry in udir.iterdir():
+            if entry in exclude or not entry.is_file():
+                continue
+            try:
+                total += entry.stat().st_size
+            except OSError:
+                continue
+        return total
+
+    def _check_quotas(self, udir: Path, archive: Path, prev_archive: Path, meta_path: Path, new_size: int) -> None:
+        if self.min_free_bytes > 0:
+            probe = self.root if self.root.exists() else self.root.parent
+            while not probe.exists() and probe != probe.parent:
+                probe = probe.parent
+            try:
+                free_bytes = shutil.disk_usage(probe).free
+            except OSError:
+                free_bytes = self.min_free_bytes + new_size
+            if (free_bytes - new_size) < self.min_free_bytes:
+                raise StorageQuotaError("disk_space_low")
+
+        if self.max_user_bytes > 0:
+            other_bytes = self._user_dir_other_bytes(udir, {archive, prev_archive, meta_path})
+            rotated_bytes = 0
+            if archive.is_file():
+                try:
+                    rotated_bytes = archive.stat().st_size
+                except OSError:
+                    rotated_bytes = 0
+            if (other_bytes + rotated_bytes + new_size) > self.max_user_bytes:
+                raise StorageQuotaError("user_quota_exceeded")
 
     def _paths(self, username: str, folder: str) -> tuple[Path, Path, Path, Path]:
         u = validate_segment(username, USER_RE, "username")
@@ -129,6 +181,8 @@ class BackupStore:
         prev_meta = self.get_meta(username, folder)
         if prev_meta and int(prev_meta.get("file_count", 0)) > 0 and file_count == 0 and not force:
             raise PermissionError("refusing_empty_overwrite")
+
+        self._check_quotas(udir, archive, prev_archive, meta_path, len(blob))
 
         if archive.is_file():
             _write_atomic_bytes(prev_archive, archive.read_bytes(), mode=0o600)

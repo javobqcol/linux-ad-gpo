@@ -97,3 +97,15 @@ Best suited for **unstable Wi-Fi, laptops, and multi-room labs** where live SMB 
   1. `sync.py` runs **pull-before-push first** (before wallpapers/printers/shares) so files appear right after login.
   2. If the network is offline on first login, it skips safely and **never uploads an empty folder**.
   3. `preserve_newer=True` ensures an existing local file with a newer modification time (`mtime`) is never overwritten by an older archive entry.
+
+### Disk quotas (`/etc/linux-ad-gpo/server.conf`)
+To prevent backups from filling the DC disk, tune these keys in `/etc/linux-ad-gpo/server.conf` and run `sudo systemctl restart linux-ad-gpo-api`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `BACKUP_DIR` | `/var/lib/linux-ad-gpo/backups` | Storage path (put on a separate disk/partition if available) |
+| `BACKUP_MAX_MB` | `100` | Max size per single `.tar.gz` folder archive (`HTTP 413`) |
+| `BACKUP_MAX_USER_MB` | `200` | Max total bytes per user directory across all folders + `.prev` (`HTTP 507`, `0` = unlimited) |
+| `BACKUP_MIN_FREE_MB` | `2048` | Minimum free disk space required to accept uploads (`HTTP 507`, `0` = disabled) |
+
+> **Filesystem note (`btrfs` vs `ext4`/`xfs`):** HTTPS backup quotas are enforced in Python (`backup_store.py`), so they work identically with zero overhead on `ext4`, `xfs`, `btrfs`, and `zfs`. For live SMB `[Users]` redirection, filesystem quotas work best on `ext4`/`xfs`; avoid enabling `btrfs qgroups` on modest hardware due to write/snapshot overhead (prefer a separate partition/subvolume or dedicated file server).
