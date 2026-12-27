@@ -17,7 +17,7 @@ from . import CONTRACT_VERSION, PACKAGE_VERSION
 from .ad_directory import ADDirectory, detect_image_content_type
 from .atomic import sanitize_host
 from .audit import AuditLogger
-from .backup_store import BackupStore
+from .backup_store import BackupStore, StorageQuotaError
 from .config import ServerConfig
 from .extensions import ExtensionRegistry
 from .gpo_engine import evaluate_from_sysvol
@@ -57,7 +57,12 @@ class ApiContext:
         self.directory = directory or ADDirectory(config.sam_ldb_path, domain=config.domain)
         self.tokens = tokens or TokenStore(config.tokens_dir)
         self.inventory = inventory or InventoryStore(config.inventory_dir)
-        self.backups = backups or BackupStore(config.backup_dir, max_archive_bytes=max(1, config.backup_max_mb) * 1024 * 1024)
+        self.backups = backups or BackupStore(
+            config.backup_dir,
+            max_archive_bytes=max(1, config.backup_max_mb) * 1024 * 1024,
+            max_user_bytes=max(0, config.backup_max_user_mb) * 1024 * 1024,
+            min_free_bytes=max(0, config.backup_min_free_mb) * 1024 * 1024,
+        )
         self.wallpapers = wallpapers or WallpaperStore(config.wallpapers_dir, config.thumb_cache_dir)
         self.extensions = extensions or ExtensionRegistry(config.extensions_dir)
         self.audit = audit or AuditLogger(config.audit_log_path)
@@ -361,6 +366,10 @@ class CoreApiHandler(BaseHTTPRequestHandler):
             host = sanitize_host(self.headers.get("X-Client-Host", "") or "")
             try:
                 meta = ctx.backups.save_backup(parts[0], parts[1], blob, host=host, force=force)
+            except StorageQuotaError as exc:
+                ctx.audit.record("backup.put", actor=auth.actor, role=auth.role, target=f"{parts[0]}/{parts[1]}", ok=False, source_ip=auth.source_ip, details={"error": str(exc)})
+                self._send_json({"ok": False, "error": str(exc)}, 507)
+                return
             except PermissionError as exc:
                 ctx.audit.record("backup.put", actor=auth.actor, role=auth.role, target=f"{parts[0]}/{parts[1]}", ok=False, source_ip=auth.source_ip, details={"error": str(exc)})
                 self._send_json({"ok": False, "error": str(exc)}, 409)

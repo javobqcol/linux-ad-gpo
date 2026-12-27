@@ -1092,18 +1092,47 @@
       taBm.value = CURRENT_RULES.browser_bookmarks_list || "";
       taBm.addEventListener("input", () => { CURRENT_RULES.browser_bookmarks_list = taBm.value; });
 
+      const fldHome = makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal");
+      const fldSso = makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)");
+      const fldBlock = el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]);
+      const fldAllow = el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]);
+      const fldBm = el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]);
+
+      const makeBrowserGroup = (ruleKey, labelKey, fields) => {
+        const grp = el("div", { class: "browser-dep-group" });
+        grp.style.cssText = "margin-top:12px;padding-top:10px;border-top:1px solid var(--border,rgba(128,128,128,.25));";
+        const sel = makeTriSelect(ruleKey);
+        const head = el("div", { class: "tri-row" }, [el("span", { text: t(labelKey) }), sel]);
+        head.style.maxWidth = "460px";
+        const row = el("div", { class: "toolbar" }, fields);
+        row.style.marginTop = "8px";
+        const sync = () => {
+          const on = CURRENT_RULES[ruleKey] === true;
+          row.style.opacity = on ? "1" : "0.45";
+          row.querySelectorAll("input, textarea, select").forEach((inp) => { inp.disabled = !on; });
+        };
+        sel.addEventListener("change", sync);
+        sync();
+        grp.append(head, row);
+        return grp;
+      };
+
+      const standaloneBrowserToggles = BROWSER_TOGGLES.filter(
+        ([k]) => !["browser_homepage", "browser_kerberos_sso", "browser_url_blocklist"].includes(k),
+      );
+      const browserSec = makeToggleSection(t("sec_browsers"), standaloneBrowserToggles);
+      browserSec.append(
+        makeBrowserGroup("browser_homepage", "rule_browser_homepage", [fldHome, fldBm]),
+        makeBrowserGroup("browser_kerberos_sso", "rule_browser_kerberos_sso", [fldSso]),
+        makeBrowserGroup("browser_url_blocklist", "rule_browser_url_blocklist", [fldBlock, fldAllow]),
+      );
+
       container.append(
         makeToggleSection(t("sec_desktop_common"), USER_DESKTOP_COMMON_TOGGLES, [
           makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
         ]),
         makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
-        makeToggleSection(t("sec_browsers"), BROWSER_TOGGLES, [
-          makeTextField(t("fld_homepage_url"), "browser_homepage_url", "https://intranet.example.internal"),
-          makeTextField(t("fld_kerberos_sso_domains"), "browser_kerberos_sso_domains", "example.internal (blank = joined domain)"),
-          el("div", { class: "field" }, [el("label", { text: t("fld_url_blocklist") }), taBlock]),
-          el("div", { class: "field" }, [el("label", { text: t("fld_url_allowlist") }), taAllow]),
-          el("div", { class: "field" }, [el("label", { text: t("fld_managed_bookmarks") }), taBm]),
-        ]),
+        browserSec,
         renderWallpaperSection("user"),
         renderSharesSection(),
         renderFolderRedirectionSection(),

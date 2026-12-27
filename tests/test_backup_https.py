@@ -147,6 +147,41 @@ class TestBackupHttps(unittest.TestCase):
         safe_extract_targz(saved_blob, pc3_docs, preserve_newer=True)
         self.assertEqual(newer_file.read_text(encoding="utf-8"), "newer local work")
 
+    def test_backup_user_quota_and_min_free_floor(self) -> None:
+        from unittest import mock
+        from server.api.backup_store import StorageQuotaError
+
+        src = self.base / "quota_src"
+        src.mkdir()
+        (src / "a.bin").write_bytes(b"X" * 4096)
+        blob, _, _ = pack_folder_targz(src)
+
+        store = BackupStore(
+            self.base / "quota_root",
+            max_archive_bytes=1024 * 1024,
+            max_user_bytes=len(blob) + 100,
+            min_free_bytes=0,
+        )
+        # First archive fits within user quota
+        store.save_backup("q_user", "Documents", blob, host="PC1")
+        # Second folder pushes total over max_user_bytes -> StorageQuotaError
+        with self.assertRaises(StorageQuotaError) as cm:
+            store.save_backup("q_user", "Desktop", blob, host="PC1")
+        self.assertEqual(str(cm.exception), "user_quota_exceeded")
+
+        # min_free_bytes floor protects Samba/AD from disk exhaustion
+        low_store = BackupStore(
+            self.base / "low_disk_root",
+            max_archive_bytes=1024 * 1024,
+            max_user_bytes=0,
+            min_free_bytes=10 * 1024 * 1024,
+        )
+        fake_usage = mock.Mock(total=100 * 1024 * 1024, used=95 * 1024 * 1024, free=5 * 1024 * 1024)
+        with mock.patch("server.api.backup_store.shutil.disk_usage", return_value=fake_usage):
+            with self.assertRaises(StorageQuotaError) as cm2:
+                low_store.save_backup("q_user", "Documents", blob, host="PC1")
+            self.assertEqual(str(cm2.exception), "disk_space_low")
+
 
 if __name__ == "__main__":
     unittest.main()
