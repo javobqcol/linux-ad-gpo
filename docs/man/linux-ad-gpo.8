@@ -160,6 +160,57 @@ Force an immediate policy sync on a workstation:
 sudo linux-ad-gpo-sync
 .EE
 .RE
+.PP
+Create a disaster-recovery snapshot (Samba 4 AD, core config, inventory, and
+Contract v1 \fI/etc/linux-ad-gpo/backup-include.d/*.list\fR paths) and enable
+the daily timer:
+.PP
+.RS 4
+.EX
+sudo linux-ad-gpo-backup
+sudo linux-ad-gpo-backup --list
+sudo linux-ad-gpo-backup --install-timer
+sudo linux-ad-gpo-restore /var/backups/linux-ad-gpo/dc-backup-*.tar.gz --inspect
+.EE
+.RE
+.PP
+Update an already-installed server in place (without touching Samba, AD, GPOs,
+PKI, \fIserver.conf\fR, or tokens):
+.PP
+.RS 4
+.EX
+sudo ./server/update.sh --pull
+.EE
+.RE
+.SH CONFIGURATION KEYS (/etc/linux-ad-gpo/server.conf)
+Restart \fIlinux-ad-gpo-api\fR after editing backup quota keys:
+.TP
+.B BACKUP_DIR
+Directory for HTTPS compressed user folder backups (default: \fI/var/lib/linux-ad-gpo/backups\fR).
+.TP
+.B BACKUP_MAX_MB
+Maximum size per single folder archive in MiB (default: \fI100\fR; HTTP 413 if exceeded).
+.TP
+.B BACKUP_MAX_USER_MB
+Maximum total bytes per user directory across all folders and \fI.prev\fR archives in MiB (default: \fI200\fR; \fI0\fR = unlimited; HTTP 507 if exceeded).
+.TP
+.B BACKUP_MIN_FREE_MB
+Minimum free disk space floor in MiB required to accept uploads (default: \fI2048\fR; \fI0\fR = disabled; HTTP 507 if below floor).
+.TP
+.B BACKUP_DC_DIR
+Output directory for \fBlinux-ad-gpo-backup\fR snapshots (default: \fI/var/backups/linux-ad-gpo\fR).
+.TP
+.B BACKUP_DC_KEEP
+Number of DC snapshots retained before pruning (default: \fI14\fR).
+.TP
+.B BACKUP_DC_KEY_FILE
+Path to passphrase file enabling OpenSSL AES-256-CBC (PBKDF2) encryption (required before uploading via \fBrclone\fR).
+.TP
+.B BACKUP_DC_RCLONE_REMOTE
+Optional \fBrclone\fR destination (e.g. \fIgdrive:linux-ad-gpo-backups\fR).
+.TP
+.B BACKUP_DC_SCHEDULE
+Systemd \fBOnCalendar\fR schedule for \fB--install-timer\fR (default: \fI*-*-* 03:00:00\fR).
 .SH SEE ALSO
 .BR samba-tool (8),
 .BR sssd (8),
