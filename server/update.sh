@@ -51,10 +51,13 @@ for pyf in "${SERVER_DIR}"/api/*.py; do
 done
 
 echo "==> Updating CLI helpers (/usr/local/bin/)..."
+install -d -m 0755 /etc/linux-ad-gpo/backup-include.d
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/ext-ctl.sh" /usr/local/bin/linux-ad-gpo-ext
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/addon-ctl.sh" /usr/local/bin/linux-ad-gpo-addon
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/backup-dc.sh" /usr/local/bin/linux-ad-gpo-backup
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/restore-dc.sh" /usr/local/bin/linux-ad-gpo-restore
 
 echo "==> Updating client deploy bundle (/opt/linux-ad-gpo/client/)..."
 if [ -f "${REPO_DIR}/client/deploy.sh" ]; then
