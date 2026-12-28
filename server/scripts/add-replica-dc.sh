@@ -134,7 +134,9 @@ sed -i "/[[:space:]]\${TARGET_HOST}\(\$\|[[:space:]]\)/d; /[[:space:]]\${TARGET_
 printf '%s %s %s\n' "\${TARGET_IP}" "\${TARGET_FQDN}" "\${TARGET_HOST}" >> /etc/hosts
 grep -q "\${DC1_FQDN}" /etc/hosts || printf '%s %s %s\n' "\${DC1_IP}" "\${DC1_FQDN}" "${DC1_HOST}" >> /etc/hosts
 
-echo "==> [2/6] Pointing temporary DNS to primary DC (\${DC1_IP})..."
+echo "==> [2/6] Disabling systemd-resolved & pointing temporary DNS to primary DC (\${DC1_IP})..."
+systemctl disable --now systemd-resolved >/dev/null 2>&1 || true
+rm -f /etc/resolv.conf
 printf 'search %s\nnameserver %s\n' "\${DOMAIN}" "\${DC1_IP}" > /etc/resolv.conf
 
 echo "==> [3/6] Installing Samba 4 AD, Kerberos, chrony, and rsync..."
