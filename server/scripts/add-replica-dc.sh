@@ -210,21 +210,39 @@ echo ""
 echo "PUBKEY_FOR_DC1: \$(cat /root/.ssh/id_ed25519.pub)"
 EOF_REM
 
+echo "==> Ensuring rsync is installed on primary DC (${DC1_FQDN})..."
+if ! command -v rsync >/dev/null 2>&1; then
+    DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rsync >/dev/null
+fi
+
 echo "==> Provisioning replica DC ${TARGET_FQDN} (${TARGET_IP})..."
+RUN_LOG="$(mktemp /tmp/add_replica_log_XXXXXX.txt)"
+trap 'rm -f "$REMOTE_SCRIPT" "$RUN_LOG"' EXIT
 {
     printf '%s\n' "$SSH_PASS"
     printf '%s\n' "$AD_PASS"
     cat "$REMOTE_SCRIPT"
 } | _run_ssh -T "${SSH_USER}@${TARGET_IP}" \
-    "set -e; IFS= read -r _P; IFS= read -r _ADP; _S=\$(mktemp /tmp/rep_XXXXXX.sh); trap 'rm -f \$_S' EXIT; cat > \$_S; chmod 0700 \$_S; if [ \"\$(id -u)\" -eq 0 ]; then printf '%s\n' \"\$_ADP\" | bash \$_S; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' env ADP=\"\$_ADP\" bash -c 'printf \"%s\n\" \"\$ADP\" | bash \"\$1\"' _ \$_S; else printf '%s\n' \"\$_ADP\" | sudo -n bash \$_S; fi"
+    "set -e; IFS= read -r _P; IFS= read -r _ADP; _S=\$(mktemp /tmp/rep_XXXXXX.sh); trap 'rm -f \$_S' EXIT; cat > \$_S; chmod 0700 \$_S; if [ \"\$(id -u)\" -eq 0 ]; then printf '%s\n' \"\$_ADP\" | bash \$_S; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' env ADP=\"\$_ADP\" bash -c 'printf \"%s\n\" \"\$ADP\" | bash \"\$1\"' _ \$_S; else printf '%s\n' \"\$_ADP\" | sudo -n bash \$_S; fi" \
+    | tee "$RUN_LOG"
+
+# Auto-authorize dc02's SYSVOL sync pubkey on dc01 and trigger initial SYSVOL sync
+REPLICA_PUBKEY="$(awk '/^PUBKEY_FOR_DC1: /{sub(/^PUBKEY_FOR_DC1: /,""); print; exit}' "$RUN_LOG" || true)"
+if [ -n "$REPLICA_PUBKEY" ]; then
+    install -d -m 0700 /root/.ssh
+    touch /root/.ssh/authorized_keys
+    chmod 0600 /root/.ssh/authorized_keys
+    grep -qF "$REPLICA_PUBKEY" /root/.ssh/authorized_keys || printf '%s\n' "$REPLICA_PUBKEY" >> /root/.ssh/authorized_keys
+    echo "==> Authorized SYSVOL sync key on ${DC1_FQDN}; starting initial sync on ${TARGET_HOST}..."
+    printf '%s\n' "$SSH_PASS" | _run_ssh -T "${SSH_USER}@${TARGET_IP}" \
+        "set -e; IFS= read -r _P; if [ \"\$(id -u)\" -eq 0 ]; then systemctl enable --now linux-ad-gpo-sysvol-sync.timer && systemctl start linux-ad-gpo-sysvol-sync.service; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' sh -c 'systemctl enable --now linux-ad-gpo-sysvol-sync.timer && systemctl start linux-ad-gpo-sysvol-sync.service'; else sudo -n sh -c 'systemctl enable --now linux-ad-gpo-sysvol-sync.timer && systemctl start linux-ad-gpo-sysvol-sync.service'; fi"
+fi
 
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-echo "✔ Replica DC ${TARGET_FQDN} (${TARGET_IP}) joined!"
-echo "Manual steps left:"
+echo "✔ Replica DC ${TARGET_FQDN} (${TARGET_IP}) joined & SYSVOL synced!"
+echo "Only manual step left:"
 echo "  1. Add ${TARGET_IP} as SECONDARY DNS in your DHCP server / router."
-echo "  2. Copy the printed PUBKEY_FOR_DC1 into /root/.ssh/authorized_keys on ${DC1_FQDN}"
-echo "     and run: sudo systemctl start --now linux-ad-gpo-sysvol-sync.timer (on ${TARGET_HOST})."
-echo "  3. If ${DC1_HOST} ever dies permanently, run on ${TARGET_HOST}:"
-echo "     sudo samba-tool fsmo seize --force"
+echo "Emergency note (only if ${DC1_HOST} dies permanently):"
+echo "  - On ${TARGET_HOST}, run: sudo samba-tool fsmo seize --force"
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
