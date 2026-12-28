@@ -59,6 +59,7 @@ install -m 0755 -o root -g root "${SERVER_DIR}/scripts/addon-ctl.sh" /usr/local/
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/backup-dc.sh" /usr/local/bin/linux-ad-gpo-backup
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/restore-dc.sh" /usr/local/bin/linux-ad-gpo-restore
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-replica-dc.sh" /usr/local/bin/linux-ad-gpo-add-replica
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-file-server.sh" /usr/local/bin/linux-ad-gpo-add-fileserver
 
 echo "==> Updating client deploy bundle (/opt/linux-ad-gpo/client/)..."
 if [ -f "${REPO_DIR}/client/deploy.sh" ]; then

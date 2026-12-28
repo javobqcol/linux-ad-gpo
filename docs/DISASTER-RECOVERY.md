@@ -112,3 +112,13 @@ After it finishes, complete the 2 manual steps printed by the script:
 2. Authorize `dc02`'s printed `PUBKEY_FOR_DC1` in `/root/.ssh/authorized_keys` on `dc01`, then enable `linux-ad-gpo-sysvol-sync.timer` on `dc02` (syncs `SYSVOL` every 10 minutes — Samba 4 on Linux does not replicate `SYSVOL` natively).
 
 If `dc01` fails permanently, run `sudo samba-tool fsmo seize --force` on `dc02` and restore configs from the latest snapshot.
+
+## 7. Dedicated File Server (Optional, Recommended by Samba)
+
+To keep heavy file I/O off the AD DC, provision a clean Debian 13 host (with a **static IP**) as a Samba Domain Member:
+
+```bash
+sudo linux-ad-gpo-add-fileserver --host 10.10.0.12 --hostname files01 --dc2 10.10.0.11 --ssh-user admin
+```
+
+Creates `//files01.<domain>/Users` (`1730` sticky per-user) and `//files01.<domain>/Shared`. Then point your GPO Shares / Folder Redirection in Cockpit (`plasma-gpo`) to `files01`.
