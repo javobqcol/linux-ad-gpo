@@ -84,7 +84,7 @@ done
 
 echo "==> Updating Optional Cockpit addons (/opt/linux-ad-gpo/cockpit-addons/)..."
 install -d -m 0755 /opt/linux-ad-gpo/cockpit-addons
-for plugin in gpo-wizard client-deploy; do
+for plugin in gpo-wizard client-deploy server-ops; do
     if [ -d "${SERVER_DIR}/cockpit/${plugin}" ]; then
         _install_cockpit_bundle "${SERVER_DIR}/cockpit/${plugin}" "/opt/linux-ad-gpo/cockpit-addons/${plugin}"
     fi

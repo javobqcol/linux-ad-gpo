@@ -522,7 +522,7 @@ class TestCockpitAndScripts(unittest.TestCase):
 
             r_list = subprocess.run(["bash", str(script), "list"], capture_output=True, text=True, env=env, check=True)
             items = {i["id"]: i for i in json.loads(r_list.stdout)}
-            self.assertEqual(set(items.keys()), {"gpo-wizard", "client-deploy"})
+            self.assertEqual(set(items.keys()), {"gpo-wizard", "client-deploy", "server-ops"})
             self.assertTrue(items["gpo-wizard"]["available"])
             self.assertFalse(items["gpo-wizard"]["enabled"])
 
