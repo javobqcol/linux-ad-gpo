@@ -99,8 +99,16 @@ samba-tool domain backup restore \
   --site=Default-First-Site-Name
 ```
 
-## 6. Two-Server Redundancy Overview (DC1 + DC2)
+## 6. Two-Server Redundancy (DC1 + DC2)
 
-- Join a second machine as a Samba 4 AD replica DC (`samba-tool domain join <DOMAIN> DC`) and point clients to `DNS1=<dc01>, DNS2=<dc02>`.
-- Synchronize `SYSVOL` and `/etc/linux-ad-gpo` periodically via `rsync` (Samba 4 on Linux does not replicate `SYSVOL` natively).
-- If `dc01` fails permanently, run `samba-tool fsmo seize --force` on `dc02` and restore configs from the latest snapshot.
+From `dc01`, provision a clean Debian 13 host (with a **static IP**) as a secondary Samba 4 AD DC:
+
+```bash
+sudo linux-ad-gpo-add-replica --host 10.10.0.11 --hostname dc02 --ssh-user admin
+```
+
+After it finishes, complete the 2 manual steps printed by the script:
+1. Add `dc02`'s static IP as **secondary DNS** in your DHCP server / router (`DNS1=<dc01>, DNS2=<dc02>`).
+2. Authorize `dc02`'s printed `PUBKEY_FOR_DC1` in `/root/.ssh/authorized_keys` on `dc01`, then enable `linux-ad-gpo-sysvol-sync.timer` on `dc02` (syncs `SYSVOL` every 10 minutes — Samba 4 on Linux does not replicate `SYSVOL` natively).
+
+If `dc01` fails permanently, run `sudo samba-tool fsmo seize --force` on `dc02` and restore configs from the latest snapshot.
