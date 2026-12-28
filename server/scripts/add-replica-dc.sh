@@ -25,6 +25,8 @@ DOMAIN="${DOMAIN:-}"
 REALM="${REALM:-}"
 DC1_IP="${SERVER_IP:-}"
 DC1_HOST="${DC_HOSTNAME:-dc01}"
+DNS_FWD="$(awk -F= '/^[[:space:]]*dns forwarder/{gsub(/^[[:space:]]+|[[:space:]]+$/,"",$2); print $2; exit}' /etc/samba/smb.conf 2>/dev/null || true)"
+DNS_FWD="${DNS_FWD:-1.1.1.1}"
 
 usage() {
     cat << 'EOF_USAGE'
@@ -161,6 +163,11 @@ samba-tool domain join "\${DOMAIN}" DC \
     --dns-backend=SAMBA_INTERNAL \
     --option='idmap_ldb:use rfc2307 = yes'
 unset AD_PASS
+
+# Inherit primary DC's dns forwarder so external internet DNS works on dc02 immediately
+if ! grep -qi '^[[:space:]]*dns forwarder' /etc/samba/smb.conf; then
+    sed -i "/^\[global\]/a \        dns forwarder = ${DNS_FWD}" /etc/samba/smb.conf
+fi
 
 printf 'search %s\nnameserver 127.0.0.1\nnameserver %s\n' "\${DOMAIN}" "\${DC1_IP}" > /etc/resolv.conf
 
