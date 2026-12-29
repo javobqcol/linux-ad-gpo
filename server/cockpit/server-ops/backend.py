@@ -17,6 +17,7 @@ RESTORE_BIN = "/usr/local/bin/linux-ad-gpo-restore"
 REPLICA_BIN = "/usr/local/bin/linux-ad-gpo-add-replica"
 FILESRV_BIN = "/usr/local/bin/linux-ad-gpo-add-fileserver"
 BACKUP_DIR = Path("/var/backups/linux-ad-gpo")
+SERVER_CONF = Path("/etc/linux-ad-gpo/server.conf")
 
 IP_RE = re.compile(r"^[0-9]{1,3}(\.[0-9]{1,3}){3}$")
 HOST_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9-]{0,31}$")
@@ -38,9 +39,34 @@ def _emit(payload: dict, code: int = 0) -> int:
     return code
 
 
+def _read_dc_role(conf_path: Path = SERVER_CONF) -> str:
+    if not conf_path.is_file():
+        return "primary"
+    for line in conf_path.read_text(encoding="utf-8", errors="replace").splitlines():
+        m = re.match(r'^\s*DC_ROLE\s*=\s*"?([a-zA-Z0-9_-]+)"?', line)
+        if m:
+            return m.group(1).lower()
+    return "primary"
+
+
+def _set_dc_role_primary(conf_path: Path = SERVER_CONF) -> None:
+    if not conf_path.is_file():
+        return
+    txt = conf_path.read_text(encoding="utf-8", errors="replace")
+    if re.search(r"^\s*DC_ROLE\s*=", txt, flags=re.MULTILINE):
+        txt = re.sub(r"^\s*DC_ROLE\s*=.*$", 'DC_ROLE="primary"', txt, flags=re.MULTILINE)
+    else:
+        txt = txt.rstrip() + '\nDC_ROLE="primary"\n'
+    conf_path.write_text(txt, encoding="utf-8")
+
+
 def cmd_status() -> int:
     timer_active = subprocess.run(
         ["systemctl", "is-active", "--quiet", "linux-ad-gpo-backup.timer"],
+        check=False,
+    ).returncode == 0
+    api_active = subprocess.run(
+        ["systemctl", "is-active", "--quiet", "linux-ad-gpo-api.service"],
         check=False,
     ).returncode == 0
     snapshots = []
@@ -54,7 +80,36 @@ def cmd_status() -> int:
                 "size": _human_size(st.st_size),
                 "mtime": datetime.datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M"),
             })
-    return _emit({"ok": True, "timer_active": timer_active, "snapshots": snapshots})
+    return _emit({
+        "ok": True,
+        "dc_role": _read_dc_role(),
+        "api_active": api_active,
+        "timer_active": timer_active,
+        "snapshots": snapshots,
+    })
+
+
+def cmd_promote() -> int:
+    out_parts: list[str] = []
+    seize = subprocess.run(
+        ["samba-tool", "fsmo", "seize", "--force"],
+        capture_output=True, text=True, timeout=120, check=False,
+    )
+    out_parts.append((seize.stdout or "") + ("\n" + seize.stderr if seize.stderr else ""))
+    if seize.returncode != 0:
+        return _emit({"ok": False, "returncode": seize.returncode, "output": "\n".join(out_parts).strip()}, 1)
+    subprocess.run(["systemctl", "disable", "--now", "linux-ad-gpo-sysvol-sync.timer"], check=False)
+    api = subprocess.run(
+        ["systemctl", "enable", "--now", "linux-ad-gpo-api.service"],
+        capture_output=True, text=True, timeout=60, check=False,
+    )
+    out_parts.append((api.stdout or "") + ("\n" + api.stderr if api.stderr else ""))
+    if api.returncode == 0:
+        _set_dc_role_primary()
+    return _emit(
+        {"ok": api.returncode == 0, "returncode": api.returncode, "output": "\n".join(p.strip() for p in out_parts if p.strip())},
+        0 if api.returncode == 0 else 1,
+    )
 
 
 def cmd_run(cmd: list[str], *, env_extra: dict[str, str] | None = None, timeout: int = 600) -> int:
@@ -72,6 +127,8 @@ def main() -> int:
         return cmd_status()
     if action == "backup":
         return cmd_run([BACKUP_BIN], timeout=300)
+    if action == "promote":
+        return cmd_promote()
     if action == "timer":
         mode = sys.argv[2] if len(sys.argv) > 2 else "on"
         flag = "--install-timer" if mode == "on" else "--uninstall-timer"
@@ -96,6 +153,7 @@ def main() -> int:
         ssh_pass = str(data.get("ssh_pass") or "")
         ad_pass = str(data.get("ad_pass") or "")
         dry_run = bool(data.get("dry_run", False))
+        copy_shares = bool(data.get("copy_shares", False))
 
         if not IP_RE.match(ip) or not HOST_RE.match(host) or not USER_RE.match(ssh_user) or not USER_RE.match(ad_user):
             return _emit({"ok": False, "output": "Invalid IP, hostname, or user name."}, 1)
@@ -108,6 +166,8 @@ def main() -> int:
             cmd = [FILESRV_BIN, "--host", ip, "--hostname", host, "--ssh-user", ssh_user, "--ad-user", ad_user]
             if dc2:
                 cmd.extend(["--dc2", dc2])
+            if copy_shares:
+                cmd.append("--copy-shares")
         else:
             cmd = [REPLICA_BIN, "--host", ip, "--hostname", host, "--ssh-user", ssh_user, "--ad-user", ad_user]
         if dry_run:

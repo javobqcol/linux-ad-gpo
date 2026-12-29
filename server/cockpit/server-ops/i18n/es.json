@@ -23,6 +23,7 @@
   "fld_ip": "IP fija (Debian 13 limpio)",
   "fld_hostname": "Nombre corto (ej. dc02 o files01)",
   "fld_dc2": "IP DC secundario (opcional, para DNS del file server)",
+  "fld_copy_shares": "Copiar carpetas compartidas actuales de dc01 (copia segura, no borra el origen)",
   "fld_ssh_user": "Usuario SSH / sudo",
   "fld_ssh_pass": "Contraseña SSH / sudo (vacío si hay llave)",
   "fld_ad_user": "Cuenta Admin de AD",
@@ -33,5 +34,9 @@
   "msg_running": "Ejecutando tarea… espera un momento.",
   "msg_done": "Tarea completada.",
   "msg_err": "La tarea falló — revisa el registro.",
-  "err_required": "IP fija, nombre corto y contraseña AD son obligatorios."
+  "err_required": "IP fija, nombre corto y contraseña AD son obligatorios.",
+  "standby_title": "DC de Réplica en Espera (Standby)",
+  "standby_desc": "La API de GPO está detenida para evitar conflictos (split-brain). Promueve este servidor solo si el DC principal murió.",
+  "btn_promote": "Promover DC a Principal (Seize FSMO)",
+  "confirm_promote": "¿Promover esta réplica a DC PRINCIPAL y tomar todos los roles FSMO? Hazlo solo si dc01 murió permanentemente."
 }

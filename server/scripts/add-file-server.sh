@@ -16,6 +16,7 @@ AD_USER="Administrator"
 SSH_PASS="${SSH_PASS:-}"
 AD_PASS="${AD_PASS:-}"
 DO_DRY_RUN=0
+COPY_SHARES=0
 
 if [ -r "$CONF_FILE" ]; then
     # shellcheck source=/dev/null
@@ -45,6 +46,7 @@ Options:
   --ssh-user <user>  SSH user with sudo on the target (default: admin)
   --ad-user <user>   AD Domain Admin account (default: Administrator)
   --dry-run          Print the provisioning plan without touching the remote host
+  --copy-shares      Copy existing Samba shares from dc01 to files01 (by name, never deletes source)
   -h, --help         Show this help and exit
 EOF_USAGE
 }
@@ -57,6 +59,7 @@ while [ "$#" -gt 0 ]; do
         --ssh-user) SSH_USER="$2"; shift 2 ;;
         --ad-user) AD_USER="$2"; shift 2 ;;
         --dry-run) DO_DRY_RUN=1; shift ;;
+        --copy-shares) COPY_SHARES=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown option: $1" >&2; usage >&2; exit 1 ;;
     esac
@@ -85,6 +88,9 @@ if [ "$DO_DRY_RUN" = "1" ]; then
     echo "  3. Configure /etc/krb5.conf, /etc/nsswitch.conf, and /etc/samba/smb.conf (security=ADS)"
     echo "  4. Join ${DOMAIN} with 'net ads join' and start winbind + smbd"
     echo "  5. Create /srv/samba/users (1730 sticky) and /srv/samba/shared"
+    if [ "$COPY_SHARES" = "1" ]; then
+        echo "  6. Copy existing shares from dc01 -> ${TARGET_FQDN} (by name, never deletes source on dc01)"
+    fi
     echo "Manual step after finish:"
     echo "  - Point GPO Shares / Folder Redirection to //${TARGET_FQDN}/Users or //${TARGET_FQDN}/Shared."
     exit 0
@@ -188,7 +194,11 @@ cat > /etc/samba/smb.conf << EOF_SMB
     valid users = @"\${WORKGROUP}\\Domain Users"
     create mask = 0660
     directory mask = 0770
+
+include = /etc/samba/shares.conf
 EOF_SMB
+touch /etc/samba/shares.conf
+mkdir -p /etc/samba/shares.d /srv/samba/shares
 
 # Ensure NSS resolves AD accounts via winbind
 sed -i 's/^passwd:.*/passwd: files systemd winbind/' /etc/nsswitch.conf
@@ -224,6 +234,111 @@ echo "==> Provisioning file server ${TARGET_FQDN} (${TARGET_IP})..."
 echo ""
 echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 echo "✔ File server ${TARGET_FQDN} (${TARGET_IP}) joined!"
+
+if [ "$COPY_SHARES" = "1" ]; then
+    echo ""
+    echo "==> Copying existing Samba shares from ${DC1_FQDN} to ${TARGET_FQDN} (source will NOT be deleted)..."
+    # Discover share name|path|readonly from /etc/samba/shares.conf (or legacy /srv/samba/shares/*)
+    SHARE_LIST="$(python3 - << 'PYDISC'
+import configparser, pathlib, re
+shares = []
+conf = pathlib.Path("/etc/samba/shares.conf")
+if conf.is_file():
+    cp = configparser.ConfigParser(interpolation=None)
+    try:
+        cp.read(conf, encoding="utf-8")
+        for sec in cp.sections():
+            if sec.lower() in {"global", "sysvol", "netlogon", "printers", "print$"}:
+                continue
+            p = cp.get(sec, "path", fallback="").strip()
+            ro = cp.get(sec, "read only", fallback="no").strip().lower() in {"yes", "true", "1"}
+            if p and pathlib.Path(p).is_dir():
+                shares.append((sec, p, "yes" if ro else "no"))
+    except Exception:
+        pass
+if not shares:
+    for root in (pathlib.Path("/srv/samba/users"), pathlib.Path("/srv/samba/shared")):
+        if root.is_dir():
+            shares.append((root.name.capitalize(), str(root), "no"))
+    extra = pathlib.Path("/srv/samba/shares")
+    if extra.is_dir():
+        for d in sorted(extra.iterdir()):
+            if d.is_dir() and re.match(r"^[A-Za-z0-9._-]+$", d.name):
+                shares.append((d.name, str(d), "no"))
+for name, path, ro in shares:
+    print(f"{name}|{path}|{ro}")
+PYDISC
+)"
+    if [ -z "$SHARE_LIST" ]; then
+        echo "  (No local share directories found on ${DC1_FQDN} to copy.)"
+    else
+        while IFS='|' read -r S_NAME S_PATH S_RO; do
+            [ -n "$S_NAME" ] && [ -d "$S_PATH" ] || continue
+            S_LOWER="$(printf '%s' "$S_NAME" | tr '[:upper:]' '[:lower:]')"
+            if [ "$S_LOWER" = "users" ]; then
+                DST_PATH="/srv/samba/users"
+            elif [ "$S_LOWER" = "shared" ]; then
+                DST_PATH="/srv/samba/shared"
+            else
+                DST_PATH="/srv/samba/shares/${S_NAME}"
+            fi
+            SRC_COUNT="$(find "$S_PATH" -type f 2>/dev/null | wc -l | tr -d ' ')"
+            echo "  -> Copying [${S_NAME}] (${S_PATH} -> ${DST_PATH}, ${SRC_COUNT} files, read_only=${S_RO})..."
+            # Step A: stage directory & stream tar by owner/group NAME (no --numeric-owner)
+            # so UIDs remap cleanly from idmap_ldb (dc01) -> idmap_rid (files01).
+            tar -C "$S_PATH" -cpf - . | _run_ssh -T "${SSH_USER}@${TARGET_IP}" \
+                "set -e; _dst='${DST_PATH}'; _run_root() { if [ \"\$(id -u)\" -eq 0 ]; then \"\$@\"; else sudo -n \"\$@\"; fi; }; _run_root mkdir -p \"\$_dst\"; _run_root tar -C \"\$_dst\" -xpf -"
+            # Step B: apply safe permissions, create custom share stanza if needed, and count files.
+            FIX_SCRIPT="$(mktemp /tmp/fix_share_XXXXXX.sh)"
+            chmod 0600 "$FIX_SCRIPT"
+            cat > "$FIX_SCRIPT" << EOF_FIX
+#!/usr/bin/env bash
+set -euo pipefail
+DST_PATH='${DST_PATH}'
+S_NAME='${S_NAME}'
+S_LOWER='${S_LOWER}'
+S_RO='${S_RO}'
+WORKGROUP='${WORKGROUP}'
+if [ "\$S_LOWER" = "users" ]; then
+    chmod 1730 "\$DST_PATH"
+    for d in "\$DST_PATH"/*; do
+        [ -d "\$d" ] || continue
+        u="\$(basename "\$d")"
+        if id "\$u" >/dev/null 2>&1; then
+            chown -R "\$u:Domain Users" "\$d" 2>/dev/null || chown -R "\$u" "\$d"
+            chmod 0700 "\$d"
+        fi
+    done
+elif [ "\$S_LOWER" = "shared" ]; then
+    chgrp -R 'Domain Users' "\$DST_PATH" 2>/dev/null || true
+    chmod 0770 "\$DST_PATH"
+else
+    chgrp -R 'Domain Users' "\$DST_PATH" 2>/dev/null || true
+    if [ "\$S_RO" = "yes" ]; then
+        chmod -R a+rX,o-w "\$DST_PATH"
+    else
+        chmod 0770 "\$DST_PATH"
+    fi
+    SAFE_NAME="\$(printf '%s' "\$S_NAME" | tr -cd 'A-Za-z0-9._-')"
+    cat > "/etc/samba/shares.d/\${SAFE_NAME}.conf" << EOF_SH
+[\${S_NAME}]
+    path = \${DST_PATH}
+    read only = \${S_RO}
+    valid users = @"\${WORKGROUP}\\Domain Users"
+EOF_SH
+    cat /etc/samba/shares.d/*.conf > /etc/samba/shares.conf 2>/dev/null || true
+    systemctl reload smbd >/dev/null 2>&1 || true
+fi
+find "\$DST_PATH" -type f 2>/dev/null | wc -l | tr -d ' '
+EOF_FIX
+            DST_COUNT="$( { printf '%s\n' "$SSH_PASS"; cat "$FIX_SCRIPT"; } | _run_ssh -T "${SSH_USER}@${TARGET_IP}" \
+                "set -e; IFS= read -r _P; _S=\$(mktemp /tmp/fsfix_XXXXXX.sh); trap 'rm -f \$_S' EXIT; cat > \$_S; chmod 0700 \$_S; if [ \"\$(id -u)\" -eq 0 ]; then bash \$_S; elif [ -n \"\$_P\" ]; then printf '%s\n' \"\$_P\" | sudo -S -p '' bash \$_S; else sudo -n bash \$_S; fi" | tail -n 1 || echo "err")"
+            rm -f "$FIX_SCRIPT"
+            echo "     [${S_NAME}]: ${SRC_COUNT} -> ${DST_COUNT} files (source on ${DC1_HOST} untouched)"
+        done <<< "$SHARE_LIST"
+    fi
+fi
+
 echo "Shares ready:"
 echo "  - //${TARGET_FQDN}/Users   (sticky per-user, mode 1730)"
 echo "  - //${TARGET_FQDN}/Shared  (writable by Domain Users)"

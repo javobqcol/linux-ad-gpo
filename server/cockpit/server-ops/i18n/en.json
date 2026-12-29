@@ -23,6 +23,7 @@
   "fld_ip": "Static IP Address (Debian 13)",
   "fld_hostname": "Short Hostname (e.g. dc02 or files01)",
   "fld_dc2": "Secondary DC IP (optional, for file server DNS)",
+  "fld_copy_shares": "Copy existing Samba shares from dc01 (safe copy, never deletes source)",
   "fld_ssh_user": "SSH / sudo User",
   "fld_ssh_pass": "SSH / sudo Password (blank if key auth)",
   "fld_ad_user": "AD Domain Admin",
@@ -33,5 +34,9 @@
   "msg_running": "Running task… please wait.",
   "msg_done": "Task completed.",
   "msg_err": "Task failed — check output log.",
-  "err_required": "Static IP, hostname, and AD password are required."
+  "err_required": "Static IP, hostname, and AD password are required.",
+  "standby_title": "Standby Replica DC",
+  "standby_desc": "The GPO API is stopped to prevent split-brain. Only promote this server if the primary DC is permanently down.",
+  "btn_promote": "Promote Standby DC (Seize FSMO)",
+  "confirm_promote": "Promote this replica DC to PRIMARY and seize all FSMO roles? Only do this if dc01 is permanently dead."
 }

@@ -45,6 +45,8 @@
       const res = await runBackend(["status"]);
       TIMER_ACTIVE = Boolean(res.timer_active);
       updateTimerUi();
+      const isReplica = (res.dc_role || "primary") === "replica";
+      $("standby_banner").classList.toggle("is-hidden", !isReplica);
       const tb = $("snap_tbody");
       tb.innerHTML = "";
       const list = res.snapshots || [];
@@ -125,11 +127,16 @@
     $("tab_backups").addEventListener("click", () => switchTab("backups"));
     $("tab_servers").addEventListener("click", () => switchTab("servers"));
     $("srv_role").addEventListener("change", () => {
-      $("wrap_dc2").classList.toggle("is-hidden", $("srv_role").value !== "fileserver");
+      const isFs = $("srv_role").value === "fileserver";
+      $("wrap_dc2").classList.toggle("is-hidden", !isFs);
+      $("wrap_copy_shares").classList.toggle("is-hidden", !isFs);
     });
 
     $("btn_backup_now").addEventListener("click", () => runAction(["backup"]));
     $("btn_timer_toggle").addEventListener("click", () => runAction(["timer", TIMER_ACTIVE ? "off" : "on"]));
+    $("btn_promote").addEventListener("click", () => {
+      if (window.confirm(t("confirm_promote"))) runAction(["promote"]);
+    });
 
     const doProvision = (dryRun) => {
       const payload = {
@@ -142,6 +149,7 @@
         ad_user: $("srv_ad_user").value.trim() || "Administrator",
         ad_pass: $("srv_ad_pass").value,
         dry_run: dryRun,
+        copy_shares: $("srv_role").value === "fileserver" && Boolean($("srv_copy_shares").checked),
       };
       if (!payload.ip || !payload.hostname || (!dryRun && !payload.ad_pass)) {
         $("status_msg").textContent = t("err_required");

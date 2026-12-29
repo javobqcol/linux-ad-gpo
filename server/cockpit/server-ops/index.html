@@ -23,6 +23,16 @@
     </div>
   </header>
 
+  <section id="standby_banner" class="card is-hidden" style="border-color:#d97706;">
+    <div class="toolbar" style="margin-bottom:0;">
+      <div>
+        <strong data-i18n="standby_title">Standby Replica DC</strong>
+        <p class="sub" data-i18n="standby_desc">API is stopped to prevent split-brain. Only promote this server if the primary DC is permanently down.</p>
+      </div>
+      <button id="btn_promote" class="btn primary" type="button" data-i18n="btn_promote">Promote Standby DC (Seize FSMO)</button>
+    </div>
+  </section>
+
   <nav class="tabs">
     <button id="tab_backups" class="tab active" type="button" data-i18n="tab_backups">DC Backups</button>
     <button id="tab_servers" class="tab" type="button" data-i18n="tab_servers">Add Server</button>
@@ -74,6 +84,10 @@
       <label id="wrap_dc2" class="is-hidden">
         <span data-i18n="fld_dc2">Secondary DC IP (optional, for file server DNS)</span>
         <input id="srv_dc2" type="text" placeholder="10.10.0.11">
+      </label>
+      <label id="wrap_copy_shares" class="is-hidden" style="display:flex;align-items:center;gap:8px;grid-column:1 / -1;">
+        <input id="srv_copy_shares" type="checkbox" style="width:auto;">
+        <span data-i18n="fld_copy_shares">Copy existing Samba shares from dc01 (safe copy, never deletes source)</span>
       </label>
       <label>
         <span data-i18n="fld_ssh_user">SSH / sudo User</span>
