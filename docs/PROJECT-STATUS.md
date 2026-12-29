@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-26
-- **Active milestone:** **v2.2.0 Released (`main` + `dev`)** — Ships `R-41` (`per-user` share isolation + `harden-per-user`), **zero-shell compressed HTTPS folder backup** (pull-before-push, deterministic gzip `mtime=0`, `user-dirs.dirs` race fix, `preserve_newer`), `gnome-extensions.d/*.list` allowlist, **Ubuntu/Kubuntu 26.04** support (`libsasl2-modules-gssapi-mit`, Chromium Snap policy/CA, Firefox Snap CA), `docs/SHARES-AND-BACKUP.md`, expanded VirtualBox/VMware docs, and **91/91 tests passing**.
+- **Last updated:** 2026-12-29
+- **Active milestone:** **v2.2.0 (`main`) + `dev` multi-role & DR upgrades** — Adds opt-in `--copy-shares` (safe by-name migration `dc01` → `files01`, never deletes source) and **Standby Cockpit + `linux-ad-gpo-api` on replica DC (`dc02`)** with replica TLS cert, neutral `backup-include.d/*.list` sync, and **Promote Standby DC (Seize FSMO)** button in `server-ops`. **95/95 tests passing**.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
-- **Next agreed step:** Evaluate Ubuntu Server LTS support tweaks or multi-role installer (`--role additional-dc` / `--role fileserver`).
+- **Next agreed step:** Decide `dev → main` promotion for `linux-ad-gpo`, then move to `labwatch` (`client-win` live in-session mirror + `SendInput` relay).
 
 ---
 

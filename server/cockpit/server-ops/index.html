@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Server Ops &amp; DR</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="../base1/cockpit.js"></script>
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <header class="head">
+    <div>
+      <h1 data-i18n="title">Server Ops &amp; Disaster Recovery</h1>
+      <p class="sub" data-i18n="subtitle">DC backups, Samba 4 AD replica provisioning, and dedicated file servers</p>
+    </div>
+    <div class="head-actions">
+      <select id="lang_sel">
+        <option value="en">English</option>
+        <option value="es">Español</option>
+      </select>
+      <button id="btn_refresh" class="btn" type="button" data-i18n="btn_refresh">Refresh</button>
+    </div>
+  </header>
+
+  <section id="standby_banner" class="card is-hidden" style="border-color:#d97706;">
+    <div class="toolbar" style="margin-bottom:0;">
+      <div>
+        <strong data-i18n="standby_title">Standby Replica DC</strong>
+        <p class="sub" data-i18n="standby_desc">API is stopped to prevent split-brain. Only promote this server if the primary DC is permanently down.</p>
+      </div>
+      <button id="btn_promote" class="btn primary" type="button" data-i18n="btn_promote">Promote Standby DC (Seize FSMO)</button>
+    </div>
+  </section>
+
+  <nav class="tabs">
+    <button id="tab_backups" class="tab active" type="button" data-i18n="tab_backups">DC Backups</button>
+    <button id="tab_servers" class="tab" type="button" data-i18n="tab_servers">Add Server</button>
+  </nav>
+
+  <section id="panel_backups" class="card">
+    <div class="toolbar">
+      <div class="timer-pill">
+        <span data-i18n="lbl_timer_status">Daily Backup Timer</span>:
+        <strong id="timer_badge" class="badge">…</strong>
+      </div>
+      <div class="btn-row">
+        <button id="btn_backup_now" class="btn primary" type="button" data-i18n="btn_backup_now">Create Snapshot Now</button>
+        <button id="btn_timer_toggle" class="btn" type="button" data-i18n="btn_timer_on">Enable Daily Timer (03:00)</button>
+      </div>
+    </div>
+
+    <h2 data-i18n="lbl_snapshots">Existing Snapshots</h2>
+    <table class="tbl">
+      <thead>
+        <tr>
+          <th data-i18n="col_file">Snapshot File</th>
+          <th data-i18n="col_size">Size</th>
+          <th data-i18n="col_date">Created</th>
+          <th data-i18n="col_actions">Actions</th>
+        </tr>
+      </thead>
+      <tbody id="snap_tbody"></tbody>
+    </table>
+  </section>
+
+  <section id="panel_servers" class="card is-hidden">
+    <div class="form-grid">
+      <label>
+        <span data-i18n="lbl_role">Server Role</span>
+        <select id="srv_role">
+          <option value="replica" data-i18n="role_replica">Replica AD DC (backup &amp; DNS failover)</option>
+          <option value="fileserver" data-i18n="role_fileserver">Dedicated File Server (Samba Domain Member)</option>
+        </select>
+      </label>
+      <label>
+        <span data-i18n="fld_ip">Static IP Address (Debian 13)</span>
+        <input id="srv_ip" type="text" placeholder="10.10.0.11">
+      </label>
+      <label>
+        <span data-i18n="fld_hostname">Short Hostname (e.g. dc02 or files01)</span>
+        <input id="srv_host" type="text" placeholder="dc02">
+      </label>
+      <label id="wrap_dc2" class="is-hidden">
+        <span data-i18n="fld_dc2">Secondary DC IP (optional, for file server DNS)</span>
+        <input id="srv_dc2" type="text" placeholder="10.10.0.11">
+      </label>
+      <label id="wrap_copy_shares" class="is-hidden" style="display:flex;align-items:center;gap:8px;grid-column:1 / -1;">
+        <input id="srv_copy_shares" type="checkbox" style="width:auto;">
+        <span data-i18n="fld_copy_shares">Copy existing Samba shares from dc01 (safe copy, never deletes source)</span>
+      </label>
+      <label>
+        <span data-i18n="fld_ssh_user">SSH / sudo User</span>
+        <input id="srv_ssh_user" type="text" value="admin">
+      </label>
+      <label>
+        <span data-i18n="fld_ssh_pass">SSH / sudo Password (blank if key auth)</span>
+        <input id="srv_ssh_pass" type="password" autocomplete="off">
+      </label>
+      <label>
+        <span data-i18n="fld_ad_user">AD Domain Admin</span>
+        <input id="srv_ad_user" type="text" value="Administrator">
+      </label>
+      <label>
+        <span data-i18n="fld_ad_pass">AD Password</span>
+        <input id="srv_ad_pass" type="password" autocomplete="off">
+      </label>
+    </div>
+    <div class="btn-row" style="margin-top:12px;">
+      <button id="btn_dry_run" class="btn" type="button" data-i18n="btn_dry_run">Preview Plan (Dry Run)</button>
+      <button id="btn_provision" class="btn primary" type="button" data-i18n="btn_provision">Provision Server</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="log-head">
+      <h2 data-i18n="lbl_output">Output Log</h2>
+      <span id="status_msg" class="muted"></span>
+    </div>
+    <pre id="out_log" class="log-box">—</pre>
+  </section>
+</body>
+</html>

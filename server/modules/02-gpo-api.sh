@@ -77,6 +77,7 @@ run_mod_02_gpo_api() {
         /etc/linux-ad-gpo/pki \
         /etc/linux-ad-gpo/tokens.d \
         /etc/linux-ad-gpo/extensions.d \
+        /etc/linux-ad-gpo/backup-include.d \
         /opt/linux-ad-gpo/server/api \
         /var/lib/linux-ad-gpo/inventory \
         /var/log/linux-ad-gpo \
@@ -96,6 +97,10 @@ run_mod_02_gpo_api() {
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
     install -m 0755 -o root -g root "${SERVER_DIR}/scripts/ext-ctl.sh" /usr/local/bin/linux-ad-gpo-ext
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/backup-dc.sh" /usr/local/bin/linux-ad-gpo-backup
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/restore-dc.sh" /usr/local/bin/linux-ad-gpo-restore
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-replica-dc.sh" /usr/local/bin/linux-ad-gpo-add-replica
+    install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-file-server.sh" /usr/local/bin/linux-ad-gpo-add-fileserver
     # Install man page linux-ad-gpo(8) and command aliases
     local man_src="${SERVER_DIR}/../docs/man/linux-ad-gpo.8"
     if [ -f "$man_src" ]; then

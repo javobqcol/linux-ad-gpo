@@ -522,7 +522,7 @@ class TestCockpitAndScripts(unittest.TestCase):
 
             r_list = subprocess.run(["bash", str(script), "list"], capture_output=True, text=True, env=env, check=True)
             items = {i["id"]: i for i in json.loads(r_list.stdout)}
-            self.assertEqual(set(items.keys()), {"gpo-wizard", "client-deploy"})
+            self.assertEqual(set(items.keys()), {"gpo-wizard", "client-deploy", "server-ops"})
             self.assertTrue(items["gpo-wizard"]["available"])
             self.assertFalse(items["gpo-wizard"]["enabled"])
 
@@ -863,6 +863,84 @@ class TestCockpitAndScripts(unittest.TestCase):
 
             with self.assertRaises(ValueError):
                 mod.forget_known_host({"host": "10.10.0.123; rm -rf /"}, known_hosts=kh, runner=fake_run)
+
+    def test_add_file_server_dry_run_copy_shares(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "server.conf"
+            conf.write_text("DOMAIN=example.internal\nREALM=EXAMPLE.INTERNAL\nSERVER_IP=10.10.0.10\nDC_HOSTNAME=dc01\n", encoding="utf-8")
+            env = {"PATH": "/usr/bin:/bin", "LINUX_AD_GPO_CONF": str(conf)}
+            res = subprocess.run(
+                ["bash", str(REPO_ROOT / "server/scripts/add-file-server.sh"), "--host", "10.10.0.20", "--hostname", "files01", "--dry-run", "--copy-shares"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Copy existing shares from dc01 -> files01.example.internal", res.stdout)
+            self.assertIn("never deletes source", res.stdout)
+
+    def test_server_ops_backend_forwards_copy_shares(self) -> None:
+        import io
+        import json
+        from unittest import mock
+
+        mod = _load_module("server_ops_backend_cs", REPO_ROOT / "server/cockpit/server-ops/backend.py")
+        captured = []
+
+        def fake_cmd_run(cmd, **_kwargs):
+            captured.append(cmd)
+            return 0
+
+        payload = {
+            "role": "fileserver",
+            "ip": "10.10.0.20",
+            "hostname": "files01",
+            "ssh_user": "admin",
+            "ad_user": "Administrator",
+            "dry_run": True,
+            "copy_shares": True,
+        }
+        with mock.patch.object(mod, "cmd_run", side_effect=fake_cmd_run), \
+                mock.patch("sys.argv", ["backend.py", "provision"]), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            rc = mod.main()
+        self.assertEqual(rc, 0)
+        self.assertIn("--copy-shares", captured[0])
+
+        captured.clear()
+        payload["copy_shares"] = False
+        with mock.patch.object(mod, "cmd_run", side_effect=fake_cmd_run), \
+                mock.patch("sys.argv", ["backend.py", "provision"]), \
+                mock.patch("sys.stdin", io.StringIO(json.dumps(payload))):
+            rc = mod.main()
+        self.assertEqual(rc, 0)
+        self.assertNotIn("--copy-shares", captured[0])
+
+    def test_add_replica_dc_dry_run_and_server_ops_role(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            conf = Path(tmp) / "server.conf"
+            conf.write_text('DOMAIN=example.internal\nREALM=EXAMPLE.INTERNAL\nSERVER_IP=10.10.0.10\nDC_HOSTNAME=dc01\nDC_ROLE="replica"\n', encoding="utf-8")
+            env = {"PATH": "/usr/bin:/bin", "LINUX_AD_GPO_CONF": str(conf)}
+            res = subprocess.run(
+                ["bash", str(REPO_ROOT / "server/scripts/add-replica-dc.sh"), "--host", "10.10.0.11", "--hostname", "dc02", "--dry-run"],
+                capture_output=True,
+                text=True,
+                env=env,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("standby linux-ad-gpo-api", res.stdout)
+            self.assertIn("replica TLS cert", res.stdout)
+
+            mod = _load_module("server_ops_backend_role", REPO_ROOT / "server/cockpit/server-ops/backend.py")
+            self.assertEqual(mod._read_dc_role(conf), "replica")
+            mod._set_dc_role_primary(conf)
+            self.assertEqual(mod._read_dc_role(conf), "primary")
 
 
 if __name__ == "__main__":

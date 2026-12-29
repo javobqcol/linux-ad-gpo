@@ -10,7 +10,7 @@ set -euo pipefail
 
 ADDONS_ROOT="${LINUX_AD_GPO_ADDONS_DIR:-/opt/linux-ad-gpo/cockpit-addons}"
 COCKPIT_ROOT="${LINUX_AD_GPO_COCKPIT_DIR:-/usr/share/cockpit}"
-ALLOWED_ADDONS=(gpo-wizard client-deploy)
+ALLOWED_ADDONS=(gpo-wizard client-deploy server-ops)
 
 is_allowed_addon() {
     local cand="$1" item
@@ -36,6 +36,7 @@ Commands:
 Available addons:
   gpo-wizard          Guided starter-policy wizard
   client-deploy       Remote SSH workstation deployer & upgrade manager
+  server-ops          DC backups, replica DC, and file server provisioner
 
 Examples:
   linux-ad-gpo-addon list

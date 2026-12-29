@@ -37,7 +37,7 @@ run_mod_03_cockpit_plugins() {
     # 2. Optional Cockpit addons staged under /opt/linux-ad-gpo/cockpit-addons/ (opt-in)
     local addons_root="/opt/linux-ad-gpo/cockpit-addons"
     mkdir -p "$addons_root"
-    for plugin in gpo-wizard client-deploy; do
+    for plugin in gpo-wizard client-deploy server-ops; do
         if [ -d "${SERVER_DIR}/cockpit/${plugin}" ]; then
             _install_cockpit_bundle "${SERVER_DIR}/cockpit/${plugin}" "${addons_root}/${plugin}"
         fi

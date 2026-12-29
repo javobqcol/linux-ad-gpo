@@ -51,10 +51,15 @@ for pyf in "${SERVER_DIR}"/api/*.py; do
 done
 
 echo "==> Updating CLI helpers (/usr/local/bin/)..."
+install -d -m 0755 /etc/linux-ad-gpo/backup-include.d
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/token-ctl.sh" /usr/local/bin/linux-ad-gpo-token
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/share-ctl.sh" /usr/local/bin/linux-ad-gpo-share
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/ext-ctl.sh" /usr/local/bin/linux-ad-gpo-ext
 install -m 0755 -o root -g root "${SERVER_DIR}/scripts/addon-ctl.sh" /usr/local/bin/linux-ad-gpo-addon
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/backup-dc.sh" /usr/local/bin/linux-ad-gpo-backup
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/restore-dc.sh" /usr/local/bin/linux-ad-gpo-restore
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-replica-dc.sh" /usr/local/bin/linux-ad-gpo-add-replica
+install -m 0755 -o root -g root "${SERVER_DIR}/scripts/add-file-server.sh" /usr/local/bin/linux-ad-gpo-add-fileserver
 
 echo "==> Updating client deploy bundle (/opt/linux-ad-gpo/client/)..."
 if [ -f "${REPO_DIR}/client/deploy.sh" ]; then
@@ -79,7 +84,7 @@ done
 
 echo "==> Updating Optional Cockpit addons (/opt/linux-ad-gpo/cockpit-addons/)..."
 install -d -m 0755 /opt/linux-ad-gpo/cockpit-addons
-for plugin in gpo-wizard client-deploy; do
+for plugin in gpo-wizard client-deploy server-ops; do
     if [ -d "${SERVER_DIR}/cockpit/${plugin}" ]; then
         _install_cockpit_bundle "${SERVER_DIR}/cockpit/${plugin}" "/opt/linux-ad-gpo/cockpit-addons/${plugin}"
     fi
