@@ -300,6 +300,7 @@ S_LOWER='${S_LOWER}'
 S_RO='${S_RO}'
 WORKGROUP='${WORKGROUP}'
 if [ "\$S_LOWER" = "users" ]; then
+    chown "root:Domain Users" "\$DST_PATH" 2>/dev/null || chgrp "Domain Users" "\$DST_PATH" 2>/dev/null || true
     chmod 1730 "\$DST_PATH"
     for d in "\$DST_PATH"/*; do
         [ -d "\$d" ] || continue
