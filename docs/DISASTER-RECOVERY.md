@@ -99,26 +99,51 @@ samba-tool domain backup restore \
   --site=Default-First-Site-Name
 ```
 
-## 6. Two-Server Redundancy (DC1 + DC2)
+## 6. Two-Server Redundancy (DC1 + Standby DC2)
 
-From `dc01`, provision a clean Debian 13 host (with a **static IP**) as a secondary Samba 4 AD DC:
+From `dc01`, provision a clean Debian 13 host (with a **static IP**) as a secondary Samba 4 AD DC with **standby Cockpit & API**:
 
 ```bash
 sudo linux-ad-gpo-add-replica --host 10.10.0.11 --hostname dc02 --ssh-user admin
 ```
 
-After it finishes, complete the 2 manual steps printed by the script:
-1. Add `dc02`'s static IP as **secondary DNS** in your DHCP server / router (`DNS1=<dc01>, DNS2=<dc02>`).
-2. Authorize `dc02`'s printed `PUBKEY_FOR_DC1` in `/root/.ssh/authorized_keys` on `dc01`, then enable `linux-ad-gpo-sysvol-sync.timer` on `dc02` (syncs `SYSVOL` every 10 minutes — Samba 4 on Linux does not replicate `SYSVOL` natively).
+What the script automates:
+- Joins `dc02` to AD (`--dns-backend=SAMBA_INTERNAL`), inherits `dc01`'s `dns forwarder`, disables `systemd-resolved`, and starts `samba-ad-dc.service`.
+- Auto-authorizes `dc02`'s SSH key on `dc01` and enables the 10-minute `linux-ad-gpo-sysvol-sync.timer`, which pulls `SYSVOL`, `/etc/linux-ad-gpo/` (excluding local `server.conf` and replica TLS cert/key), `/var/lib/linux-ad-gpo/`, and optional neutral paths listed in `backup-include.d/*.list`.
+- Installs **Cockpit (`:9090`)**, core plugins, and `server-ops` on `dc02` with a replica TLS certificate signed by the pulled internal CA.
+- Stages `linux-ad-gpo-api.service` (`:8760`) **disabled/stopped** in standby to prevent split-brain writes while `dc01` is healthy.
 
-If `dc01` fails permanently, run `sudo samba-tool fsmo seize --force` on `dc02` and restore configs from the latest snapshot.
+Only manual step left:
+- Add `dc02`'s static IP as **secondary DNS** in your DHCP server / router (`DNS1=<dc01>, DNS2=<dc02>`).
+
+**If `dc01` dies permanently:** open `https://<dc02-ip>:9090` → **Server Ops & DR** and click **Promote Standby DC (Seize FSMO)** (or run `sudo samba-tool fsmo seize --force && sudo systemctl disable --now linux-ad-gpo-sysvol-sync.timer && sudo systemctl enable --now linux-ad-gpo-api`).
 
 ## 7. Dedicated File Server (Optional, Recommended by Samba)
 
 To keep heavy file I/O off the AD DC, provision a clean Debian 13 host (with a **static IP**) as a Samba Domain Member:
 
 ```bash
-sudo linux-ad-gpo-add-fileserver --host 10.10.0.12 --hostname files01 --dc2 10.10.0.11 --ssh-user admin
+sudo linux-ad-gpo-add-fileserver --host 10.10.0.12 --hostname fs01 --dc2 10.10.0.11 --ssh-user admin
 ```
 
-Creates `//files01.<domain>/Users` (`1730` sticky per-user) and `//files01.<domain>/Shared`. Then point your GPO Shares / Folder Redirection in Cockpit (`plasma-gpo`) to `files01`.
+Add `--copy-shares` to **safely copy existing Samba shares** from `dc01` to `fs01` (streams via `tar` by owner/group name — never `--numeric-owner` — so UIDs remap cleanly from `idmap_ldb` to `idmap_rid`, resets `[Users]` to `root:Domain Users` + `1730`, verifies file counts, and **never deletes source data on `dc01`**):
+
+```bash
+sudo linux-ad-gpo-add-fileserver --host 10.10.0.12 --hostname fs01 --dc2 10.10.0.11 --ssh-user admin --copy-shares
+```
+
+Creates `//fs01.<domain>/Users` (`1730` sticky per-user) and `//fs01.<domain>/Shared`. Verify files open properly on `fs01`, then point your GPO Shares / Folder Redirection in Cockpit (`plasma-gpo`) to `fs01`.
+
+## 8. Cockpit `server-ops` Addon & Live Infrastructure Topology
+
+Enable the optional Cockpit console on any DC:
+
+```bash
+sudo linux-ad-gpo-addon enable server-ops
+```
+
+Open `https://<dc-ip>:9090` → **Server Ops & DR** to:
+- Create/inspect DC backups and toggle the daily `03:00` timer.
+- Provision a replica DC or dedicated file server (including the optional *"Copy existing Samba shares from dc01"* checkbox).
+- Promote a standby replica DC if the primary DC fails permanently.
+- View the **live SVG Infrastructure Topology map** (auto-discovers DCs and file servers from AD, probes `AD:389`, `DNS:53`, `Cockpit:9090`, `API:8760`, `SMB:445`, and `SSH:22` in parallel, displays joined workstation count, and links directly to each online DC's Cockpit console).
