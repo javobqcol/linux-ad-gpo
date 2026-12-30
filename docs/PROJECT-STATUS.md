@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-29
-- **Active milestone:** **v2.2.0 (`main`) + `dev` multi-role & DR upgrades** — Adds opt-in `--copy-shares` (safe by-name migration `dc01` → `files01`, never deletes source) and **Standby Cockpit + `linux-ad-gpo-api` on replica DC (`dc02`)** with replica TLS cert, neutral `backup-include.d/*.list` sync, and **Promote Standby DC (Seize FSMO)** button in `server-ops`. **95/95 tests passing**.
+- **Last updated:** 2026-12-30
+- **Active milestone:** **v2.2.0 (`main` `7884ce2`) + `dev` multi-role, DR & live topology** — Opt-in `--copy-shares` (verified live on `fs01`), **standby Cockpit + `linux-ad-gpo-api` on `dc02`** (live with **Promote Standby DC** banner), and **live SVG Infrastructure Topology map** in `server-ops` (parallel TCP probes, clickable DC links). **96/96 tests passing**.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
-- **Next agreed step:** Decide `dev → main` promotion for `linux-ad-gpo`, then move to `labwatch` (`client-win` live in-session mirror + `SendInput` relay).
+- **Next agreed step:** Optional polish: render standby `API:8760` pill on replica DCs in neutral slate/amber instead of red; optionally test live `dc02` failover.
 
 ---
 
