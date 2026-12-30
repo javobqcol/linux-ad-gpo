@@ -183,12 +183,14 @@
       const pillsSvg = svcs.map(([k, up], i) => {
         const px = pillStart + i * (pillW + pillGap);
         const py = y + 92;
-        const fill = up ? "rgba(34,197,94,0.16)" : "rgba(239,68,68,0.14)";
-        const stroke = up ? "rgba(34,197,94,0.55)" : "rgba(239,68,68,0.5)";
-        const fg = up ? "#16a34a" : "#dc2626";
+        const isStandby = !up && k === "api" && node.role === "dc_replica";
+        const fill = up ? "rgba(34,197,94,0.16)" : (isStandby ? "rgba(100,116,139,0.15)" : "rgba(239,68,68,0.14)");
+        const stroke = up ? "rgba(34,197,94,0.55)" : (isStandby ? "rgba(100,116,139,0.5)" : "rgba(239,68,68,0.5)");
+        const fg = up ? "#16a34a" : (isStandby ? "#64748b" : "#dc2626");
+        const label = isStandby ? "API:stby" : (svcLabels[k] || k);
         return `
           <rect x="${px}" y="${py}" width="${pillW}" height="22" rx="6" fill="${fill}" stroke="${stroke}" stroke-width="1"/>
-          <text x="${px + pillW / 2}" y="${py + 14.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fg}">${escSvg(svcLabels[k] || k)}</text>`;
+          <text x="${px + pillW / 2}" y="${py + 14.5}" text-anchor="middle" font-size="9.5" font-weight="700" fill="${fg}">${escSvg(label)}</text>`;
       }).join("");
 
       const statusText = t(`st_${node.status}`) || node.status;
@@ -225,6 +227,63 @@
       : "";
 
     wrap.innerHTML = `<svg class="topo-svg" viewBox="0 0 ${svgW} ${svgH}" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Infrastructure topology">${defs}${domainHdr}${links}${dcPos.map(drawNode).join("")}${fsPos.map(drawNode).join("")}${wsPill}</svg>`;
+    renderServersTable(nodes);
+  }
+
+  function renderServersTable(nodes) {
+    const tb = $("srv_tbody");
+    if (!tb) return;
+    tb.innerHTML = "";
+    if (!nodes || !nodes.length) {
+      const tr = document.createElement("tr");
+      const td = document.createElement("td");
+      td.colSpan = 5;
+      td.className = "muted";
+      td.textContent = t("topo_empty");
+      tr.appendChild(td);
+      tb.appendChild(tr);
+      return;
+    }
+    const roleLabel = {
+      dc_primary: t("topo_primary"),
+      dc_replica: t("topo_replica"),
+      fileserver: t("topo_fileserver"),
+    };
+    const svcLabels = { ldap: "AD:389", dns: "DNS:53", cockpit: "Cockpit", api: "API:8760", smb: "SMB:445", ssh: "SSH:22" };
+    nodes.forEach((n) => {
+      const tr = document.createElement("tr");
+      const tdHost = document.createElement("td");
+      tdHost.innerHTML = `<strong>${escSvg(n.name)}</strong><div class="muted" style="font-size:11px;">${escSvg(n.fqdn || "")}</div>`;
+      tr.appendChild(tdHost);
+
+      const tdRole = document.createElement("td");
+      tdRole.textContent = roleLabel[n.role] || n.role;
+      tr.appendChild(tdRole);
+
+      const tdIp = document.createElement("td");
+      tdIp.textContent = n.ip || "—";
+      tr.appendChild(tdIp);
+
+      const tdSt = document.createElement("td");
+      const stCls = n.status === "online" ? "ok" : (n.status === "degraded" ? "warn" : "err");
+      const b = document.createElement("span");
+      b.className = `badge ${stCls}`;
+      b.textContent = t(`st_${n.status}`) || n.status;
+      tdSt.appendChild(b);
+      tr.appendChild(tdSt);
+
+      const tdSvc = document.createElement("td");
+      Object.entries(n.services || {}).forEach(([k, up]) => {
+        const isStandby = !up && k === "api" && n.role === "dc_replica";
+        const chip = document.createElement("span");
+        chip.className = `svc-chip ${up ? "ok" : (isStandby ? "stby" : "err")}`;
+        chip.textContent = isStandby ? "API:standby" : (svcLabels[k] || k);
+        tdSvc.appendChild(chip);
+      });
+      tr.appendChild(tdSvc);
+
+      tb.appendChild(tr);
+    });
   }
 
   async function refreshTopology() {
@@ -233,7 +292,11 @@
       renderTopology(res);
     } catch (e) {
       const wrap = $("topo_wrap");
-      if (wrap) wrap.innerHTML = `<div class="muted" style="padding:16px;">${escSvg(String(e.message || e))}</div>`;
+      const msg = String(e.message || e);
+      const hint = /permission|not allowed|superuser|auth/i.test(msg) ? t("topo_need_admin") : msg;
+      if (wrap) wrap.innerHTML = `<div class="muted" style="padding:16px;text-align:center;">${escSvg(hint)}</div>`;
+      const tb = $("srv_tbody");
+      if (tb) tb.innerHTML = `<tr><td colspan="5" class="muted">${escSvg(hint)}</td></tr>`;
     }
   }
 
