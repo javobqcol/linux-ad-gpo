@@ -58,7 +58,7 @@ input, select { padding: 7px 10px; border: 1px solid var(--border); border-radiu
     linear-gradient(180deg, color-mix(in srgb, var(--card) 92%, var(--accent) 8%), var(--bg));
   padding: 8px;
 }
-.topo-svg { display: block; width: 100%; height: auto; min-height: 220px; }
+.topo-svg { display: block; width: 100%; max-width: 720px; margin: 0 auto; height: auto; min-height: 180px; }
 @keyframes topo-flow { to { stroke-dashoffset: -28; } }
 @keyframes topo-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
 .topo-link-drs { stroke-dasharray: 8 6; animation: topo-flow 1.4s linear infinite; }

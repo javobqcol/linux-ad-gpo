@@ -58,18 +58,18 @@
     const dcs = nodes.filter((n) => n.role === "dc_primary" || n.role === "dc_replica");
     const fileservers = nodes.filter((n) => n.role === "fileserver");
 
-    const cardW = 240;
-    const cardH = 128;
-    const gapX = 96;
-    const padX = 48;
-    const topY = 44;
+    const cardW = 228;
+    const cardH = 122;
+    const gapX = 76;
+    const padX = 32;
+    const topY = 36;
     const maxRowCount = Math.max(dcs.length || 1, fileservers.length || 1);
     const contentW = maxRowCount * cardW + (maxRowCount - 1) * gapX;
-    const svgW = Math.max(760, contentW + padX * 2);
+    const svgW = Math.max(660, contentW + padX * 2);
     const hasFs = fileservers.length > 0;
-    const fsY = topY + cardH + 88;
-    const footY = hasFs ? fsY + cardH + 34 : topY + cardH + 46;
-    const svgH = footY + (wsCount > 0 ? 54 : 18);
+    const fsY = topY + cardH + 68;
+    const footY = hasFs ? fsY + cardH + 24 : topY + cardH + 34;
+    const svgH = footY + (wsCount > 0 ? 46 : 14);
 
     const rowPositions = (arr, y) => {
       const rowW = arr.length * cardW + Math.max(0, arr.length - 1) * gapX;
