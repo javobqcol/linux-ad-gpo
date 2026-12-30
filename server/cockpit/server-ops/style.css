@@ -47,3 +47,21 @@ input, select { padding: 7px 10px; border: 1px solid var(--border); border-radiu
 .log-box { margin: 0; padding: 12px; border-radius: 6px; background: #0b1020; color: #e5e7eb; max-height: 280px; overflow: auto; font-size: 12px; white-space: pre-wrap; }
 .muted { color: var(--muted); }
 .is-hidden { display: none !important; }
+.topo-meta { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.topo-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background:
+    radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--muted) 18%, transparent) 1px, transparent 0) 0 0 / 22px 22px,
+    linear-gradient(180deg, color-mix(in srgb, var(--card) 92%, var(--accent) 8%), var(--bg));
+  padding: 8px;
+}
+.topo-svg { display: block; width: 100%; height: auto; min-height: 220px; }
+@keyframes topo-flow { to { stroke-dashoffset: -28; } }
+@keyframes topo-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.topo-link-drs { stroke-dasharray: 8 6; animation: topo-flow 1.4s linear infinite; }
+.topo-led-on { animation: topo-pulse 2.2s ease-in-out infinite; }
+.topo-node-link { cursor: pointer; }
+.topo-node-link:hover rect.node-shell { filter: drop-shadow(0 6px 14px rgba(37, 99, 235, 0.25)); }
