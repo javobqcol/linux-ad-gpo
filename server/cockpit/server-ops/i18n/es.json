@@ -50,5 +50,13 @@
   "topo_workstations": "Equipos Unidos al Dominio",
   "st_online": "En línea",
   "st_degraded": "Parcial",
-  "st_offline": "Caído"
+  "st_offline": "Caído",
+  "lbl_existing_servers": "Servidores Actuales del Dominio",
+  "lbl_add_another": "Añadir Otro Servidor",
+  "col_host": "Servidor",
+  "col_role": "Rol",
+  "col_ip": "IP",
+  "col_status": "Estado",
+  "col_services": "Servicios",
+  "topo_need_admin": "Haz clic en 'Acceso administrativo' arriba a la derecha en Cockpit para cargar el estado real de los servidores."
 }

@@ -65,6 +65,21 @@
   </section>
 
   <section id="panel_servers" class="card is-hidden">
+    <h2 data-i18n="lbl_existing_servers">Existing Domain Servers</h2>
+    <table class="tbl" style="margin-bottom:16px;">
+      <thead>
+        <tr>
+          <th data-i18n="col_host">Server</th>
+          <th data-i18n="col_role">Role</th>
+          <th data-i18n="col_ip">IP</th>
+          <th data-i18n="col_status">Status</th>
+          <th data-i18n="col_services">Services</th>
+        </tr>
+      </thead>
+      <tbody id="srv_tbody"></tbody>
+    </table>
+
+    <h2 data-i18n="lbl_add_another">Add Another Server</h2>
     <div class="form-grid">
       <label>
         <span data-i18n="lbl_role">Server Role</span>

@@ -50,5 +50,13 @@
   "topo_workstations": "Joined Workstations",
   "st_online": "Online",
   "st_degraded": "Partial",
-  "st_offline": "Offline"
+  "st_offline": "Offline",
+  "lbl_existing_servers": "Existing Domain Servers",
+  "lbl_add_another": "Add Another Server",
+  "col_host": "Server",
+  "col_role": "Role",
+  "col_ip": "IP",
+  "col_status": "Status",
+  "col_services": "Services",
+  "topo_need_admin": "Click 'Administrative access' at the top right of Cockpit to load live server status."
 }
