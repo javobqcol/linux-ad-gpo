@@ -177,7 +177,7 @@ def _get_fsmo_pdc_host() -> str:
     res = subprocess.run(["samba-tool", "fsmo", "show"], capture_output=True, text=True, timeout=8, check=False)
     if res.returncode != 0:
         return ""
-    m = re.search(r"PDC\s+owner:\s*CN=NTDS Settings,CN=([^,]+),", res.stdout, flags=re.IGNORECASE)
+    m = re.search(r"PdcEmulationMasterRole\s+owner:\s*CN=NTDS Settings,CN=([^,]+),", res.stdout, flags=re.IGNORECASE)
     return m.group(1).strip().upper() if m else ""
 
 
