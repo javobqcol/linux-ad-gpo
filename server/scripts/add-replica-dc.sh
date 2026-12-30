@@ -145,7 +145,7 @@ printf 'search %s\nnameserver %s\n' "\${DOMAIN}" "\${DC1_IP}" > /etc/resolv.conf
 echo "==> [3/6] Installing Samba 4 AD, Kerberos, chrony, and rsync..."
 export DEBIAN_FRONTEND=noninteractive
 apt-get update -qq
-apt-get install -y -qq samba krb5-user winbind libnss-winbind libpam-winbind smbclient chrony rsync dnsutils attr cockpit python3 python3-pil openssl git
+apt-get install -y -qq samba krb5-user winbind libnss-winbind libpam-winbind smbclient chrony rsync dnsutils attr cockpit python3 python3-pil openssl git ldb-tools
 
 systemctl disable --now smbd nmbd winbind >/dev/null 2>&1 || true
 systemctl enable --now chrony >/dev/null 2>&1 || true
