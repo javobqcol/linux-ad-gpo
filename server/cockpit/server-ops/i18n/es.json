@@ -38,5 +38,17 @@
   "standby_title": "DC de Réplica en Espera (Standby)",
   "standby_desc": "La API de GPO está detenida para evitar conflictos (split-brain). Promueve este servidor solo si el DC principal murió.",
   "btn_promote": "Promover DC a Principal (Seize FSMO)",
-  "confirm_promote": "¿Promover esta réplica a DC PRINCIPAL y tomar todos los roles FSMO? Hazlo solo si dc01 murió permanentemente."
+  "confirm_promote": "¿Promover esta réplica a DC PRINCIPAL y tomar todos los roles FSMO? Hazlo solo si dc01 murió permanentemente.",
+  "lbl_topology": "Topología de Infraestructura",
+  "sub_topology": "Descubrimiento AD en vivo y estado de servicios (DCs, replicación, archivos)",
+  "btn_topo_refresh": "Comprobar Ahora",
+  "lbl_checked": "Revisado",
+  "topo_empty": "No se detectaron servidores AD aún.",
+  "topo_primary": "DC AD Principal",
+  "topo_replica": "DC AD Réplica (Standby)",
+  "topo_fileserver": "Servidor de Archivos (SMB)",
+  "topo_workstations": "Equipos Unidos al Dominio",
+  "st_online": "En línea",
+  "st_degraded": "Parcial",
+  "st_offline": "Caído"
 }

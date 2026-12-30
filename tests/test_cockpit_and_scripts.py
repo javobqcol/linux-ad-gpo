@@ -942,6 +942,30 @@ class TestCockpitAndScripts(unittest.TestCase):
             mod._set_dc_role_primary(conf)
             self.assertEqual(mod._read_dc_role(conf), "primary")
 
+    def test_server_ops_topology_ldif_and_fileserver_filter(self) -> None:
+        mod = _load_module("server_ops_backend_topo", REPO_ROOT / "server/cockpit/server-ops/backend.py")
+        sample = (
+            "dn: CN=DC01,OU=Domain Controllers,DC=example,DC=internal\n"
+            "cn: DC01\n"
+            "dNSHostName: dc01.example.internal\n"
+            "userAccountControl: 532480\n"
+            "distinguishedName: CN=DC01,OU=Domain Controllers,DC=example,DC=internal\n\n"
+            "dn: CN=FS01,CN=Computers,DC=example,DC=internal\n"
+            "cn: FS01\n"
+            "dNSHostName: fs01.example.internal\n"
+            "userAccountControl: 4096\n"
+            "distinguishedName: CN=FS01,CN=Computers,DC=example,DC=internal\n\n"
+            "dn: CN=WIN-PC01,OU=Workstations,DC=example,DC=internal\n"
+            "cn: WIN-PC01\n"
+            "operatingSystem: Windows 10 Pro\n"
+            "distinguishedName: CN=WIN-PC01,OU=Workstations,DC=example,DC=internal\n"
+        )
+        entries = mod._parse_ldif_computers(sample)
+        self.assertEqual(len(entries), 3)
+        self.assertFalse(mod._is_fileserver_entry(entries[0]))
+        self.assertTrue(mod._is_fileserver_entry(entries[1]))
+        self.assertFalse(mod._is_fileserver_entry(entries[2]))
+
 
 if __name__ == "__main__":
     unittest.main()

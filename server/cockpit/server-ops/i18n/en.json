@@ -38,5 +38,17 @@
   "standby_title": "Standby Replica DC",
   "standby_desc": "The GPO API is stopped to prevent split-brain. Only promote this server if the primary DC is permanently down.",
   "btn_promote": "Promote Standby DC (Seize FSMO)",
-  "confirm_promote": "Promote this replica DC to PRIMARY and seize all FSMO roles? Only do this if dc01 is permanently dead."
+  "confirm_promote": "Promote this replica DC to PRIMARY and seize all FSMO roles? Only do this if dc01 is permanently dead.",
+  "lbl_topology": "Infrastructure Topology",
+  "sub_topology": "Live AD discovery & service health probes (DCs, replication, file servers)",
+  "btn_topo_refresh": "Check Live",
+  "lbl_checked": "Checked",
+  "topo_empty": "No AD servers discovered yet.",
+  "topo_primary": "Primary AD DC",
+  "topo_replica": "Replica AD DC (Standby)",
+  "topo_fileserver": "File Server (SMB)",
+  "topo_workstations": "Joined Workstations",
+  "st_online": "Online",
+  "st_degraded": "Partial",
+  "st_offline": "Offline"
 }
