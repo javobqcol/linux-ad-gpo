@@ -158,6 +158,7 @@ GPO_API_TLS="${GPO_API_TLS:-1}"
 LOAD_DEMO_DATA="${LOAD_DEMO_DATA:-0}"
 ENABLE_GPO_WIZARD="${ENABLE_GPO_WIZARD:-0}"
 ENABLE_CLIENT_DEPLOY="${ENABLE_CLIENT_DEPLOY:-0}"
+ENABLE_SERVER_OPS="${ENABLE_SERVER_OPS:-0}"
 
 preflight_checks() {
     ui_banner
@@ -332,6 +333,14 @@ step_3_api_and_demo() {
     else
         ENABLE_CLIENT_DEPLOY="0"
     fi
+
+    local ops_def="N"
+    [ "$ENABLE_SERVER_OPS" = "1" ] && ops_def="Y"
+    if ui_confirm "$(t ask_addon_server_ops)" "$ops_def"; then
+        ENABLE_SERVER_OPS="1"
+    else
+        ENABLE_SERVER_OPS="0"
+    fi
 }
 
 step_4_review() {
@@ -350,6 +359,7 @@ step_4_review() {
     local _alist=()
     [ "$ENABLE_GPO_WIZARD" = "1" ] && _alist+=("gpo-wizard")
     [ "$ENABLE_CLIENT_DEPLOY" = "1" ] && _alist+=("client-deploy")
+    [ "$ENABLE_SERVER_OPS" = "1" ] && _alist+=("server-ops")
     [ "${#_alist[@]}" -gt 0 ] && addons_summary="${_alist[*]}"
     ui_box_line "Cockpit Addons" "$addons_summary"
     printf '  %s╰────────────────────────────────────────────────────────────────────%s\n' "${C_CYAN}" "${C_RESET}"
@@ -404,7 +414,7 @@ main() {
     export ORG_NAME DC_HOSTNAME DOMAIN REALM WORKGROUP AD_ADMIN_PASS AD_PWD_PROFILE \
            NET_IFACE DC_IP NET_PREFIX SUBNET_ADDR NETMASK GATEWAY DNS_FORWARDER REV_ZONE \
            GPO_API_PORT GPO_API_TLS LOCALE TIMEZONE KEYMAP_CONSOLE KEYMAP_X11 \
-           ENABLE_GPO_WIZARD ENABLE_CLIENT_DEPLOY USE_SAMBA_BACKPORTS
+           ENABLE_GPO_WIZARD ENABLE_CLIENT_DEPLOY ENABLE_SERVER_OPS USE_SAMBA_BACKPORTS
 
     # shellcheck source=/dev/null
     source "${MODULES_DIR}/01-samba-ad.sh"

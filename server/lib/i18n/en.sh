@@ -37,6 +37,7 @@ I18N_MSG=(
     [ask_demo]="Load optional demonstration data (sample OUs, users, GPOs; removable with --clean)?"
     [ask_addon_wizard]="Enable optional Cockpit addon 'gpo-wizard' (guided 5-step GPO creator)?"
     [ask_addon_deploy]="Enable optional Cockpit addon 'client-deploy' (SSH workstation deployer & versions)?"
+    [ask_addon_server_ops]="Enable optional Cockpit addon 'server-ops' (DC backups, replica DC, file server & live topology)?"
     [ask_proceed]="Proceed with installation?"
     [done_title]="Installation Complete"
 )
