@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Enable or disable optional Cockpit addons (gpo-wizard, client-deploy) without touching Core plugins.
+# Enable or disable optional Cockpit addons (gpo-wizard, client-deploy, server-ops) without touching Core plugins.
 #
 # Usage:
 #   linux-ad-gpo-addon list
-#   linux-ad-gpo-addon enable <gpo-wizard|client-deploy>
-#   linux-ad-gpo-addon disable <gpo-wizard|client-deploy>
+#   linux-ad-gpo-addon enable <gpo-wizard|client-deploy|server-ops>
+#   linux-ad-gpo-addon disable <gpo-wizard|client-deploy|server-ops>
 set -euo pipefail
 
 ADDONS_ROOT="${LINUX_AD_GPO_ADDONS_DIR:-/opt/linux-ad-gpo/cockpit-addons}"
@@ -102,7 +102,7 @@ PYLIST
         echo "{\"ok\": true, \"addon\": \"${addon}\", \"enabled\": false}"
         ;;
     *)
-        echo "Usage: linux-ad-gpo-addon {list|enable|disable} [gpo-wizard|client-deploy]" >&2
+        echo "Usage: linux-ad-gpo-addon {list|enable|disable} [gpo-wizard|client-deploy|server-ops]" >&2
         exit 2
         ;;
 esac

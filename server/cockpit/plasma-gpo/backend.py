@@ -110,7 +110,7 @@ EXTENSIONS_DIR = _CFG.get("EXTENSIONS_DIR") or "/etc/linux-ad-gpo/extensions.d"
 AUDIT_LOG = _CFG.get("AUDIT_LOG_PATH") or "/var/log/linux-ad-gpo/audit.jsonl"
 ADDONS_ROOT = os.environ.get("LINUX_AD_GPO_ADDONS_DIR") or "/opt/linux-ad-gpo/cockpit-addons"
 COCKPIT_ROOT = os.environ.get("LINUX_AD_GPO_COCKPIT_DIR") or "/usr/share/cockpit"
-OPTIONAL_ADDONS = ("gpo-wizard", "client-deploy")
+OPTIONAL_ADDONS = ("gpo-wizard", "client-deploy", "server-ops")
 
 
 def audit_record(action: str, target: str = "", ok_flag: bool = True, details: dict | None = None) -> None:

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Module 03 (Core): Cockpit Web Admin UI + Core plugins (ad-directory, plasma-gpo)
-# and opt-in optional Cockpit addons (gpo-wizard, client-deploy) managed via linux-ad-gpo-addon.
+# and opt-in optional Cockpit addons (gpo-wizard, client-deploy, server-ops) managed via linux-ad-gpo-addon.
 
 _install_cockpit_bundle() {
     local src_dir="$1"
@@ -52,6 +52,10 @@ run_mod_03_cockpit_plugins() {
     if [ "${ENABLE_CLIENT_DEPLOY:-0}" = "1" ]; then
         /usr/local/bin/linux-ad-gpo-addon enable client-deploy >/dev/null
         ui_ok "Optional addon enabled: client-deploy"
+    fi
+    if [ "${ENABLE_SERVER_OPS:-0}" = "1" ]; then
+        /usr/local/bin/linux-ad-gpo-addon enable server-ops >/dev/null
+        ui_ok "Optional addon enabled: server-ops"
     fi
 
     # 3. Reuse domain CA-signed TLS certificate for Cockpit (:9090) when available
