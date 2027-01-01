@@ -15,6 +15,7 @@
 5. **Testability first:** Keep server and client logic in real Python packages (`server/api/`, `client/agent/`) covered by `pytest` — never bury large Python programs inside Bash heredocs.
 6. **i18n by default:** English (`en`) is the default language across UI, CLI, and `README.md`, with complete Spanish (`es`) translations (`i18n/es.json`, `README.es.md`).
 7. **Official OS/DE contracts over fragile hacks:** Prioritize official Linux, Samba/AD, freedesktop, PAM, Polkit, and DE standards; avoid brittle workarounds tied to a specific Plasma or display-manager version.
+8. **Always bump SemVer on code changes:** Every code change to `server/` or `client/` MUST bump `PATCH` (`X.Y.Z+1`) in `server/api/__init__.py` (`PACKAGE_VERSION`) and/or `client/agent/__init__.py` (`AGENT_VERSION`) so Cockpit (`client-deploy` / inventory) immediately distinguishes outdated vs updated hosts. Bump `MINOR` (`X.Y+1.0`) for notable features/milestones and `MAJOR` only for breaking changes.
 
 ### Working Style (Maintainer Contract)
 

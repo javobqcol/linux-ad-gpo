@@ -130,13 +130,20 @@ exec python3 -m agent.sync --merge-firefox "$@"
 EOF_FF_BIN
 chmod 0755 /usr/local/bin/linux-ad-gpo-merge-firefox
 
-# Contract v1 Hook #4 helper: Polkit USB policy check
+# Contract v1 Hook #4 helpers: Polkit USB & NetworkManager policy checks
 cat > /usr/local/bin/linux-ad-gpo-check-usb << 'EOF_USB_BIN'
 #!/usr/bin/env bash
 export PYTHONPATH="/usr/local/lib/linux-ad-gpo"
 exec python3 -m agent.sync --check-usb "${1:-}"
 EOF_USB_BIN
 chmod 0755 /usr/local/bin/linux-ad-gpo-check-usb
+
+cat > /usr/local/bin/linux-ad-gpo-check-network << 'EOF_NET_BIN'
+#!/usr/bin/env bash
+export PYTHONPATH="/usr/local/lib/linux-ad-gpo"
+exec python3 -m agent.sync --check-network "${1:-}"
+EOF_NET_BIN
+chmod 0755 /usr/local/bin/linux-ad-gpo-check-network
 
 # 5. Contract v1 Hook #1: Layered XDG config/data hierarchy (/etc/linux-ad-gpo/xdg-layers.d/*.conf)
 cat > /etc/linux-ad-gpo/xdg-layers.d/50-core.conf << 'EOF_XDG_CORE'
@@ -211,7 +218,12 @@ EOF_XDG_GEN
 chmod 0755 /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg
 
 # 6. Contract v1 Hook #3: Non-destructive execution guards (/run/linux-ad-gpo/guards/$USER/<app>.*)
-for app in konsole plasma-discover systemsettings; do
+#    Always create the 3 Contract v1 KDE guards; also create GNOME guards when the binary exists in /usr/bin/.
+_guard_apps=(konsole plasma-discover systemsettings)
+for _gapp in gnome-control-center gnome-software kgx gnome-terminal ptyxis; do
+    [ -x "/usr/bin/${_gapp}" ] && _guard_apps+=("${_gapp}")
+done
+for app in "${_guard_apps[@]}"; do
     cat > "/usr/local/bin/${app}" << EOF_GUARD
 #!/usr/bin/env bash
 _USER="\${USER:-\$(id -un)}"
@@ -225,6 +237,10 @@ if [ -d "\$_GDIR" ]; then
         [ -z "\$_msg" ] && _msg="Application '${app}' is restricted by administrator policy."
         if [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v kdialog >/dev/null 2>&1; then
             kdialog --title "Policy Restriction" --sorry "\$_msg" >/dev/null 2>&1 || true
+        elif [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v zenity >/dev/null 2>&1; then
+            zenity --error --title="Policy Restriction" --text="\$_msg" >/dev/null 2>&1 || true
+        elif [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v notify-send >/dev/null 2>&1; then
+            notify-send -u critical "Policy Restriction" "\$_msg" >/dev/null 2>&1 || true
         else
             echo "\$_msg" >&2
         fi
@@ -258,6 +274,29 @@ polkit.addRule(function(action, subject) {
 });
 EOF_POLKIT
 chmod 0644 /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules
+
+# Neutral Polkit NetworkManager rule (blocks disconnect/Wi-Fi/settings changes from tray & nmcli)
+cat > /etc/polkit-1/rules.d/49-linux-ad-gpo-network.rules << 'EOF_POLKIT_NET'
+// linux-ad-gpo Contract v1 — neutral per-user NetworkManager control policy
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.freedesktop.NetworkManager.network-control" ||
+        action.id.indexOf("org.freedesktop.NetworkManager.enable-disable-") === 0 ||
+        action.id.indexOf("org.freedesktop.NetworkManager.settings.modify.") === 0 ||
+        action.id.indexOf("org.freedesktop.NetworkManager.wifi.share.") === 0) {
+        if (!subject.user || subject.user === "root") {
+            return polkit.Result.NOT_HANDLED;
+        }
+        try {
+            polkit.spawn(["/usr/local/bin/linux-ad-gpo-check-network", subject.user]);
+            return polkit.Result.NOT_HANDLED;
+        } catch (e) {
+            return polkit.Result.NO;
+        }
+    }
+    return polkit.Result.NOT_HANDLED;
+});
+EOF_POLKIT_NET
+chmod 0644 /etc/polkit-1/rules.d/49-linux-ad-gpo-network.rules
 
 # 8. Fast PAM login hook (applies Kiosk & guards before desktop starts; DM-agnostic: SDDM, plasmalogin, GDM)
 cat > /etc/pam.d/linux-ad-gpo << 'EOF_PAM_GPO'
@@ -355,13 +394,20 @@ gpo_selinux_relabel \
     /usr/local/bin/linux-ad-gpo-sync \
     /usr/local/bin/linux-ad-gpo-merge-firefox \
     /usr/local/bin/linux-ad-gpo-check-usb \
+    /usr/local/bin/linux-ad-gpo-check-network \
     /usr/local/bin/linux-ad-gpo-logon-runner \
     /usr/local/bin/konsole \
     /usr/local/bin/plasma-discover \
     /usr/local/bin/systemsettings \
+    /usr/local/bin/gnome-control-center \
+    /usr/local/bin/gnome-software \
+    /usr/local/bin/kgx \
+    /usr/local/bin/gnome-terminal \
+    /usr/local/bin/ptyxis \
     /etc/linux-ad-gpo \
     /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg \
     /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules \
+    /etc/polkit-1/rules.d/49-linux-ad-gpo-network.rules \
     /etc/pam.d/sddm \
     /etc/pam.d/plasmalogin \
     /etc/pam.d/gdm-password \

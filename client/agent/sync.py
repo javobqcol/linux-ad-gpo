@@ -176,8 +176,8 @@ def enforce_host_quarantine(config: AgentConfig, *, sss_db_dir: str | Path = "/v
     return {"kicked_uids": kicked, "wiped_sss_cache": wiped_files, "first_enforcement": not already}
 
 
-def run_check_usb(config: AgentConfig, username: str) -> int:
-    """Exit 1 if resolved GPO state blocks USB storage for username, else 0."""
+def _check_user_state_flag(config: AgentConfig, username: str, flag_key: str) -> int:
+    """Exit 1 if resolved GPO state sets flag_key=True for username, else 0."""
     if not username or username == "root":
         return 0
     try:
@@ -191,9 +191,19 @@ def run_check_usb(config: AgentConfig, username: str) -> int:
         return 0
     try:
         data = json.loads(state_file.read_text(encoding="utf-8"))
-        return 1 if data.get("block_usb_storage") is True else 0
+        return 1 if data.get(flag_key) is True else 0
     except Exception:
         return 0
+
+
+def run_check_usb(config: AgentConfig, username: str) -> int:
+    """Exit 1 if resolved GPO state blocks USB storage for username, else 0."""
+    return _check_user_state_flag(config, username, "block_usb_storage")
+
+
+def run_check_network(config: AgentConfig, username: str) -> int:
+    """Exit 1 if resolved GPO state blocks NetworkManager control for username, else 0."""
+    return _check_user_state_flag(config, username, "block_network")
 
 
 def _run_folder_backups(config: AgentConfig, uid: int, gid: int, username: str, uhome: str, rules: dict) -> None:
@@ -437,6 +447,7 @@ def main() -> int:
     parser.add_argument("--flatpak", action="store_true", help="Run declarative Flatpak worker")
     parser.add_argument("--sddm-hw", action="store_true", help="Write /run/linux-ad-gpo/sddm-hw.json for SDDM greeter")
     parser.add_argument("--check-usb", metavar="USER", default=None, help="Check Polkit USB storage policy for USER (exit 1=blocked, 0=allowed)")
+    parser.add_argument("--check-network", metavar="USER", default=None, help="Check Polkit NetworkManager policy for USER (exit 1=blocked, 0=allowed)")
     args = parser.parse_args()
 
     cfg = AgentConfig.from_file(args.config)
@@ -451,6 +462,8 @@ def main() -> int:
         return 0
     if args.check_usb is not None:
         return run_check_usb(cfg, args.check_usb)
+    if args.check_network is not None:
+        return run_check_network(cfg, args.check_network)
     if args.pam:
         return run_pam_mode(cfg)
     return run_full_sync(cfg)

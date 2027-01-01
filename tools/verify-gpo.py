@@ -17,6 +17,8 @@ import argparse
 import json
 import os
 import pwd
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -200,9 +202,38 @@ def verify_effective_rules(
         if rules.get(rkey) is True:
             add(rkey, fn(), "Chrome & Firefox managed JSON verified", "expected key missing in managed browser policy JSON")
 
-    # --- 3. User Kiosk, Guards, Polkit USB, Lockscreen, Desktop Wallpaper, Shares ---
+    # --- 3. User Kiosk, Guards, Polkit USB/Network, Lockscreen, Desktop Wallpaper, Shares ---
+    live_mode = str(etc_dir) == "/etc"
     if username and xdg_user is not None and guards_user is not None:
         kde_txt = _read_text(xdg_user / "kdeglobals")
+        if live_mode and uid >= 1000 and kde_txt:
+            # Verify running plasmashell actually loaded the per-user XDG overlay
+            ps_env_ok: bool | None = None
+            try:
+                for proc_dir in Path("/proc").iterdir():
+                    if not proc_dir.name.isdigit():
+                        continue
+                    try:
+                        if proc_dir.stat().st_uid != uid:
+                            continue
+                        if (proc_dir / "comm").read_text(encoding="utf-8", errors="ignore").strip() != "plasmashell":
+                            continue
+                        env_raw = (proc_dir / "environ").read_bytes().decode("utf-8", errors="ignore")
+                        xdg_vals = [e.split("=", 1)[1] for e in env_raw.split("\0") if e.startswith("XDG_CONFIG_DIRS=")]
+                        ps_env_ok = any(str(xdg_user) in v.split(":") for v in xdg_vals)
+                        break
+                    except OSError:
+                        continue
+            except OSError:
+                ps_env_ok = None
+            if ps_env_ok is not None:
+                add(
+                    "xdg_session.env",
+                    ps_env_ok,
+                    f"running plasmashell has {xdg_user} in XDG_CONFIG_DIRS",
+                    f"running plasmashell is MISSING {xdg_user} in XDG_CONFIG_DIRS",
+                )
+
         for rkey, expected_lines in (*ACTION_MAP.items(), *KCM_MAP.items()):
             if rules.get(rkey) is True:
                 ok = all(ln in kde_txt for ln in expected_lines)
@@ -222,13 +253,51 @@ def verify_effective_rules(
             if rules.get(rkey) is True:
                 g_ok = (guards_user / f"{app_bin}.core").is_file()
                 h_ok = "Hidden=true" in _read_text(xdg_user / "share" / "applications" / desk_file)
-                add(f"{rkey}.guard", g_ok and h_ok, f"{app_bin}.core + hidden {desk_file} OK", f"guard={g_ok}, hidden={h_ok}")
+                wrap_ok = (not live_mode) or os.access(f"/usr/local/bin/{app_bin}", os.X_OK)
+                add(
+                    f"{rkey}.guard",
+                    g_ok and h_ok and wrap_ok,
+                    f"{app_bin}.core + hidden {desk_file} + /usr/local/bin/{app_bin} OK",
+                    f"guard={g_ok}, hidden={h_ok}, wrapper={wrap_ok}",
+                )
 
         if "block_usb_storage" in rules and rules["block_usb_storage"] is not None and uid >= 1000:
             want = bool(rules["block_usb_storage"])
             st_file = config.state_dir / f"{uid}.json"
             st_data = _read_json(st_file)
             add("block_usb_storage", st_data.get("block_usb_storage") is want, f"Polkit state={want} ({st_file})", f"expected {want} in {st_file}")
+
+        if rules.get("kcm_networkmanagement") is True and uid >= 1000:
+            st_file = config.state_dir / f"{uid}.json"
+            st_data = _read_json(st_file)
+            st_ok = st_data.get("block_network") is True
+            polkit_rule = Path(etc_dir) / "polkit-1" / "rules.d" / "49-linux-ad-gpo-network.rules"
+            rule_ok = polkit_rule.is_file()
+            nm_ok = True
+            nm_detail = ""
+            if live_mode and shutil.which("nmcli"):
+                try:
+                    cp = subprocess.run(
+                        ["su", "-s", "/bin/sh", "-c", "nmcli general permissions", username],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                    if cp.returncode == 0 and cp.stdout:
+                        perms = dict(
+                            line.split()[:2]
+                            for line in cp.stdout.splitlines()
+                            if line.startswith("org.freedesktop.NetworkManager.") and len(line.split()) >= 2
+                        )
+                        ctrl = perms.get("org.freedesktop.NetworkManager.network-control", "")
+                        nm_ok = ctrl == "no"
+                        nm_detail = f", nmcli network-control={ctrl or '?'}"
+                except Exception:
+                    pass
+            add(
+                "kcm_networkmanagement.polkit",
+                st_ok and rule_ok and nm_ok,
+                f"Polkit block_network=True + 49-linux-ad-gpo-network.rules{nm_detail}",
+                f"state={st_ok}, rule={rule_ok}{nm_detail}",
+            )
 
         if rules.get("lockscreen_wallpaper") is True and rules.get("lockscreen_wallpaper_path"):
             ltxt = _read_text(xdg_user / "kscreenlockerrc")
@@ -243,12 +312,42 @@ def verify_effective_rules(
             results.append(CheckResult("lockscreen_wallpaper", "MANUAL", "Lock screen and visually verify background scaling & dark fill."))
 
         if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):
-            if uhome:
-                atxt = _read_text(Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc")
-                fit_int = resolve_plasma_fill_mode(rules.get("desktop_wallpaper_fit"))
-                ok = "gpo-desktop-" in atxt and (f"FillMode={fit_int}" in atxt or fit_int == 2)
-                add("desktop_wallpaper", ok, f"appletsrc GPO wallpaper present (FillMode={fit_int})", "gpo-desktop wallpaper not found in appletsrc")
-            results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify Plasma desktop wallpaper & Fit/Center dark fill."))
+            dconf_txt = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "00-linux-ad-gpo")
+            is_gnome_only = live_mode and (shutil.which("gnome-shell") is not None) and (shutil.which("plasmashell") is None)
+            if is_gnome_only or ("picture-uri='file:///usr/local/share/backgrounds/gpo-desktop-" in dconf_txt and not (uhome and (Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc").is_file())):
+                ok = "picture-uri='file:///usr/local/share/backgrounds/gpo-desktop-" in dconf_txt
+                add("desktop_wallpaper", ok, "dconf GPO desktop wallpaper locked", "gpo-desktop wallpaper not found in /etc/dconf/db/gpo.d/00-linux-ad-gpo")
+                results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify GNOME desktop wallpaper."))
+            else:
+                if uhome:
+                    atxt = _read_text(Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc")
+                    fit_int = resolve_plasma_fill_mode(rules.get("desktop_wallpaper_fit"))
+                    ok = "gpo-desktop-" in atxt and (f"FillMode={fit_int}" in atxt or fit_int == 2)
+                    add("desktop_wallpaper", ok, f"appletsrc GPO wallpaper present (FillMode={fit_int})", "gpo-desktop wallpaper not found in appletsrc")
+                results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify Plasma desktop wallpaper & Fit/Center dark fill."))
+
+        # GNOME dconf & binary guards verification when running on GNOME
+        if live_mode and shutil.which("gnome-shell") is not None:
+            dconf_txt = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "00-linux-ad-gpo")
+            dconf_locks = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo")
+            for rkey, kv, lock_path in (
+                ("kiosk_lock_screen", "disable-lock-screen=true", "/org/gnome/desktop/lockdown/disable-lock-screen"),
+                ("kiosk_user_switching", "disable-user-switching=true", "/org/gnome/desktop/lockdown/disable-user-switching"),
+                ("block_terminal_apps", "disable-command-line=true", "/org/gnome/desktop/lockdown/disable-command-line"),
+            ):
+                if rules.get(rkey) is True:
+                    ok = (kv in dconf_txt) and (lock_path in dconf_locks)
+                    add(f"gnome.dconf.{rkey}", ok, f"{kv} locked in dconf", f"missing {kv} or lock {lock_path}")
+            for rkey, bins in (
+                ("block_terminal_apps", ("kgx", "gnome-terminal", "ptyxis")),
+                ("disable_discover", ("gnome-software",)),
+                ("block_systemsettings", ("gnome-control-center",)),
+            ):
+                if rules.get(rkey) is True:
+                    present_bins = [b for b in bins if os.path.exists(f"/usr/bin/{b}")]
+                    if present_bins:
+                        ok = all((guards_user / f"{b}.core").is_file() and os.access(f"/usr/local/bin/{b}", os.X_OK) for b in present_bins)
+                        add(f"gnome.guard.{rkey}", ok, f"guards + wrappers OK ({', '.join(present_bins)})", f"missing guard/wrapper for {present_bins}")
 
         if isinstance(rules.get("logon_scripts"), list) and rules["logon_scripts"]:
             sdir = xdg_user / "logon-scripts"
