@@ -170,7 +170,7 @@
   "help_kiosk_user_switching": "Quita 'Cambiar de usuario' del menú para que nadie abra una segunda sesión encima sin cerrar la anterior.",
   "help_disable_discover": "Oculta y bloquea el centro de software (Discover / GNOME Software) para impedir instalaciones por cuenta del usuario.",
   "help_block_systemsettings": "Oculta y bloquea Preferencias del Sistema para evitar cambios de red, pantalla, energía o cuentas.",
-  "help_kcm_networkmanagement": "Bloquea solo el módulo de Red/Wi-Fi dentro de Preferencias del Sistema (KCM kcm_networkmanagement).",
+  "help_kcm_networkmanagement": "Bloquea los ajustes de Red/Wi-Fi en Preferencias del Sistema y además impide desconectar o cambiar la red desde el ícono de la bandeja o nmcli (regla Polkit de NetworkManager).",
   "help_kcm_kscreen": "Bloquea solo el módulo de Pantalla/resolución dentro de Preferencias del Sistema (KCM kcm_kscreen).",
   "help_kcm_powerdevil": "Bloquea solo el módulo de Energía dentro de Preferencias del Sistema (KCM kcm_powerdevil).",
   "help_kcm_users": "Bloquea solo el módulo de Usuarios dentro de Preferencias del Sistema (KCM kcm_users).",

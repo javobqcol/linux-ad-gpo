@@ -320,7 +320,7 @@ def _set_core_guard(guards_user_dir: Path, app: str, active: bool, message: str,
 
 
 def write_user_policy_state(config: AgentConfig, uid: int, gid: int, username: str, rules: dict[str, Any], rules_hash: str = "") -> Path:
-    """Persist resolved per-user GPO state for Polkit rules (49-linux-ad-gpo-usb.rules)."""
+    """Persist resolved per-user GPO state for Polkit rules (USB & NetworkManager)."""
     state_dir = config.state_dir
     state_dir.mkdir(parents=True, exist_ok=True)
     os.chmod(state_dir, 0o755)
@@ -329,6 +329,7 @@ def write_user_policy_state(config: AgentConfig, uid: int, gid: int, username: s
         "uid": uid,
         "user": username,
         "block_usb_storage": bool(rules.get("block_usb_storage") is True),
+        "block_network": bool(rules.get("kcm_networkmanagement") is True),
         "rules_hash": rules_hash,
     }
     tmp = state_dir / f".{uid}.{os.getpid()}.tmp"

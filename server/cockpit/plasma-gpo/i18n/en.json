@@ -170,7 +170,7 @@
   "help_kiosk_user_switching": "Removes 'Switch User' from the session menu so nobody can start a second session without logging out first.",
   "help_disable_discover": "Hides and blocks the Software Center (Discover / GNOME Software) so users cannot install apps on their own.",
   "help_block_systemsettings": "Hides and blocks System Settings to prevent changes to network, display, power, or accounts.",
-  "help_kcm_networkmanagement": "Blocks only the Network/Wi-Fi panel inside System Settings (KCM kcm_networkmanagement).",
+  "help_kcm_networkmanagement": "Blocks the Network/Wi-Fi panel in System Settings and prevents disconnecting or changing network settings from the system tray or nmcli (NetworkManager Polkit rule).",
   "help_kcm_kscreen": "Blocks only the Display/resolution panel inside System Settings (KCM kcm_kscreen).",
   "help_kcm_powerdevil": "Blocks only the Power management panel inside System Settings (KCM kcm_powerdevil).",
   "help_kcm_users": "Blocks only the Users panel inside System Settings (KCM kcm_users).",

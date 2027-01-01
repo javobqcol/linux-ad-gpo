@@ -17,6 +17,8 @@ import argparse
 import json
 import os
 import pwd
+import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -200,9 +202,38 @@ def verify_effective_rules(
         if rules.get(rkey) is True:
             add(rkey, fn(), "Chrome & Firefox managed JSON verified", "expected key missing in managed browser policy JSON")
 
-    # --- 3. User Kiosk, Guards, Polkit USB, Lockscreen, Desktop Wallpaper, Shares ---
+    # --- 3. User Kiosk, Guards, Polkit USB/Network, Lockscreen, Desktop Wallpaper, Shares ---
+    live_mode = str(etc_dir) == "/etc"
     if username and xdg_user is not None and guards_user is not None:
         kde_txt = _read_text(xdg_user / "kdeglobals")
+        if live_mode and uid >= 1000 and kde_txt:
+            # Verify running plasmashell actually loaded the per-user XDG overlay
+            ps_env_ok: bool | None = None
+            try:
+                for proc_dir in Path("/proc").iterdir():
+                    if not proc_dir.name.isdigit():
+                        continue
+                    try:
+                        if proc_dir.stat().st_uid != uid:
+                            continue
+                        if (proc_dir / "comm").read_text(encoding="utf-8", errors="ignore").strip() != "plasmashell":
+                            continue
+                        env_raw = (proc_dir / "environ").read_bytes().decode("utf-8", errors="ignore")
+                        xdg_vals = [e.split("=", 1)[1] for e in env_raw.split("\0") if e.startswith("XDG_CONFIG_DIRS=")]
+                        ps_env_ok = any(str(xdg_user) in v.split(":") for v in xdg_vals)
+                        break
+                    except OSError:
+                        continue
+            except OSError:
+                ps_env_ok = None
+            if ps_env_ok is not None:
+                add(
+                    "xdg_session.env",
+                    ps_env_ok,
+                    f"running plasmashell has {xdg_user} in XDG_CONFIG_DIRS",
+                    f"running plasmashell is MISSING {xdg_user} in XDG_CONFIG_DIRS",
+                )
+
         for rkey, expected_lines in (*ACTION_MAP.items(), *KCM_MAP.items()):
             if rules.get(rkey) is True:
                 ok = all(ln in kde_txt for ln in expected_lines)
@@ -222,13 +253,51 @@ def verify_effective_rules(
             if rules.get(rkey) is True:
                 g_ok = (guards_user / f"{app_bin}.core").is_file()
                 h_ok = "Hidden=true" in _read_text(xdg_user / "share" / "applications" / desk_file)
-                add(f"{rkey}.guard", g_ok and h_ok, f"{app_bin}.core + hidden {desk_file} OK", f"guard={g_ok}, hidden={h_ok}")
+                wrap_ok = (not live_mode) or os.access(f"/usr/local/bin/{app_bin}", os.X_OK)
+                add(
+                    f"{rkey}.guard",
+                    g_ok and h_ok and wrap_ok,
+                    f"{app_bin}.core + hidden {desk_file} + /usr/local/bin/{app_bin} OK",
+                    f"guard={g_ok}, hidden={h_ok}, wrapper={wrap_ok}",
+                )
 
         if "block_usb_storage" in rules and rules["block_usb_storage"] is not None and uid >= 1000:
             want = bool(rules["block_usb_storage"])
             st_file = config.state_dir / f"{uid}.json"
             st_data = _read_json(st_file)
             add("block_usb_storage", st_data.get("block_usb_storage") is want, f"Polkit state={want} ({st_file})", f"expected {want} in {st_file}")
+
+        if rules.get("kcm_networkmanagement") is True and uid >= 1000:
+            st_file = config.state_dir / f"{uid}.json"
+            st_data = _read_json(st_file)
+            st_ok = st_data.get("block_network") is True
+            polkit_rule = Path(etc_dir) / "polkit-1" / "rules.d" / "49-linux-ad-gpo-network.rules"
+            rule_ok = polkit_rule.is_file()
+            nm_ok = True
+            nm_detail = ""
+            if live_mode and shutil.which("nmcli"):
+                try:
+                    cp = subprocess.run(
+                        ["su", "-s", "/bin/sh", "-c", "nmcli general permissions", username],
+                        capture_output=True, text=True, timeout=5, check=False,
+                    )
+                    if cp.returncode == 0 and cp.stdout:
+                        perms = dict(
+                            line.split()[:2]
+                            for line in cp.stdout.splitlines()
+                            if line.startswith("org.freedesktop.NetworkManager.") and len(line.split()) >= 2
+                        )
+                        ctrl = perms.get("org.freedesktop.NetworkManager.network-control", "")
+                        nm_ok = ctrl == "no"
+                        nm_detail = f", nmcli network-control={ctrl or '?'}"
+                except Exception:
+                    pass
+            add(
+                "kcm_networkmanagement.polkit",
+                st_ok and rule_ok and nm_ok,
+                f"Polkit block_network=True + 49-linux-ad-gpo-network.rules{nm_detail}",
+                f"state={st_ok}, rule={rule_ok}{nm_detail}",
+            )
 
         if rules.get("lockscreen_wallpaper") is True and rules.get("lockscreen_wallpaper_path"):
             ltxt = _read_text(xdg_user / "kscreenlockerrc")
