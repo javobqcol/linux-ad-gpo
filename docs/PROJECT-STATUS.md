@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-30
-- **Active milestone:** **v2.2.0 (`main` `7884ce2`) + `dev` multi-role, DR & live topology** — Opt-in `--copy-shares` (verified live on `fs01`), **standby Cockpit + `linux-ad-gpo-api` on `dc02`** (live with **Promote Standby DC** banner), and **live SVG Infrastructure Topology map** in `server-ops` (parallel TCP probes, clickable DC links). **96/96 tests passing**.
+- **Last updated:** 2026-12-31
+- **Active milestone:** **v2.2.0 (`main` `910eb9a`) + `dev` Plasma 6 kiosk & Cockpit UI fixes** — Fixed `kiosk_user_switching` to also emit `action/start_new_session[$i]=false` / `start_new_session[$i]=false` (required by Plasma 6 `canSwitchUser()`), synced `gpo-wizard` toggle, moved dependent inputs in `plasma-gpo` (`screen_lock_timeout_minutes`, `faillock_*`, `screen_off_minutes`, `scheduled_shutdown_time`, browser groups) directly under their parent toggles and hidden/disabled when inactive, and updated Extension #1 docs references to `aulawatch`. **96/96 tests passing**.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
-- **Next agreed step:** Optional polish: render standby `API:8760` pill on replica DCs in neutral slate/amber instead of red; optionally test live `dc02` failover.
+- **Next agreed step:** Verify live Plasma 6 lock/switch-user hiding on `V2-ARCH` and promote `dev → main` when ready.
 
 ---
 
@@ -18,8 +18,8 @@
 | **VM Lab** | `tools/vm-lab/`: `lab-dc01.sh` (Debian 13 cloud-init, single NIC `10.10.0.10` behind libvirt NAT+DHCP router `10.10.0.1`, Btrfs `+C` NoCOW, snapshots) & `lab-client.sh` + enterprise README (KVM/VirtualBox/VMware) | **Done** (`fb966ad`) |
 | **Hito 2** | `server/`: Debian 13 installer (`install.sh` EN/ES + regional auto-detect), `01-samba-ad.sh`, `02-gpo-api.sh` (CA/HTTPS `:8760` + `tokens.d/` + logrotate), `03-cockpit-plugins.sh` (`ad-directory` & `plasma-gpo` EN/ES + Flatpak GPO + Extensions view), `token-ctl.sh`, `load-demo-data.sh` (`--clean`), `examples/ou-templates/` | **Done** (`84234b2`, verified live on `v2-dc01`) |
 | **Hito 3** | `client/`: Multi-distro `deploy.sh` (Arch/Fedora/Debian-Kubuntu/openSUSE) + modular `client/agent/` with all 5 Contract v1 `*.d/` hooks + async Flatpak worker + unit tests | **Done** (verified live 4/4 distros + 26/26 tests) |
-| **Hito 4** | *(In `../labwatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | **Done** (live on `v2-dc01`) |
-| **Hito 5** | *(In `../labwatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | **Done** (verified live 4/4 distros) |
+| **Hito 4** | *(In `../aulawatch`)* Extension #1 server: Multi-Room engine + HTTPS Teacher Portal (`:8443`) with direct AD auth + tests | **Done** (live on `v2-dc01`) |
+| **Hito 5** | *(In `../aulawatch`)* Extension #1 client agent plugged into `linux-ad-gpo` `*.d/` hooks + end-to-end VM validation | **Done** (verified live 4/4 distros) |
 | **Hito 6** | Review Queue `R-01..R-23` hardening, SDDM theme presets & scaling (`R-10`), pure AD DC `smb.conf` + `linux-ad-gpo-share` + Kerberized NFSv4 (`R-11`), zero-reboot live apply (`R-15`), Flathub catalog search + live Flatpak inventory (`R-23`), `tools/verify-gpo.py` (`R-17`), opt-in Cockpit addons (`gpo-wizard`, `client-deploy` via `linux-ad-gpo-addon`), and native GNOME `dconf` backend (`gnome_dconf.py`) | **Done** (**Core v2.0 ready**, 59/59 tests) |
 
 ---

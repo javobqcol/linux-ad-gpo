@@ -30,7 +30,13 @@ ACTION_MAP: dict[str, list[str]] = {
     "kiosk_shell_access": ["action/shell_access[$i]=false", "shell_access[$i]=false"],
     "block_terminal_apps": ["action/shell_access[$i]=false", "shell_access[$i]=false"],
     "kiosk_lock_screen": ["action/lock_screen[$i]=false", "lock_screen[$i]=false"],
-    "kiosk_user_switching": ["action/switch_user[$i]=false", "switch_user[$i]=false", "user_switching[$i]=false"],
+    "kiosk_user_switching": [
+        "action/switch_user[$i]=false",
+        "switch_user[$i]=false",
+        "user_switching[$i]=false",
+        "action/start_new_session[$i]=false",
+        "start_new_session[$i]=false",
+    ],
     "kiosk_start_new_session": ["action/start_new_session[$i]=false", "start_new_session[$i]=false"],
 }
 

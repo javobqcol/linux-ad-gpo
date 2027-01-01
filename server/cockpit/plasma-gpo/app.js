@@ -299,10 +299,27 @@
     return el("div", { class: "field" }, [el("label", { text: label }), inp]);
   }
 
-  function makeToggleSection(title, items, extras = [], hintText = "") {
+  function makeToggleSection(title, items, extras = [], hintText = "", depFields = {}) {
     const grid = el("div", { class: "rule-grid" });
     items.forEach(([key, i18nKey]) => {
-      grid.appendChild(el("div", { class: "tri-row" }, [el("span", { text: t(i18nKey) }), makeTriSelect(key)]));
+      const sel = makeTriSelect(key);
+      const row = el("div", { class: "tri-row" }, [el("span", { text: t(i18nKey) }), sel]);
+      const rawDep = depFields[key];
+      const deps = Array.isArray(rawDep) ? rawDep : (rawDep && Array.isArray(rawDep.fields) ? rawDep.fields : null);
+      const expectVal = Array.isArray(rawDep) ? true : (rawDep && typeof rawDep.when === "boolean" ? rawDep.when : true);
+      if (deps && deps.length) {
+        const sub = el("div", { class: "tri-sub" }, deps);
+        const sync = () => {
+          const on = CURRENT_RULES[key] === expectVal;
+          sub.classList.toggle("is-hidden", !on);
+          sub.querySelectorAll("input, select, textarea").forEach((inp) => { inp.disabled = !on; });
+        };
+        sel.addEventListener("change", sync);
+        sync();
+        grid.appendChild(el("div", { class: "tri-cell" }, [row, sub]));
+      } else {
+        grid.appendChild(row);
+      }
     });
     const headChildren = [el("h3", { text: title })];
     if (hintText) headChildren.push(el("p", { class: "hint", text: hintText }));
@@ -1069,12 +1086,21 @@
     container.innerHTML = "";
     if (scope === "machine") {
       container.append(
-        makeToggleSection(t("sec_system"), MACHINE_COMMON_TOGGLES, [
-          makeTextField(t("fld_faillock_deny"), "faillock_deny", "5", "number"),
-          makeTextField(t("fld_faillock_unlock"), "faillock_unlock_time", "60", "number"),
-          makeTextField(t("fld_screen_off"), "screen_off_minutes", "15", "number"),
-          makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
-        ]),
+        makeToggleSection(t("sec_system"), MACHINE_COMMON_TOGGLES, [], "", {
+          disable_faillock: {
+            when: false,
+            fields: [
+              makeTextField(t("fld_faillock_deny"), "faillock_deny", "5", "number"),
+              makeTextField(t("fld_faillock_unlock"), "faillock_unlock_time", "60", "number"),
+            ],
+          },
+          disable_sleep: [
+            makeTextField(t("fld_screen_off"), "screen_off_minutes", "15", "number"),
+          ],
+          scheduled_shutdown: [
+            makeTextField(t("fld_shutdown_time"), "scheduled_shutdown_time", "19:00", "time"),
+          ],
+        }),
         makeToggleSection(t("sec_kde_machine"), MACHINE_KDE_TOGGLES, [], t("hint_kde_only")),
         renderSudoGroupsSection(),
         renderPrintersSection(),
@@ -1108,7 +1134,7 @@
         row.style.marginTop = "8px";
         const sync = () => {
           const on = CURRENT_RULES[ruleKey] === true;
-          row.style.opacity = on ? "1" : "0.45";
+          row.classList.toggle("is-hidden", !on);
           row.querySelectorAll("input, textarea, select").forEach((inp) => { inp.disabled = !on; });
         };
         sel.addEventListener("change", sync);
@@ -1128,9 +1154,11 @@
       );
 
       container.append(
-        makeToggleSection(t("sec_desktop_common"), USER_DESKTOP_COMMON_TOGGLES, [
-          makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
-        ]),
+        makeToggleSection(t("sec_desktop_common"), USER_DESKTOP_COMMON_TOGGLES, [], "", {
+          screen_lock_autolock: [
+            makeTextField(t("fld_screen_lock_timeout"), "screen_lock_timeout_minutes", "10", "number"),
+          ],
+        }),
         makeToggleSection(t("sec_kde_kiosk"), USER_KDE_KIOSK_TOGGLES, [], t("hint_kde_only")),
         browserSec,
         renderWallpaperSection("user"),

@@ -28,4 +28,4 @@ Works identically across Arch, Fedora, Debian/Kubuntu, and openSUSE regardless o
 ## 4. Explicitly Out of Scope (v2.x Boundary)
 
 - Replicating KDE-only KCM/toolbar controls inside GNOME (or dozens of obscure `dconf` keys with low operational value).
-- Classroom extension `labwatch` (screen monitoring, attention lock, `krfb` remote control) targets **KDE Plasma 6** only in v2.x; GNOME support in `labwatch` is deferred to a separate future milestone if ever needed.
+- Classroom extension `aulawatch` (screen monitoring, attention lock, `krfb` remote control) targets **KDE Plasma 6** only in v2.x; GNOME support in `aulawatch` is deferred to a separate future milestone if ever needed.

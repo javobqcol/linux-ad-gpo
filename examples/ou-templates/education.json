@@ -1,6 +1,6 @@
 {
   "profile": "education",
-  "description": "Optional education campus template (compatible with labwatch Extension #1)",
+  "description": "Optional education campus template (compatible with aulawatch Extension #1)",
   "ous": [
     {"rel_dn": "OU=Lab1,OU=Workstations", "description": "Computer Lab 1"},
     {"rel_dn": "OU=Lab2,OU=Workstations", "description": "Computer Lab 2"},

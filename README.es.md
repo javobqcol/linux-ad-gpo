@@ -37,7 +37,7 @@ Linux cuenta con directorios maduros (Samba 4 AD, FreeIPA), pero las organizacio
 - **100 % neutral:** sirve en empresas, oficinas, universidades, bibliotecas, entidades públicas o colegios sin OUs ni roles cableados.
 - **Herencia real de AD:** evalúa los Distinguished Names reales de Active Directory (`sam.ldb`) y las políticas en **SYSVOL** por OUs anidadas, grupos recursivos y equipos/usuarios específicos.
 - **Cero tatuaje (*zero tattooing*):** todas las políticas se aplican con drop-ins reversibles del SO/DE (`xdg-layers.d/`, `dconf/db/gpo.d/`, `sudoers.d/`, colas CUPS gestionadas, `mount --bind`, AccountsService). Al desvincular o desactivar una GPO, la estación vuelve limpiamente a su estado original.
-- **Extensible por contrato:** expone el [Contrato de Extensiones v1](docs/CONTRACT-V1.md) para que herramientas especializadas (como [`labwatch`](https://github.com/javobqcol/labwatch) para control de aulas, soporte remoto, CMDB o SIEM) se integren sin tocar el núcleo.
+- **Extensible por contrato:** expone el [Contrato de Extensiones v1](docs/CONTRACT-V1.md) para que herramientas especializadas (como [`aulawatch`](https://github.com/javobqcol/aulawatch) para control de aulas, soporte remoto, CMDB o SIEM) se integren sin tocar el núcleo.
 
 ---
 
@@ -80,7 +80,7 @@ flowchart TB
 
     subgraph EXTS["Ecosistema de Extensiones (Contract v1)"]
         direction TB
-        EXT1["Extensión #1: labwatch<br/>Monitoreo Multi-Aula + noVNC + Portal Docente HTTPS (:8443)"]
+        EXT1["Extensión #1: aulawatch<br/>Monitoreo Multi-Aula + noVNC + Portal Docente HTTPS (:8443)"]
         EXTN["Extensiones externas<br/>Soporte Remoto · Activos/CMDB · Cuotas · SIEM"]
     end
 
@@ -146,8 +146,8 @@ sudo ./linux-ad-gpo/server/install.sh --lang es
 sudo linux-ad-gpo-addon enable gpo-wizard
 sudo linux-ad-gpo-addon enable client-deploy
 
-# Opcional: instalar una extensión Contract v1 (ej. labwatch para aulas)
-sudo linux-ad-gpo-ext install https://github.com/javobqcol/labwatch.git
+# Opcional: instalar una extensión Contract v1 (ej. aulawatch para aulas)
+sudo linux-ad-gpo-ext install https://github.com/javobqcol/aulawatch.git
 ```
 
 ### 3. Opcional: crear recurso por usuario para Redirección de Carpetas
@@ -205,7 +205,7 @@ Consulta el detalle honesto regla por regla en [docs/DE-SUPPORT-MATRIX.md](docs/
 | **Polkit cliente** | `/etc/polkit-1/rules.d/20-<ext>-*.rules` antes de `49-linux-ad-gpo-*` | Autorización USB/dispositivos encadenada |
 | **Inventario cliente** | `/run/linux-ad-gpo/inventory.d/<ext>.json` | Telemetría fusionada bajo `extensions{}` |
 
-- **Extensión de referencia #1:** [`labwatch`](https://github.com/javobqcol/labwatch) — monitoreo multi-aula, modos Examen/Atención, control remoto noVNC y Portal Docente HTTPS independiente (`:8443`).
+- **Extensión de referencia #1:** [`aulawatch`](https://github.com/javobqcol/aulawatch) — monitoreo multi-aula, modos Examen/Atención, control remoto noVNC y Portal Docente HTTPS independiente (`:8443`).
 
 ---
 
@@ -251,7 +251,7 @@ sudo ./tools/vm-lab/lab-client.sh create v2-wkst01 /ruta/a/distro.iso
 ### Opción 2: VirtualBox
 
 1. **Red NAT:** *Archivo → Herramientas → Administrador de red → Redes NAT → Crear* (`gpo-v2-net`, `10.10.0.0/24`, **DHCP activo**, puerta de enlace `10.10.0.1`).
-   - Reenvío de puertos opcional desde el host hacia `10.10.0.10`: TCP `9090` (Cockpit), `8760` (API Core), `8443` (LabWatch opcional).
+   - Reenvío de puertos opcional desde el host hacia `10.10.0.10`: TCP `9090` (Cockpit), `8760` (API Core), `8443` (AulaWatch opcional).
 2. **`dc01` (Debian 13 Trixie):** 2 vCPU, 2–4 GB RAM, 30 GB disco, red **`gpo-v2-net`**, IP estática `10.10.0.10/24`, gateway `10.10.0.1`, DNS `1.1.1.1`. Snapshot `clean-base` → `sudo ./server/install.sh --lang es`.
 3. **Clientes:** 2+ vCPU, 4 GB RAM, 30+ GB disco, red **`gpo-v2-net`** (DHCP), `sshd` activo y DNS apuntando a `10.10.0.10`. Snapshot `clean-base` → Cockpit **Client Deploy** o `./client/deploy.sh`.
 
