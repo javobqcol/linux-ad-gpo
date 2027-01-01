@@ -159,7 +159,6 @@
     ["kiosk_editable_toolbars", "rule_kiosk_editable_toolbars"],
     ["kiosk_run_command", "rule_kiosk_run_command"],
     ["kiosk_shell_access", "rule_kiosk_shell_access"],
-    ["kiosk_start_new_session", "rule_kiosk_start_new_session"],
     ["kcm_networkmanagement", "rule_kcm_networkmanagement"],
     ["kcm_kscreen", "rule_kcm_kscreen"],
     ["kcm_powerdevil", "rule_kcm_powerdevil"],
@@ -227,6 +226,7 @@
     ...MACHINE_KDE_TOGGLES,
     ...USER_DESKTOP_COMMON_TOGGLES,
     ...USER_KDE_KIOSK_TOGGLES,
+    ["kiosk_start_new_session", "rule_kiosk_start_new_session"],
     ...BROWSER_TOGGLES,
     ["faillock_deny", "fld_faillock_deny"],
     ["faillock_unlock_time", "fld_faillock_unlock"],
@@ -299,11 +299,28 @@
     return el("div", { class: "field" }, [el("label", { text: label }), inp]);
   }
 
+  function makeRuleLabel(ruleKey, i18nKey) {
+    const helpText = I18N[`help_${ruleKey}`];
+    if (!helpText) return el("span", { class: "rule-label", text: t(i18nKey) });
+    const tipBtn = el("button", {
+      type: "button",
+      class: "help-tip",
+      "aria-label": helpText,
+    }, [
+      "?",
+      el("span", { class: "help-tip-box", role: "tooltip", text: helpText }),
+    ]);
+    return el("span", { class: "rule-label" }, [
+      el("span", { text: t(i18nKey) }),
+      tipBtn,
+    ]);
+  }
+
   function makeToggleSection(title, items, extras = [], hintText = "", depFields = {}) {
     const grid = el("div", { class: "rule-grid" });
     items.forEach(([key, i18nKey]) => {
       const sel = makeTriSelect(key);
-      const row = el("div", { class: "tri-row" }, [el("span", { text: t(i18nKey) }), sel]);
+      const row = el("div", { class: "tri-row" }, [makeRuleLabel(key, i18nKey), sel]);
       const rawDep = depFields[key];
       const deps = Array.isArray(rawDep) ? rawDep : (rawDep && Array.isArray(rawDep.fields) ? rawDep.fields : null);
       const expectVal = Array.isArray(rawDep) ? true : (rawDep && typeof rawDep.when === "boolean" ? rawDep.when : true);
@@ -1128,7 +1145,7 @@
         const grp = el("div", { class: "browser-dep-group" });
         grp.style.cssText = "margin-top:12px;padding-top:10px;border-top:1px solid var(--border,rgba(128,128,128,.25));";
         const sel = makeTriSelect(ruleKey);
-        const head = el("div", { class: "tri-row" }, [el("span", { text: t(labelKey) }), sel]);
+        const head = el("div", { class: "tri-row" }, [makeRuleLabel(ruleKey, labelKey), sel]);
         head.style.maxWidth = "460px";
         const row = el("div", { class: "toolbar" }, fields);
         row.style.marginTop = "8px";
