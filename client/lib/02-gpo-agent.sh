@@ -218,7 +218,12 @@ EOF_XDG_GEN
 chmod 0755 /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg
 
 # 6. Contract v1 Hook #3: Non-destructive execution guards (/run/linux-ad-gpo/guards/$USER/<app>.*)
-for app in konsole plasma-discover systemsettings; do
+#    Always create the 3 Contract v1 KDE guards; also create GNOME guards when the binary exists in /usr/bin/.
+_guard_apps=(konsole plasma-discover systemsettings)
+for _gapp in gnome-control-center gnome-software kgx gnome-terminal ptyxis; do
+    [ -x "/usr/bin/${_gapp}" ] && _guard_apps+=("${_gapp}")
+done
+for app in "${_guard_apps[@]}"; do
     cat > "/usr/local/bin/${app}" << EOF_GUARD
 #!/usr/bin/env bash
 _USER="\${USER:-\$(id -un)}"
@@ -232,6 +237,10 @@ if [ -d "\$_GDIR" ]; then
         [ -z "\$_msg" ] && _msg="Application '${app}' is restricted by administrator policy."
         if [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v kdialog >/dev/null 2>&1; then
             kdialog --title "Policy Restriction" --sorry "\$_msg" >/dev/null 2>&1 || true
+        elif [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v zenity >/dev/null 2>&1; then
+            zenity --error --title="Policy Restriction" --text="\$_msg" >/dev/null 2>&1 || true
+        elif [ -n "\${DISPLAY:-\${WAYLAND_DISPLAY:-}}" ] && command -v notify-send >/dev/null 2>&1; then
+            notify-send -u critical "Policy Restriction" "\$_msg" >/dev/null 2>&1 || true
         else
             echo "\$_msg" >&2
         fi
@@ -390,6 +399,11 @@ gpo_selinux_relabel \
     /usr/local/bin/konsole \
     /usr/local/bin/plasma-discover \
     /usr/local/bin/systemsettings \
+    /usr/local/bin/gnome-control-center \
+    /usr/local/bin/gnome-software \
+    /usr/local/bin/kgx \
+    /usr/local/bin/gnome-terminal \
+    /usr/local/bin/ptyxis \
     /etc/linux-ad-gpo \
     /etc/systemd/user-environment-generators/90-linux-ad-gpo-xdg \
     /etc/polkit-1/rules.d/49-linux-ad-gpo-usb.rules \

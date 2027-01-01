@@ -312,12 +312,42 @@ def verify_effective_rules(
             results.append(CheckResult("lockscreen_wallpaper", "MANUAL", "Lock screen and visually verify background scaling & dark fill."))
 
         if rules.get("desktop_wallpaper") is True and rules.get("desktop_wallpaper_path"):
-            if uhome:
-                atxt = _read_text(Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc")
-                fit_int = resolve_plasma_fill_mode(rules.get("desktop_wallpaper_fit"))
-                ok = "gpo-desktop-" in atxt and (f"FillMode={fit_int}" in atxt or fit_int == 2)
-                add("desktop_wallpaper", ok, f"appletsrc GPO wallpaper present (FillMode={fit_int})", "gpo-desktop wallpaper not found in appletsrc")
-            results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify Plasma desktop wallpaper & Fit/Center dark fill."))
+            dconf_txt = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "00-linux-ad-gpo")
+            is_gnome_only = live_mode and (shutil.which("gnome-shell") is not None) and (shutil.which("plasmashell") is None)
+            if is_gnome_only or ("picture-uri='file:///usr/local/share/backgrounds/gpo-desktop-" in dconf_txt and not (uhome and (Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc").is_file())):
+                ok = "picture-uri='file:///usr/local/share/backgrounds/gpo-desktop-" in dconf_txt
+                add("desktop_wallpaper", ok, "dconf GPO desktop wallpaper locked", "gpo-desktop wallpaper not found in /etc/dconf/db/gpo.d/00-linux-ad-gpo")
+                results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify GNOME desktop wallpaper."))
+            else:
+                if uhome:
+                    atxt = _read_text(Path(uhome) / ".config" / "plasma-org.kde.plasma.desktop-appletsrc")
+                    fit_int = resolve_plasma_fill_mode(rules.get("desktop_wallpaper_fit"))
+                    ok = "gpo-desktop-" in atxt and (f"FillMode={fit_int}" in atxt or fit_int == 2)
+                    add("desktop_wallpaper", ok, f"appletsrc GPO wallpaper present (FillMode={fit_int})", "gpo-desktop wallpaper not found in appletsrc")
+                results.append(CheckResult("desktop_wallpaper", "MANUAL", "Visually verify Plasma desktop wallpaper & Fit/Center dark fill."))
+
+        # GNOME dconf & binary guards verification when running on GNOME
+        if live_mode and shutil.which("gnome-shell") is not None:
+            dconf_txt = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "00-linux-ad-gpo")
+            dconf_locks = _read_text(Path(etc_dir) / "dconf" / "db" / "gpo.d" / "locks" / "00-linux-ad-gpo")
+            for rkey, kv, lock_path in (
+                ("kiosk_lock_screen", "disable-lock-screen=true", "/org/gnome/desktop/lockdown/disable-lock-screen"),
+                ("kiosk_user_switching", "disable-user-switching=true", "/org/gnome/desktop/lockdown/disable-user-switching"),
+                ("block_terminal_apps", "disable-command-line=true", "/org/gnome/desktop/lockdown/disable-command-line"),
+            ):
+                if rules.get(rkey) is True:
+                    ok = (kv in dconf_txt) and (lock_path in dconf_locks)
+                    add(f"gnome.dconf.{rkey}", ok, f"{kv} locked in dconf", f"missing {kv} or lock {lock_path}")
+            for rkey, bins in (
+                ("block_terminal_apps", ("kgx", "gnome-terminal", "ptyxis")),
+                ("disable_discover", ("gnome-software",)),
+                ("block_systemsettings", ("gnome-control-center",)),
+            ):
+                if rules.get(rkey) is True:
+                    present_bins = [b for b in bins if os.path.exists(f"/usr/bin/{b}")]
+                    if present_bins:
+                        ok = all((guards_user / f"{b}.core").is_file() and os.access(f"/usr/local/bin/{b}", os.X_OK) for b in present_bins)
+                        add(f"gnome.guard.{rkey}", ok, f"guards + wrappers OK ({', '.join(present_bins)})", f"missing guard/wrapper for {present_bins}")
 
         if isinstance(rules.get("logon_scripts"), list) and rules["logon_scripts"]:
             sdir = xdg_user / "logon-scripts"

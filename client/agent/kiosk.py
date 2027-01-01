@@ -498,9 +498,12 @@ def sync_kde_kiosk_and_guards(
     config.guards_base.mkdir(parents=True, exist_ok=True)
     os.chmod(config.guards_base, 0o755)
     guards_user_dir = config.guards_base / username
-    _set_core_guard(guards_user_dir, "konsole", block_term, "Terminal access is disabled by Group Policy.", gid)
-    _set_core_guard(guards_user_dir, "plasma-discover", block_disc, "Software Center is disabled by Group Policy.", gid)
-    _set_core_guard(guards_user_dir, "systemsettings", block_ss, "System Settings is disabled by Group Policy.", gid)
+    for term_app in ("konsole", "kgx", "gnome-terminal", "ptyxis"):
+        _set_core_guard(guards_user_dir, term_app, block_term, "Terminal access is disabled by Group Policy.", gid)
+    for sw_app in ("plasma-discover", "gnome-software"):
+        _set_core_guard(guards_user_dir, sw_app, block_disc, "Software Center is disabled by Group Policy.", gid)
+    for ss_app in ("systemsettings", "gnome-control-center"):
+        _set_core_guard(guards_user_dir, ss_app, block_ss, "System Settings is disabled by Group Policy.", gid)
 
     # 4. Logon scripts materialization
     scripts_dir = udir / "logon-scripts"
