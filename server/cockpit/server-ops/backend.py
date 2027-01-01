@@ -181,7 +181,16 @@ def _get_fsmo_pdc_host() -> str:
     return m.group(1).strip().upper() if m else ""
 
 
-def _is_fileserver_entry(entry: dict[str, str]) -> bool:
+INVENTORY_DIR = Path("/var/lib/linux-ad-gpo/inventory")
+
+
+def _known_workstation_hosts() -> set[str]:
+    if not INVENTORY_DIR.is_dir():
+        return set()
+    return {p.stem.upper() for p in INVENTORY_DIR.glob("*.json") if p.is_file()}
+
+
+def _is_fileserver_entry(entry: dict[str, str], workstation_hosts: set[str] | None = None) -> bool:
     dn = entry.get("distinguishedName", "").lower()
     cn = entry.get("cn", "").lower()
     os_name = entry.get("operatingSystem", "").lower()
@@ -189,12 +198,17 @@ def _is_fileserver_entry(entry: dict[str, str]) -> bool:
         return False
     if "ou=workstations" in dn:
         return False
-    if "windows 10" in os_name or "windows 11" in os_name or "ubuntu" in os_name or "fedora" in os_name:
+    if workstation_hosts and cn.upper() in workstation_hosts:
         return False
-    # Member servers in CN=Computers (e.g. fs01, files01, nas01) or explicit Samba member OS
-    if re.match(r"^(fs|file|files|nas|srv|share)", cn) or "samba" in os_name:
+    if any(w in os_name for w in ("windows 10", "windows 11", "ubuntu", "fedora", "arch", "opensuse", "kubuntu", "manjaro")):
+        return False
+    # Require a positive server signal (server OU, server hostname prefix, or Samba/Server OS).
+    # Never assume arbitrary computers in CN=Computers with empty operatingSystem are file servers.
+    if any(ou in dn for ou in ("ou=servers", "ou=file servers", "ou=fileservers")):
         return True
-    return "cn=computers," in dn and not os_name
+    if re.match(r"^(fs|file|files|nas|srv|share|smb)", cn) or "samba" in os_name or "server" in os_name:
+        return True
+    return False
 
 
 def cmd_topology() -> int:
@@ -207,6 +221,7 @@ def cmd_topology() -> int:
 
     nodes: list[dict] = []
     workstation_count = 0
+    workstation_hosts = _known_workstation_hosts()
 
     if SAM_LDB.is_file():
         res = subprocess.run(
@@ -253,7 +268,7 @@ def cmd_topology() -> int:
                     "is_local": cn_up == local_host,
                     "ports_to_check": [389, 53, 9090, 8760],
                 })
-            elif _is_fileserver_entry(ent):
+            elif _is_fileserver_entry(ent, workstation_hosts=workstation_hosts):
                 ip = _resolve_ip(fqdn)
                 nodes.append({
                     "name": cn.lower(),

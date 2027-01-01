@@ -958,13 +958,20 @@ class TestCockpitAndScripts(unittest.TestCase):
             "dn: CN=WIN-PC01,OU=Workstations,DC=example,DC=internal\n"
             "cn: WIN-PC01\n"
             "operatingSystem: Windows 10 Pro\n"
-            "distinguishedName: CN=WIN-PC01,OU=Workstations,DC=example,DC=internal\n"
+            "distinguishedName: CN=WIN-PC01,OU=Workstations,DC=example,DC=internal\n\n"
+            "dn: CN=V2-ARCH,CN=Computers,DC=example,DC=internal\n"
+            "cn: V2-ARCH\n"
+            "dNSHostName: v2-arch.example.internal\n"
+            "userAccountControl: 4096\n"
+            "distinguishedName: CN=V2-ARCH,CN=Computers,DC=example,DC=internal\n"
         )
         entries = mod._parse_ldif_computers(sample)
-        self.assertEqual(len(entries), 3)
+        self.assertEqual(len(entries), 4)
         self.assertFalse(mod._is_fileserver_entry(entries[0]))
         self.assertTrue(mod._is_fileserver_entry(entries[1]))
         self.assertFalse(mod._is_fileserver_entry(entries[2]))
+        self.assertFalse(mod._is_fileserver_entry(entries[3]))
+        self.assertFalse(mod._is_fileserver_entry(entries[1], workstation_hosts={"FS01"}))
 
 
 if __name__ == "__main__":
