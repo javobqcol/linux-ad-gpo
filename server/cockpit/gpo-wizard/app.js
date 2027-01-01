@@ -86,7 +86,7 @@
     { id: "add_person", keys: ["block_add_person"], kind: "restriction", label: "st_add_person", help: "st_add_person_h" },
     { id: "kcm_net", keys: ["kcm_networkmanagement"], kind: "restriction", label: "st_kcm_net", help: "st_kcm_net_h" },
     { id: "kcm_screen", keys: ["kcm_kscreen"], kind: "restriction", label: "st_kcm_screen", help: "st_kcm_screen_h" },
-    { id: "switch_user", keys: ["kiosk_user_switching"], kind: "restriction", label: "st_switch_user", help: "st_switch_user_h" },
+    { id: "switch_user", keys: ["kiosk_user_switching", "kiosk_start_new_session"], kind: "restriction", label: "st_switch_user", help: "st_switch_user_h" },
   ];
 
   const MACHINE_STATEMENTS = [

@@ -2,7 +2,7 @@
 
 - **Date:** 2026-12-07
 - **Status:** Accepted
-- **Repositories:** `linux-ad-gpo` (Core), `labwatch` (Extension #1)
+- **Repositories:** `linux-ad-gpo` (Core), `aulawatch` (Extension #1)
 
 ## Context
 
@@ -10,18 +10,18 @@ The v1.x deployment (`despliegue-inemmac`) proved multi-distro Samba 4 AD + KDE 
 
 ## Decisions
 
-1. **100 % neutral, extensible Core (`linux-ad-gpo`) + Extension #1 (`labwatch`):**
-   - `linux-ad-gpo` contains zero references to `labwatch` or education terminology.
+1. **100 % neutral, extensible Core (`linux-ad-gpo`) + Extension #1 (`aulawatch`):**
+   - `linux-ad-gpo` contains zero references to `aulawatch` or education terminology.
    - All integrations use the versioned public contract ([docs/CONTRACT-V1.md](../CONTRACT-V1.md)): `extensions.d/`, `tokens.d/`, `/api/v1/*`, and 5 client `*.d/` hooks (`xdg-layers.d/`, `firefox-policies.d/`, `guards/`, Polkit ordering, `inventory.d/`).
 2. **Unified GPO Engine (retire `kde-gpo-sync.py` / `OU=PoliticasLinux`):**
    - Replace the dual GPO sync mechanism with a single `/api/v1/gpo` engine evaluating real AD DNs/OUs from `sam.ldb` + `SYSVOL`, paired with client offline cache (`/var/cache/linux-ad-gpo/`) and multi-DC failover (`DC_SERVERS`).
    - Eliminates `python-ldap3` / `python-gssapi` client dependencies across distros.
 3. **Internal CA + HTTPS by default:**
-   - Server installation generates an internal CA (`/etc/linux-ad-gpo/pki/ca.pem`) and serves `linux-ad-gpo-api` (`:8760`) over HTTPS by default. Extensions (e.g., `labwatch` on `:8443`) can reuse the same CA.
+   - Server installation generates an internal CA (`/etc/linux-ad-gpo/pki/ca.pem`) and serves `linux-ad-gpo-api` (`:8760`) over HTTPS by default. Extensions (e.g., `aulawatch` on `:8443`) can reuse the same CA.
 4. **Enterprise security hygiene from day 1:**
    - Role-scoped API tokens (`agent`, `extension:read`, `admin`) in `/etc/linux-ad-gpo/tokens.d/` stored as SHA-256 hashes.
    - Structured JSONL audit log in `/var/log/linux-ad-gpo/audit.jsonl`.
-   - `labwatch` uses a single unified HTTPS port (`:8443`) for both its Teacher Portal and agent API.
+   - `aulawatch` uses a single unified HTTPS port (`:8443`) for both its Teacher Portal and agent API.
 5. **Modular Python packages & cross-machine Git continuity:**
    - Implement server and client logic as real Python packages tested with `pytest` in GitHub Actions.
    - Track live state inside Git via `AGENTS.md` and `docs/PROJECT-STATUS.md` so work resumes cleanly across desktop and laptop.

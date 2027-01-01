@@ -8,7 +8,7 @@
 
 ### Hard Rules
 
-1. **Zero downstream coupling:** Never reference `labwatch`, classrooms, schools, teachers, or students anywhere in core code, default OUs, paths, wrappers, or API schemas. Education templates live strictly under `examples/`.
+1. **Zero downstream coupling:** Never reference `aulawatch`, classrooms, schools, teachers, or students anywhere in core code, default OUs, paths, wrappers, or API schemas. Education templates live strictly under `examples/`.
 2. **Extensibility by contract:** All integrations with external extensions (e.g., classroom tools, remote support, CMDB, SIEM) must go exclusively through [docs/CONTRACT-V1.md](docs/CONTRACT-V1.md) — server `extensions.d/`, `tokens.d/`, `/api/v1/*`, and client `*.d/` hooks.
 3. **Agreement before big changes:** Always align with the maintainer before starting a new milestone or modifying the shared contract.
 4. **Cross-machine continuity:** At the end of every completed milestone or work session, update [docs/PROJECT-STATUS.md](docs/PROJECT-STATUS.md) with what changed, what was verified, and the exact next agreed step.

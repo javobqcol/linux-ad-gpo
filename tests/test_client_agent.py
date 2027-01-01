@@ -73,6 +73,7 @@ class TestClientAgentHooks(unittest.TestCase):
 
         rules_on = {
             "kiosk_unlocked_desktop": True,
+            "kiosk_user_switching": True,
             "kcm_networkmanagement": True,
             "screen_lock_autolock": True,
             "screen_lock_timeout_minutes": 15,
@@ -90,6 +91,9 @@ class TestClientAgentHooks(unittest.TestCase):
 
         kdeglobals = (self.cfg.xdg_base / user / "kdeglobals").read_text(encoding="utf-8")
         self.assertIn("plasma/plasmashell/unlockedDesktop[$i]=false", kdeglobals)
+        self.assertIn("action/switch_user[$i]=false", kdeglobals)
+        self.assertIn("action/start_new_session[$i]=false", kdeglobals)
+        self.assertIn("start_new_session[$i]=false", kdeglobals)
         self.assertIn("kcm_networkmanagement[$i]=false", kdeglobals)
 
         lockrc = (self.cfg.xdg_base / user / "kscreenlockerrc").read_text(encoding="utf-8")
