@@ -2,10 +2,10 @@
 
 > **Purpose:** Single source of truth for resuming work seamlessly across machines (desktop ↔ laptop). Update this file at the end of every milestone or session.
 
-- **Last updated:** 2026-12-31
-- **Active milestone:** **v2.2.0 (`main` `910eb9a`) + `dev` Plasma 6 kiosk & Cockpit UI fixes** — Fixed `kiosk_user_switching` to also emit `action/start_new_session[$i]=false` / `start_new_session[$i]=false` (required by Plasma 6 `canSwitchUser()`), synced `gpo-wizard` toggle, moved dependent inputs in `plasma-gpo` (`screen_lock_timeout_minutes`, `faillock_*`, `screen_off_minutes`, `scheduled_shutdown_time`, browser groups) directly under their parent toggles and hidden/disabled when inactive, and updated Extension #1 docs references to `aulawatch`. **96/96 tests passing**.
+- **Last updated:** 2027-01-01
+- **Active milestone:** **v2.2.3 (promoted to `main`)** — Verified live on **Arch KDE Plasma 6** (`V2-ARCH`, 26 PASS / 0 FAIL) and **Arch GNOME Shell 51.2** (`V2-ARCH-GNOME`, 38 PASS / 0 FAIL): `kiosk_user_switching` hides *Switch User* in Plasma 6 (`start_new_session[$i]=false`), `plasma-gpo` plain-language labels + `?` help tooltips (EN/ES) + nested dependent inputs, `kcm_networkmanagement` enforced via Polkit `49-linux-ad-gpo-network.rules` (`nmcli network-control=no`), native GNOME execution guards (`kgx`/`gnome-terminal`/`ptyxis`/`gnome-software`/`gnome-control-center`), `tools/verify-gpo.py` live runtime checks (`plasmashell` XDG env, Polkit NetworkManager, GNOME `dconf` & guards), `server-ops` `_is_fileserver_entry` fix, and mandatory SemVer rule in `AGENTS.md`. **96/96 tests passing**.
 - **Review queue (read before coding):** [REVIEW-QUEUE.md](REVIEW-QUEUE.md) *(0 open items, 1/5 Small UI Polish)*
-- **Next agreed step:** Verify live Plasma 6 lock/switch-user hiding on `V2-ARCH` and promote `dev → main` when ready.
+- **Next agreed step:** Optional multi-distro GNOME validation (e.g. openSUSE GNOME) and laptop lab `dc02` SYSVOL sync update.
 
 ---
 
