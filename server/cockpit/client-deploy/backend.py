@@ -245,10 +245,12 @@ def discover_extension_deployers(
         else:
             lbl_s = str(raw_lbl or "").strip() or f"Install / Update {data.get('name') or ext_id}"
             label = {"en": lbl_s, "es": lbl_s}
+        live_ver = read_latest_agent_version(script_path.parent)
+        ext_ver = live_ver if (live_ver and live_ver != "unknown") else str(data.get("version") or "")
         out.append({
             "id": ext_id,
             "name": str(data.get("name") or ext_id),
-            "version": str(data.get("version") or ""),
+            "version": ext_ver,
             "label": label,
             "script": str(script_path),
         })
