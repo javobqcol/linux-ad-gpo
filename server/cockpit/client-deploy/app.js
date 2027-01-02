@@ -216,6 +216,16 @@
   }
 
   function renderExtDeployers() {
+    const coreBadge = $("core_agent_ver_badge");
+    if (coreBadge) {
+      const lv = String(STATE?.latest_version || "").trim();
+      if (lv && lv !== "unknown") {
+        coreBadge.textContent = `v${lv}`;
+        coreBadge.classList.remove("is-hidden");
+      } else {
+        coreBadge.classList.add("is-hidden");
+      }
+    }
     const wrap = $("ext_tasks_wrap");
     const row = $("ext_tasks_row");
     if (!wrap || !row) return;
