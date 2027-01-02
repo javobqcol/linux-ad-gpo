@@ -145,10 +145,32 @@ if [ "$ALREADY_JOINED" = "0" ]; then
     )
     JOIN_OK=0
     if [ -n "$AD_JOIN_OU" ]; then
-        if net --authentication-file="$AUTH_FILE" ads join createcomputer="${AD_JOIN_OU}" -S "$DC_FQDN"; then
+        # Samba `net ads join createcomputer=` requires top-down slash path (e.g. "Workstations/Sala_1"),
+        # NOT LDAP DN format ("OU=Sala_1,OU=Workstations"). Normalize both transparently.
+        AD_JOIN_OU_PATH="$AD_JOIN_OU"
+        case "$AD_JOIN_OU_PATH" in
+            *=*|*,*)
+                _ou_parts=()
+                IFS=',' read -r -a _raw_parts <<< "$AD_JOIN_OU_PATH"
+                for _p in "${_raw_parts[@]}"; do
+                    _p="${_p#"${_p%%[![:space:]]*}"}"
+                    _p="${_p%"${_p##*[![:space:]]}"}"
+                    case "${_p^^}" in
+                        DC=*) continue ;;
+                        OU=*|CN=*) _p="${_p#*=}" ;;
+                    esac
+                    [ -n "$_p" ] && _ou_parts+=("$_p")
+                done
+                AD_JOIN_OU_PATH=""
+                for (( _i=${#_ou_parts[@]}-1; _i>=0; _i-- )); do
+                    AD_JOIN_OU_PATH="${AD_JOIN_OU_PATH:+${AD_JOIN_OU_PATH}/}${_ou_parts[$_i]}"
+                done
+                ;;
+        esac
+        if [ -n "$AD_JOIN_OU_PATH" ] && net --authentication-file="$AUTH_FILE" ads join createcomputer="${AD_JOIN_OU_PATH}" -S "$DC_FQDN"; then
             JOIN_OK=1
         else
-            echo "[$HOST_NETBIOS] WARN: could not join into ${AD_JOIN_OU}; falling back to Computers container..."
+            echo "[$HOST_NETBIOS] WARN: could not join into ${AD_JOIN_OU_PATH:-$AD_JOIN_OU}; falling back to Computers container..."
         fi
     fi
     if [ "$JOIN_OK" = "0" ]; then
